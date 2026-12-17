@@ -39,6 +39,19 @@ class RouterState:
     managed: list[tuple[str, Entry]] = field(default_factory=list)  # (router id, entry) for ``entries``, if known
 
 
+@dataclass(frozen=True)
+class Lease:
+    mac: str
+    ip: str
+    hostname: str = ""  # the name the device asked for, if any
+
+
+@dataclass
+class Leases:
+    leases: list[Lease]
+    seen: list[tuple[str, str]]  # (mac, ip) of devices the router has exchanged traffic with just now
+
+
 class AdapterError(Exception):
     def __init__(self, message: str, changed: bool = False):
         super().__init__(message)
@@ -73,9 +86,11 @@ class RouterAdapter:
         """
         raise NotImplementedError
 
-    # Extension points for later features; adapters that cannot do them keep these.
-    def leases(self) -> list[dict]:
+    def leases(self) -> Leases:
+        """Current DHCP leases and the devices heard from just now. Feeds the inbox and "last seen"."""
         raise Unsupported(f"{self.label} cannot report DHCP leases")
+
+    # Extension point for traffic statistics; adapters that cannot do it keep this.
 
     def traffic(self) -> list[dict]:
         raise Unsupported(f"{self.label} cannot report traffic")

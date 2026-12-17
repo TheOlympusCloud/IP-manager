@@ -23,6 +23,9 @@ class FakeRouter:
         self.fail_on: str | None = None  # command that raises, to simulate errors
         self.ignore_batch = False  # accept a batch but change nothing
         self.luci_staged = False  # a LuCI session has unsaved dhcp edits under /var/run/rpcd
+        self.lease_file = ""  # dnsmasq's lease file
+        self.neighbours = ""  # `ip -4 neigh show`
+        self.lease_answer: str | None = None  # replaces the whole answer to the leases command
 
     @classmethod
     def from_uci(cls, text: str) -> FakeRouter:
@@ -57,6 +60,10 @@ class FakeRouter:
             pending = "dhcp.x.y='1'\n" if self.staged is not None else ""
             pending += "/var/run/rpcd/uci-0a1b2c/dhcp\n" if self.luci_staged else ""
             return f"{pending}{ow.SPLIT}\n{self.show()}{ow.SPLIT}\n{self.config_file()}"
+        if command == ow.LEASES_CMD:
+            if self.lease_answer is not None:
+                return self.lease_answer
+            return f"{self.lease_file}{ow.SPLIT}\n{self.neighbours}"
         if command == ow.TEST_CMD:
             return "OpenWrt 24.10.0 r28427\n"
         if command == ow.BATCH_CMD:

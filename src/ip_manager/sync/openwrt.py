@@ -9,10 +9,12 @@
 
 from __future__ import annotations
 
+import ipaddress
 import re
 import shlex
 
-from . import AdapterError, Entry, RouterAdapter, RouterState
+from ..validation import normalize_mac
+from . import AdapterError, Entry, Lease, Leases, RouterAdapter, RouterState
 
 PREFIX = "ipm_"
 SPLIT = "----ip-manager----"
@@ -28,6 +30,14 @@ BATCH_CMD = "uci batch"
 CHANGES_CMD = "uci changes dhcp"
 REVERT_CMD = "uci revert dhcp"
 RELOAD_CMD = "/etc/init.d/dnsmasq reload"
+# dnsmasq's lease file, then the neighbour table; /proc/net/arp when the `ip` applet is not installed.
+LEASES_CMD = (
+    "f=$(uci -q get 'dhcp.@dnsmasq[0].leasefile'); cat \"${f:-/tmp/dhcp.leases}\" 2>/dev/null; "
+    f"echo {SPLIT}; ip -4 neigh show 2>/dev/null || cat /proc/net/arp"
+)
+# Neighbour states that mean the router heard from the device in the last few seconds. STALE only
+# means it did at some point, and the kernel can keep such entries for hours.
+RECENT = {"REACHABLE", "DELAY", "PROBE"}
 
 _LINE = re.compile(r"^dhcp\.([A-Za-z0-9_]+)(?:\.([A-Za-z0-9_]+))?=(.*)$")
 _SAFE = re.compile(r"^[A-Za-z0-9_.:-]*$")
@@ -64,6 +74,44 @@ def to_entry(section: dict) -> Entry | None:
     if not kind:
         return None
     return Entry(kind, _first(section.get("name")), _first(section.get("ip")), _first(section.get("mac")).lower())
+
+
+def _ipv4(value: str) -> bool:
+    try:
+        ipaddress.IPv4Address(value)
+    except ValueError:
+        return False
+    return True
+
+
+def parse_leases(text: str) -> list[Lease]:
+    """dnsmasq lease file lines: expiry, MAC, IP, hostname or '*', client id. IPv6 leases are skipped."""
+    out = []
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) < 4 or not _ipv4(parts[2]):
+            continue
+        mac = normalize_mac(parts[1])
+        if mac and mac != "00:00:00:00:00:00":
+            out.append(Lease(mac, parts[2], "" if parts[3] == "*" else parts[3]))
+    return out
+
+
+def parse_neighbours(text: str) -> list[tuple[str, str]]:
+    """(mac, ip) of recently heard neighbours, from `ip neigh show` or /proc/net/arp."""
+    out = []
+    for line in text.splitlines():
+        parts = line.split()
+        if "lladdr" in parts:  # 10.0.10.5 dev br-lan lladdr aa:.. [router] REACHABLE
+            ip, mac, recent = parts[0], parts[parts.index("lladdr") + 1], parts[-1] in RECENT
+        elif len(parts) >= 6 and parts[2].startswith("0x"):  # /proc/net/arp: 0x2 complete, 0x4 static
+            ip, mac, recent = parts[0], parts[3], int(parts[2], 16) & 0x6 == 0x2
+        else:
+            continue
+        mac = normalize_mac(mac)
+        if recent and mac and _ipv4(ip):
+            out.append((mac, ip))
+    return out
 
 
 def _q(value: str) -> str:
@@ -123,6 +171,12 @@ class OpenWrtAdapter(RouterAdapter):
                 continue
             (managed if sid.startswith(PREFIX) else foreign).append((sid, e))
         return RouterState(sorted(e for _, e in managed), foreign, raw, bool(pending.strip()), managed)
+
+    def leases(self) -> Leases:
+        parts = self.t.run(LEASES_CMD).split(SPLIT + "\n")
+        if len(parts) != 2:
+            raise AdapterError("Unexpected answer from the router while reading the DHCP leases")
+        return Leases(parse_leases(parts[0]), parse_neighbours(parts[1]))
 
     def render(self, entries: list[Entry]) -> str:
         blocks = []

@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 from fake_router import FakeRouter
 
-from ip_manager.sync import AdapterError, Entry, RouterState
+from ip_manager.sync import AdapterError, Entry, Lease, RouterState
 from ip_manager.sync import openwrt as ow
 
 FIXTURE = (Path(__file__).parent / "fixtures" / "uci_show_dhcp.txt").read_text()
@@ -147,3 +147,47 @@ def test_managed_section_renamed_in_luci_is_replaced_by_its_real_id():
     ad = ow.OpenWrtAdapter(router)
     ad.apply(ad.read(), [NAS], [], dry_run=False)
     assert router.sections == {"ipm_nas": {".type": "domain", "name": "nas.home.arpa", "ip": "10.0.10.10"}}
+
+
+LEASES = Path(__file__).parent / "fixtures" / "openwrt"
+
+
+def test_parse_leases_keeps_ipv4_leases_with_a_real_mac():
+    leases = ow.parse_leases((LEASES / "dhcp.leases").read_text())
+    assert leases == [
+        Lease("16:1f:0c:cf:5f:79", "10.0.40.203", ""),
+        Lease("d3:66:d4:59:9e:20", "10.0.10.231", "nas"),
+        Lease("aa:bb:cc:00:00:02", "10.0.40.11", "cam-garage"),
+    ]
+
+
+def test_parse_neighbours_counts_only_recent_contact():
+    seen = ow.parse_neighbours((LEASES / "ip-neigh.txt").read_text())
+    # STALE, FAILED, INCOMPLETE and static (PERMANENT) entries say nothing about the device being there now
+    assert seen == [
+        ("aa:bb:cc:00:00:02", "10.0.40.11"),
+        ("aa:bb:cc:00:00:10", "10.0.10.10"),
+        ("aa:bb:cc:00:00:12", "10.0.10.12"),
+    ]
+
+
+def test_parse_neighbours_falls_back_to_proc_net_arp():
+    seen = ow.parse_neighbours((LEASES / "proc-net-arp.txt").read_text())
+    assert seen == [("aa:bb:cc:00:00:02", "10.0.40.11")]
+
+
+def test_leases_reads_both_in_one_call():
+    router = FakeRouter()
+    router.lease_file = (LEASES / "dhcp.leases").read_text()
+    router.neighbours = (LEASES / "ip-neigh.txt").read_text()
+    got = ow.OpenWrtAdapter(router).leases()
+    assert [x.mac for x in got.leases] == ["16:1f:0c:cf:5f:79", "d3:66:d4:59:9e:20", "aa:bb:cc:00:00:02"]
+    assert ("aa:bb:cc:00:00:10", "10.0.10.10") in got.seen
+    assert router.commands == [ow.LEASES_CMD]
+
+
+def test_leases_rejects_an_unexpected_answer():
+    router = FakeRouter()
+    router.lease_answer = "garbage"
+    with pytest.raises(AdapterError):
+        ow.OpenWrtAdapter(router).leases()
