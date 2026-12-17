@@ -117,39 +117,49 @@ untick *Check the Proxmox TLS certificate*.
 Only `https://` addresses are accepted, and the app never follows a redirect, so the token cannot be
 sent anywhere else.
 
-These steps follow the Proxmox VE documentation; they have not been run against a live Proxmox yet.
-
 ## Writing a source
 
-A source is a class with a `scan()` method that returns an `ip_manager.sources.Report`, registered in
-`ip_manager.sources.SOURCES` before the app starts:
+A source lives in this package, like the router adapters. Adding one takes three steps:
 
-```python
-from ip_manager import config, sources
-from ip_manager.sources import Device, Kind, Report, Source, SourceError
+1. **The class**, in `src/ip_manager/sources/<name>.py`: a `Source` whose `scan()` returns a
+   `Report`, or raises `SourceError` with a short message when it cannot read its devices. Put the
+   network protocol behind a small object you can replace with a fake in tests, as `ProxmoxAPI` is
+   in `sources/proxmox.py`.
 
-
-class Unifi(Source):
-    def __init__(self, url):
-        self.url = url
-
-    def scan(self) -> Report:
-        clients = ...  # ask the controller; raise SourceError with a short message on failure
-        return Report(
-            [Device(ref=c["mac"], mac=c["mac"], ip=c["ip"], name=c["hostname"], dhcp=True) for c in clients],
-            seen=[(c["mac"], c["ip"]) for c in clients if c["online"]],
-        )
+   ```python
+   from . import Device, Report, Source, SourceError
 
 
-config.FIELDS["unifi.url"] = config.Field("", str, help="UniFi controller address")
-config.FIELDS["unifi.interval"] = config.Field(10, int, help="Minutes between UniFi scans")
-sources.SOURCES["unifi"] = Kind(
-    "UniFi",
-    lambda settings: bool(settings.get("unifi.url")),
-    lambda settings, router: Unifi(settings.get("unifi.url")),
-    "unifi.interval",
-)
-```
+   class Unifi(Source):
+       def __init__(self, api):
+           self.api = api
+
+       def scan(self) -> Report:
+           clients = self.api.clients()  # raises SourceError when the controller cannot be read
+           return Report(
+               [Device(ref=c["mac"], mac=c["mac"], ip=c["ip"], name=c["hostname"], dhcp=True) for c in clients],
+               seen=[(c["mac"], c["ip"]) for c in clients if c["online"]],
+           )
+   ```
+
+2. **Its settings**, in `FIELDS` in `src/ip_manager/config.py`, so they can be set in the config file,
+   as `IPM_*` variables and (with `ui=True`) on the Settings page. At least an interval:
+
+   ```python
+   "unifi.url": Field("", str, ui=True, help="UniFi controller address; empty means off"),
+   "unifi.interval": Field(10, int, ui=True, help="Minutes between UniFi scans; 0 scans only on demand"),
+   ```
+
+3. **The registration**, in `SOURCES` in `src/ip_manager/sources/__init__.py`:
+
+   ```python
+   "unifi": Kind(
+       "UniFi",
+       lambda s: bool(s.get("unifi.url")),
+       lambda s, adapter: Unifi(UnifiAPI(s.get("unifi.url"))),
+       "unifi.interval",
+   ),
+   ```
 
 | Part | Meaning |
 |---|---|
@@ -160,8 +170,9 @@ sources.SOURCES["unifi"] = Kind(
 | `Report.seen` | `(mac, ip)` pairs heard from just now; they set "last seen" |
 | `Kind(label, enabled, make, interval, tracks_removal=False)` | `enabled(settings)` says whether the source is set up and turned on; `make(settings, router_adapter)` builds it for a scan and may raise `SourceError`. `interval` names the setting with the minutes between scans. With `tracks_removal`, hosts are linked to their device and flagged when a full report no longer lists it |
 
-Register the settings and the source before the configuration is loaded, so the config file and
-`IPM_*` variables accept the new keys. The key in `SOURCES` is stored as the host's source and appears
-in the hosts table's Source filter. When two sources report the same MAC, the inbox shows the one that
-comes first in `SOURCES`. Tests can feed a source fixed data, as
-`tests/test_inbox.py` does.
+The key in `SOURCES` is stored as the host's source and appears in the hosts table's Source filter.
+When two sources report the same MAC, the inbox shows the one that comes first in `SOURCES`. The
+scan, the schedule, *Scan now* and `ip-manager scan --source <name>` pick the new source up with no
+other change. The Settings page lists only the two built-in sources; a new one needs its own block
+in `templates/settings.html` to be edited there. `tests/test_inbox.py` shows how to test a source
+with fixed data.
