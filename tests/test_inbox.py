@@ -314,3 +314,47 @@ def test_scheduler_survives_a_crashing_source(config, con, settings, monkeypatch
     monkeypatch.setattr(sources, "SOURCES", {"proxmox": Kind("Proxmox", ON, boom, "proxmox.interval")})
     run_scheduler(config, OneTick(), tick=0)
     assert "Scheduled scan failed" in caplog.text
+
+
+def vm(ref, mac, name, ip):
+    return Device(ref, mac, ip, name, f"VM {ref} on pve1")
+
+
+def approve_first(con):
+    d = pending(con)[0]
+    h, problems = Inbox(con).approve(d["id"], d["suggestion"])
+    assert h, problems
+    return h
+
+
+def test_a_reused_vmid_is_a_new_guest(con, servers):
+    # Proxmox gives a new VM the lowest free ID, often the one a deleted VM had
+    ib = Inbox(con)
+    ib.record("proxmox", Report([vm("qemu/105", "bc:24:11:00:00:01", "old", "10.0.10.31")]))
+    old = approve_first(con)
+    ib.record("proxmox", Report([vm("qemu/105", "bc:24:11:00:00:99", "new", "10.0.10.32")]))
+    assert host(con, "old")["missing_since"]
+    assert [d["name"] for d in pending(con)] == ["new"]
+    approve_first(con)  # now two hosts carry proxmox:qemu/105
+    ib.record("proxmox", Report([vm("qemu/105", "bc:24:11:00:00:99", "new", "10.0.10.32")]))
+    assert host(con, "old")["missing_since"] and host(con, "new")["missing_since"] is None
+    assert host(con, "old")["id"] == old["id"]
+
+
+def test_a_guest_under_a_new_vmid_with_its_mac_stays_linked(con, servers):
+    # Restored from a backup or migrated to another ID: same MAC, new VMID
+    ib = Inbox(con)
+    ib.record("proxmox", Report([vm("qemu/105", "bc:24:11:00:00:01", "app", "10.0.10.33")]))
+    approve_first(con)
+    ib.record("proxmox", Report([vm("qemu/230", "bc:24:11:00:00:01", "app", "10.0.10.33")]))
+    h = host(con, "app")
+    assert (h["source_ref"], h["missing_since"]) == ("proxmox:qemu/230", None)
+    assert pending(con) == []
+
+
+def test_a_guest_whose_node_is_down_keeps_its_link(con, servers):
+    ib = Inbox(con)
+    ib.record("proxmox", Report([vm("qemu/105", "bc:24:11:00:00:01", "app", "10.0.10.33")]))
+    approve_first(con)
+    ib.record("proxmox", Report([Device("qemu/105", name="app", label="VM 105 on pve3")]))
+    assert host(con, "app")["missing_since"] is None and pending(con) == []

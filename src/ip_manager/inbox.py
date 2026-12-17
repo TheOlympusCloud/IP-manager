@@ -89,22 +89,34 @@ class Inbox:
         ts = ts or now()
         tracks = _tracks_removal(source)
         hosts = [dict(r) for r in self.con.execute("SELECT id, mac, source_ref FROM hosts")]
-        by_ref = {h["source_ref"]: h for h in hosts if h["source_ref"]}
+        by_ref: dict[str, list[dict]] = {}
+        for h in hosts:
+            if h["source_ref"]:
+                by_ref.setdefault(h["source_ref"], []).append(h)
         by_mac = {h["mac"]: h for h in hosts if h["mac"]}
         before = {r[0] for r in self.con.execute("SELECT ref FROM discoveries WHERE source = ?", (source,))}
-        reported: set[str] = set()
+        reported = {f"{source}:{d.ref}" for d in report.devices}
+        confirmed: set[int] = set()  # linked hosts this report shows are still there
         waiting: set[str] = set()
         new = 0
         with self.con:
             for d in report.devices:
                 ref = f"{source}:{d.ref}"
-                reported.add(ref)
-                host = by_ref.get(ref) or by_mac.get(d.mac)
+                # Proxmox gives a new guest the ID of a deleted one, so a host linked to this ID is only this
+                # device if their MACs agree. A device without a MAC (its node is down) keeps the link.
+                same = [h for h in by_ref.get(ref, []) if not (d.mac and h["mac"] and h["mac"] != d.mac)]
+                host = same[0] if same else by_mac.get(d.mac)
                 if host:
-                    if tracks and host["source_ref"] in ("", ref):  # link it, or note that it is back
+                    linked = host["source_ref"]
+                    # Link it, note that it is back, or follow it to a new ID when its old one is gone
+                    # (a guest restored from a backup under another ID keeps its MAC).
+                    if tracks and (linked in ("", ref) or (linked.startswith(source + ":") and linked not in reported)):
                         self.con.execute(
                             "UPDATE hosts SET source_ref = ?, missing_since = NULL WHERE id = ?", (ref, host["id"])
                         )
+                        host["source_ref"] = ref
+                    if host["source_ref"] == ref:
+                        confirmed.add(host["id"])
                     self.con.execute("DELETE FROM discoveries WHERE source = ? AND ref = ?", (source, d.ref))
                     continue
                 new += d.ref not in before
@@ -125,7 +137,7 @@ class Inbox:
                     self.con.execute("DELETE FROM discoveries WHERE source = ? AND ref = ?", (source, ref))
             if tracks:
                 for h in hosts:
-                    if h["source_ref"].startswith(source + ":") and h["source_ref"] not in reported:
+                    if h["source_ref"].startswith(source + ":") and h["id"] not in confirmed:
                         self.con.execute(
                             "UPDATE hosts SET missing_since = ? WHERE id = ? AND missing_since IS NULL", (ts, h["id"])
                         )

@@ -83,6 +83,11 @@ imported from NetBox), are linked to that guest. When a scan no longer lists it,
 *Missing* badge in the hosts table. It is never deleted: delete it yourself if the guest is gone for
 good. The badge goes away if the guest comes back.
 
+A link is the guest's ID plus its MAC. Proxmox gives a new guest the lowest free ID, often the one a
+deleted guest had: a guest with that ID but another MAC is a new device for the inbox, and the old
+host is flagged. A guest that comes back under another ID with the same MAC (restored from a backup)
+keeps its host, and the link follows it.
+
 ### Proxmox setup
 
 In the Proxmox web interface:
