@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, brand, csrf %}
+{% block title %}{{ "Create the admin account" if setup else "Sign in" }}{% endblock %}
+{% block shell %}
+<div class="auth">
+<main class="auth-form">
+  <a class="brand" href="{{ url_for('account.login') }}">{{ brand() }}<span>IP Manager</span></a>
+  {% if setup %}
+  <div><h1>Create the admin account</h1>
+    <p class="muted" style="margin-top:4px">First run. This account can add other users later.</p></div>
+  {% else %}
+  <div><h1>Sign in</h1>
+    <p class="muted" style="margin-top:4px">{{ instance_name }}{% if domain %} · <span class="mono">{{ domain }}</span>{% endif %}</p></div>
+  {% endif %}
+  {% if error %}<div class="banner banner-danger" role="alert">{{ icon('alert') }}<div class="banner-body">{{ error }}</div></div>{% endif %}
+  <form class="stack" method="post">
+    {{ csrf() }}
+    {% if setup %}
+    <div class="field"><label for="code">Setup code</label><input class="input mono" id="code" name="code" autocomplete="off" required>
+      <span class="hint">Printed in the service log and stored in <span class="mono">{{ code_path }}</span> on the server.</span></div>
+    {% endif %}
+    <div class="field"><label for="u">Username</label><input class="input" id="u" name="username" autocomplete="username" required autofocus></div>
+    <div class="field"><label for="p">Password</label><input class="input" id="p" name="password" type="password" autocomplete="{{ 'new-password' if setup else 'current-password' }}" required>
+      {% if setup %}<span class="hint">At least 12 characters.</span>{% endif %}</div>
+    {% if setup %}
+    <div class="field"><label for="p2">Repeat password</label><input class="input" id="p2" name="password2" type="password" autocomplete="new-password" required></div>
+    <button class="btn btn-primary btn-block" type="submit">Create account</button>
+    {% else %}
+    <button class="btn btn-primary btn-block" type="submit">Sign in</button>
+    {% endif %}
+  </form>
+  {% if providers %}
+  <div class="stack"><div class="divider">or</div>
+    {% for label, endpoint in providers %}<a class="btn btn-block" href="{{ url_for(endpoint) }}">{{ label }}</a>{% endfor %}</div>
+  {% endif %}
+  {% if not setup %}<p class="hint">Forgot the password? Reset it on the server with <span class="mono">ip-manager user reset &lt;name&gt;</span>.</p>{% endif %}
+</main>
+<aside class="auth-side" aria-hidden="true"><div class="auth-art">
+{%- for c in "r  r    s s d rr     rrr  ssr sdsd       r ssr rd d         r sd r    sr ddss  s s rsd  ss  s    d rsdsss  sr d drs   r dddppdppdppppdppdpppdpppdpppppdpppppppppdpppppppppdpppppdppppdpppppppppp"|list %}<i{% if c != ' ' %} class="{{ c }}"{% endif %}></i>{% endfor -%}
+</div></aside>
+</div>
+{% endblock %}

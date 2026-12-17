@@ -1,0 +1,21 @@
+blinker==1.9.0
+    # via flask
+click==8.5.1
+    # via flask
+flask==3.1.3
+    # via ip-manager
+itsdangerous==2.2.0
+    # via flask
+jinja2==3.1.6
+    # via flask
+markupsafe==3.0.4
+    # via
+    #   flask
+    #   jinja2
+    #   werkzeug
+pyyaml==6.0.5
+    # via ip-manager
+waitress==3.0.2
+    # via ip-manager
+werkzeug==3.1.9
+    # via flask

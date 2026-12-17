@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, badge, usage_bar, type_badge, source %}
+{% set active = "subnets" %}
+{% block title %}{{ subnet.name }}{% endblock %}
+{% block main %}
+<main class="page">
+<nav class="crumb" aria-label="Breadcrumb"><a href="{{ url_for('inventory.subnets') }}">Subnets</a>{{ icon('chev', 'icon-sm') }}<span>{{ subnet.name }}</span></nav>
+<div class="page-head"><div><h1>{{ subnet.name }}</h1></div>
+  {% if can_edit %}<div class="row"><a class="btn" href="{{ url_for('inventory.subnet_edit', subnet_id=subnet.id) }}">{{ icon('edit') }}Edit subnet</a><a class="btn btn-primary" href="{{ url_for('inventory.host_new', subnet=subnet.id) }}">{{ icon('plus') }}Add host</a></div>{% endif %}</div>
+<dl class="kv-inline">
+  <div><dt>CIDR</dt><dd class="mono">{{ subnet.cidr }}</dd></div>
+  <div><dt>VLAN</dt><dd class="num">{{ subnet.vlan or "—" }}</dd></div>
+  <div><dt>Gateway</dt><dd class="mono">{{ subnet.gateway or "—" }}</dd></div>
+  <div><dt>DHCP pool</dt><dd class="mono">{% if subnet.dhcp_start %}{{ subnet.dhcp_start }} – {{ subnet.dhcp_end }}{% else %}None{% endif %}</dd></div>
+</dl>
+{% if subnet.notes %}<p class="muted" style="margin-top:var(--space-3);white-space:pre-line">{{ subnet.notes }}</p>{% endif %}
+
+<section class="section" style="margin-top:var(--space-6)">
+  {{ usage_bar(usage, 'usage-lg') }}
+  <div class="legend" style="margin-top:var(--space-3)">
+    <span class="row">{{ badge('static') }}<span class="num">{{ usage.static }}</span></span>
+    <span class="row">{{ badge('reserved') }}<span class="num">{{ usage.reserved }}</span></span>
+    <span class="row">{{ badge('free') }}<span class="num">{{ usage.free }}</span></span>
+    {% if usage.pool %}{{ badge('pool', 'Free, inside DHCP pool') }}{% endif %}
+    {{ badge('system', 'Network / gateway / broadcast') }}
+  </div>
+</section>
+
+<section class="section" id="map">
+  <div class="section-head"><h2>Address map</h2>
+    {% if block_labels|length > 1 %}
+    <form method="get" class="row"><label class="hint" for="blk">Block</label>
+      <select class="select" id="blk" name="block" data-autosubmit style="width:auto">
+        {% for label in block_labels %}<option value="{{ loop.index0 }}"{% if loop.index0 == block %} selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select><noscript><button class="btn btn-sm">Show</button></noscript></form>
+    {% endif %}
+    <a href="{{ url_for('inventory.hosts', subnet=subnet.id) }}">Show as a list →</a></div>
+  <div class="ipmap">
+    <div>
+      <div class="ipgrid" role="grid" aria-label="Address map">
+      {%- for c in cells %}
+        {%- if loop.index0 % 16 == 0 %}<span class="rowlabel">.{{ c.octet }}</span>{% endif -%}
+        {%- set cls = ("is-" ~ c.state) if c.state != "free" else ("is-pool" if c.in_pool else "") -%}
+        {%- set desc = c.label if c.state == "system" else ("free" if c.state == "free" else c.host.hostname ~ ", " ~ ("static" if c.state == "static" else "reservation")) -%}
+        <a class="ipcell {{ cls }}{{ ' in-pool' if c.in_pool }}" href="{{ url_for('inventory.subnet_detail', subnet_id=subnet.id, block=block, ip=c.ip) }}#map"{% if sel and sel.ip == c.ip %} aria-selected="true"{% endif %} title="{{ c.ip }} · {{ desc }}{{ ', in DHCP pool' if c.in_pool }}" aria-label="{{ c.ip }}, {{ desc }}{{ ', in DHCP pool' if c.in_pool }}">{{ c.octet }}</a>
+      {%- endfor %}
+      </div>
+      {% if usage.pool %}<p class="ipgrid-poolnote">Cells with a bar along the bottom are the DHCP pool: the router hands these out by itself, so static IPs and reservations stay outside it.</p>{% endif %}
+    </div>
+    <aside class="panel panel-pad ipdetail stack">
+    {% if not sel %}
+      <div class="eyebrow">{{ "Empty subnet" if not usage.used else "Address map" }}</div>
+      <p class="muted">{% if not usage.used %}No hosts in this subnet yet. {% endif %}Click any cell to see who has it, or a free cell to add a host at that address.</p>
+      {% if can_edit %}<a class="btn btn-primary" href="{{ url_for('inventory.host_new', subnet=subnet.id) }}">{{ icon('plus') }}Add host</a>{% endif %}
+    {% elif sel.host %}
+      <div><div class="eyebrow">Selected</div><h3>{{ sel.ip }}</h3></div>
+      <div class="row">{{ type_badge(sel.host.type) }}{{ source(sel.host.source) }}</div>
+      <dl class="kv"><dt>Host</dt><dd>{{ sel.host.hostname }}{% if domain %}<span class="muted">.{{ domain }}</span>{% endif %}</dd>
+        <dt>MAC</dt><dd class="mono">{{ sel.host.mac or "—" }}</dd>
+        {% if sel.host.tags %}<dt>Tags</dt><dd>{% for t in sel.host.tags.split(',') %}<span class="tag">{{ t }}</span> {% endfor %}</dd>{% endif %}
+        <dt>Changed</dt><dd>{{ sel.host.updated_at|ago }}</dd></dl>
+      {% if can_edit %}<a class="btn btn-sm" href="{{ url_for('inventory.host_edit', host_id=sel.host.id) }}">{{ icon('edit') }}Edit {{ sel.host.hostname }}</a>{% endif %}
+    {% elif sel.state == "system" %}
+      <div><div class="eyebrow">Selected</div><h3>{{ sel.ip }}</h3></div>
+      <div class="row">{{ badge('system', sel.label|capitalize) }}</div>
+      <p class="muted">No host can take the {{ sel.label }} address.</p>
+    {% else %}
+      <div><div class="eyebrow">Selected</div><h3>{{ sel.ip }}</h3></div>
+      <div class="row">{{ badge('pool' if sel.in_pool else 'free', 'Free in pool' if sel.in_pool else 'Free') }}<span class="muted">· {{ "inside" if sel.in_pool else "outside" }} the DHCP pool</span></div>
+      {% if sel.in_pool %}<p class="muted">The router may hand this address to any device. Pick one outside {{ pool_label }} for a static IP or a reservation.</p>
+      {% else %}<p class="muted">No host in the inventory uses this address.</p>
+        {% if can_edit %}<a class="btn btn-primary" href="{{ url_for('inventory.host_new', subnet=subnet.id, ip=sel.ip) }}">{{ icon('plus') }}Add host here</a>{% endif %}{% endif %}
+    {% endif %}
+    </aside>
+  </div>
+</section>
+</main>
+{% endblock %}
+{% block overlay %}{% if drawer == "subnet" %}{% include "_subnet_form.html" %}{% endif %}{% endblock %}

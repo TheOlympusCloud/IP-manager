@@ -1,0 +1,213 @@
+/* IP Manager design tokens.
+   Light is the default. Dark applies when the OS asks for it, or when
+   <html data-theme="dark"> is set; data-theme="light" forces light.
+   The dark values appear twice (media query + attribute) on purpose:
+   plain CSS has no way to share them without a preprocessor. */
+
+:root {
+  color-scheme: light;
+
+  /* Neutrals: warm paper, not blue-grey */
+  --color-bg: #f6f5f1;
+  --color-surface: #ffffff;
+  --color-sunken: #efede7;
+  --color-border: #e3e0d8;
+  --color-border-strong: #cbc7bb;
+  --color-text: #1d1c1a;
+  --color-text-muted: #5c5a54;
+  --color-text-subtle: #6a675f;
+  --color-overlay: rgb(29 28 26 / 0.36);
+
+  /* Interactive */
+  --color-primary: #1d1c1a;          /* primary buttons are ink, not a brand colour */
+  --color-primary-hover: #38362f;
+  --color-on-primary: #ffffff;
+  --color-accent: #2f55d4;           /* links, focus, selection */
+  --color-accent-hover: #2446b8;
+  --color-accent-soft: #e8edfb;
+  --color-focus: #2f55d4;
+
+  /* Feedback */
+  --color-success: #17713d;
+  --color-success-soft: #e3f3e8;
+  --color-warning: #9a5b00;
+  --color-warning-soft: #fbefd8;
+  --color-danger: #c22f2c;
+  --color-danger-soft: #fbe6e4;
+
+  /* IP states. Each state also has its own shape (see spec), never colour alone. */
+  --ip-static: #2f55d4;
+  --ip-static-soft: #e8edfb;
+  --ip-reserved: #7a48c9;
+  --ip-reserved-soft: #f0e9fb;
+  --ip-dynamic: #0a7466;
+  --ip-dynamic-soft: #dff3ef;
+  --ip-free: #ffffff;
+  --ip-free-border: #d9d5ca;
+  --ip-conflict: #c22f2c;
+  --ip-conflict-soft: #fbe6e4;
+  --ip-system: #8f8b80;              /* network, gateway, broadcast */
+  --ip-pool-tint: #f3f1ea;           /* background of free cells inside the DHCP pool */
+  --ip-pool-mark: #8a8578;           /* bar along the bottom of every cell inside the DHCP pool */
+
+  /* Traffic charts: two series, validated as a pair for colour-blind separation */
+  --chart-down: #2f55d4;
+  --chart-up: #c2560a;
+
+  /* Diff */
+  --diff-add: #17713d;
+  --diff-add-bg: #e9f6ed;
+  --diff-remove: #c22f2c;
+  --diff-remove-bg: #fcebe9;
+  --diff-change: #9a5b00;
+  --diff-change-bg: #fcf3e1;
+
+  /* Typography */
+  --font-sans: "Inter", "Noto Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", "Noto Sans Mono", "DejaVu Sans Mono", ui-monospace, Menlo, Consolas, monospace;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-md: 14px;    /* body */
+  --text-lg: 16px;
+  --text-xl: 20px;
+  --text-2xl: 28px;
+  --leading-tight: 1.25;
+  --leading-normal: 1.5;
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+
+  /* Spacing: 4px base */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+
+  /* Shape */
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-full: 999px;
+  --shadow-overlay: 0 1px 2px rgb(29 28 26 / 0.06), 0 12px 32px rgb(29 28 26 / 0.14);
+
+  /* Layout */
+  --topbar-height: 56px;
+  --tabbar-height: 60px;
+  --content-max: 1240px;
+  --drawer-width: 460px;
+  --control-height: 36px;
+  --control-height-sm: 28px;
+  --touch-target: 44px;
+
+  /* Motion */
+  --duration-fast: 120ms;
+  --duration-normal: 200ms;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  /* Breakpoints (reference only; custom properties cannot be used in media queries)
+     mobile < 720px <= tablet < 1040px <= desktop */
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --color-bg: #141412;
+    --color-surface: #1c1c19;
+    --color-sunken: #0f0f0d;
+    --color-border: #2d2c28;
+    --color-border-strong: #45433d;
+    --color-text: #eceae4;
+    --color-text-muted: #aeaba2;
+    --color-text-subtle: #918e85;
+    --color-overlay: rgb(0 0 0 / 0.56);
+    --color-primary: #eceae4;
+    --color-primary-hover: #ffffff;
+    --color-on-primary: #141412;
+    --color-accent: #8ea6ff;
+    --color-accent-hover: #a9bcff;
+    --color-accent-soft: #1e2748;
+    --color-focus: #8ea6ff;
+    --color-success: #5cc88b;
+    --color-success-soft: #15291d;
+    --color-warning: #e3a74c;
+    --color-warning-soft: #2d2313;
+    --color-danger: #ff7b73;
+    --color-danger-soft: #331a18;
+    --ip-static: #8ea6ff;
+    --ip-static-soft: #1e2748;
+    --ip-reserved: #b997f5;
+    --ip-reserved-soft: #2a2040;
+    --ip-dynamic: #4fc6b4;
+    --ip-dynamic-soft: #12302b;
+    --ip-free: #1c1c19;
+    --ip-free-border: #38362f;
+    --ip-conflict: #ff7b73;
+    --ip-conflict-soft: #331a18;
+    --ip-system: #7d7a71;
+    --ip-pool-tint: #282722;
+    --ip-pool-mark: #96938a;
+    --chart-down: #6f8ef5;
+    --chart-up: #e07a3c;
+    --diff-add: #5cc88b;
+    --diff-add-bg: #14261b;
+    --diff-remove: #ff7b73;
+    --diff-remove-bg: #2e1816;
+    --diff-change: #e3a74c;
+    --diff-change-bg: #2a2112;
+    --shadow-overlay: 0 1px 2px rgb(0 0 0 / 0.4), 0 12px 32px rgb(0 0 0 / 0.5);
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --color-bg: #141412;
+  --color-surface: #1c1c19;
+  --color-sunken: #0f0f0d;
+  --color-border: #2d2c28;
+  --color-border-strong: #45433d;
+  --color-text: #eceae4;
+  --color-text-muted: #aeaba2;
+  --color-text-subtle: #918e85;
+  --color-overlay: rgb(0 0 0 / 0.56);
+  --color-primary: #eceae4;
+  --color-primary-hover: #ffffff;
+  --color-on-primary: #141412;
+  --color-accent: #8ea6ff;
+  --color-accent-hover: #a9bcff;
+  --color-accent-soft: #1e2748;
+  --color-focus: #8ea6ff;
+  --color-success: #5cc88b;
+  --color-success-soft: #15291d;
+  --color-warning: #e3a74c;
+  --color-warning-soft: #2d2313;
+  --color-danger: #ff7b73;
+  --color-danger-soft: #331a18;
+  --ip-static: #8ea6ff;
+  --ip-static-soft: #1e2748;
+  --ip-reserved: #b997f5;
+  --ip-reserved-soft: #2a2040;
+  --ip-dynamic: #4fc6b4;
+  --ip-dynamic-soft: #12302b;
+  --ip-free: #1c1c19;
+  --ip-free-border: #38362f;
+  --ip-conflict: #ff7b73;
+  --ip-conflict-soft: #331a18;
+  --ip-system: #7d7a71;
+  --ip-pool-tint: #282722;
+  --ip-pool-mark: #96938a;
+  --chart-down: #6f8ef5;
+  --chart-up: #e07a3c;
+  --diff-add: #5cc88b;
+  --diff-add-bg: #14261b;
+  --diff-remove: #ff7b73;
+  --diff-remove-bg: #2e1816;
+  --diff-change: #e3a74c;
+  --diff-change-bg: #2a2112;
+  --shadow-overlay: 0 1px 2px rgb(0 0 0 / 0.4), 0 12px 32px rgb(0 0 0 / 0.5);
+}

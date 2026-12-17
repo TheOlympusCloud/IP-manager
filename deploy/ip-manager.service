@@ -1,0 +1,35 @@
+[Unit]
+Description=IP Manager
+Documentation=https://github.com/TheOlympusCloud/IP-manager
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ip-manager
+Group=ip-manager
+Environment=IPM_CONFIG=/etc/ip-manager/config.yaml
+# Optional KEY=value lines, e.g. IPM_SECRET_KEY or GIT_SSH_COMMAND. Keep it mode 0640.
+EnvironmentFile=-/etc/ip-manager/env
+ExecStart=/opt/ip-manager/venv/bin/ip-manager serve
+Restart=on-failure
+RestartSec=5
+UMask=0077
+
+# Sandboxing. In an unprivileged LXC these need the container's "nesting" feature
+# (the Proxmox default for new containers). If the service fails with
+# status=226/NAMESPACE, turn nesting on or delete the lines from here to [Install].
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/ip-manager
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target

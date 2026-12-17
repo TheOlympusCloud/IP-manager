@@ -1,0 +1,347 @@
+"""Router sync: what the router should have, what it has, and applying the difference.
+
+The core is router-agnostic. It turns the inventory into ``Entry`` values
+(DHCP reservations and DNS records), asks an adapter for the router's current
+entries, diffs them and tells the adapter to apply. Adapters live in this
+package and register in ``ADAPTERS``; see docs/adapters.md.
+"""
+
+from __future__ import annotations
+
+import difflib
+import hashlib
+import json
+import os
+import threading
+import time
+from collections.abc import Callable, Mapping
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+
+from ..config import write_private
+from ..db import Settings, now
+
+
+@dataclass(frozen=True, order=True)
+class Entry:
+    kind: str  # "reservation" (DHCP + DNS) or "dns" (DNS only)
+    name: str  # hostname for reservations, FQDN for DNS records
+    ip: str
+    mac: str = ""
+
+
+@dataclass
+class RouterState:
+    entries: list[Entry]  # entries IP Manager manages
+    foreign: list[tuple[str, Entry]] = field(default_factory=list)  # (router id, entry) managed by someone else
+    backup: str = ""  # the router's config as it is, saved before an apply
+    uncommitted: bool = False  # the router has staged changes someone else has not saved
+    managed: list[tuple[str, Entry]] = field(default_factory=list)  # (router id, entry) for ``entries``, if known
+
+
+@dataclass(frozen=True)
+class Lease:
+    mac: str
+    ip: str
+    hostname: str = ""  # the name the device asked for, if any
+
+
+@dataclass
+class Leases:
+    leases: list[Lease]
+    seen: list[tuple[str, str]]  # (mac, ip) of devices the router has exchanged traffic with just now
+
+
+@dataclass(frozen=True)
+class Counter:
+    mac: str  # "" when the router does not know it
+    ip: str
+    rx: int  # bytes the device received (download) since the counter started
+    tx: int  # bytes it sent (upload)
+
+
+@dataclass
+class Traffic:
+    counters: list[Counter]  # per device and address; they may start again from zero at any time
+    wan: tuple[int, int] | None = None  # bytes received and sent on the internet link, if known
+    boot: str = ""  # changes when the router restarts
+
+
+class AdapterError(Exception):
+    def __init__(self, message: str, changed: bool = False):
+        super().__init__(message)
+        self.changed = changed  # True if the router config may have been modified before the error
+
+
+class Unsupported(AdapterError):
+    """The router cannot do this (e.g. report traffic)."""
+
+
+class RouterAdapter:
+    """What every router adapter implements."""
+
+    label = "Router"
+    config_path = ""  # shown above the raw diff
+
+    def test(self) -> str:
+        """Connect and return a short description of the router, e.g. its firmware version."""
+        raise NotImplementedError
+
+    def read(self) -> RouterState:
+        raise NotImplementedError
+
+    def render(self, entries: list[Entry]) -> str:
+        """The managed part of the router config, in the router's own syntax, for the diff view."""
+        raise NotImplementedError
+
+    def apply(self, state: RouterState, desired: list[Entry], remove: list[str], dry_run: bool) -> list[str]:
+        """Make the managed entries equal ``desired`` and delete the foreign entries in ``remove``.
+
+        Returns the steps taken, for the history. Raises AdapterError.
+        """
+        raise NotImplementedError
+
+    def leases(self) -> Leases:
+        """Current DHCP leases and the devices heard from just now. Feeds the inbox and "last seen"."""
+        raise Unsupported(f"{self.label} cannot report DHCP leases")
+
+    def traffic(self) -> Traffic:
+        """Byte counters per device and for the internet link. Feeds the telemetry; see docs/telemetry.md."""
+        raise Unsupported(f"{self.label} cannot report traffic per host")
+
+
+def _openwrt(settings: Settings) -> RouterAdapter:
+    from .openwrt import OpenWrtAdapter
+    from .ssh import SSHTransport
+
+    return OpenWrtAdapter(SSHTransport.from_settings(settings), settings.get("telemetry.wan_interface"))
+
+
+ADAPTERS: dict[str, tuple[str, Callable[[Settings], RouterAdapter]]] = {
+    "openwrt": ("OpenWrt (SSH + UCI)", _openwrt),
+}
+
+
+def make_adapter(settings: Settings) -> RouterAdapter | None:
+    if not settings.get("router.host"):
+        return None
+    kind = settings.get("router.adapter")
+    if kind not in ADAPTERS:
+        raise AdapterError(f"Unknown router adapter {kind!r}")
+    return ADAPTERS[kind][1](settings)
+
+
+def desired_entries(hosts: list[Mapping], domain: str) -> list[Entry]:
+    out = []
+    for h in hosts:
+        if h["type"] == "reservation":
+            out.append(Entry("reservation", h["hostname"], h["ip"], h["mac"]))
+        else:
+            out.append(Entry("dns", f"{h['hostname']}.{domain}", h["ip"]))
+    return sorted(out)
+
+
+@dataclass
+class Change:
+    op: str  # add, remove, change
+    old: Entry | None
+    new: Entry | None
+
+    @property
+    def entry(self) -> Entry:
+        return self.new or self.old
+
+
+def diff(current: list[Entry], desired: list[Entry]) -> list[Change]:
+    cur = {(e.kind, e.name): e for e in current}
+    want = {(e.kind, e.name): e for e in desired}
+    out = []
+    for key in sorted(cur.keys() | want.keys(), key=lambda k: (k[1], k[0])):
+        a, b = cur.get(key), want.get(key)
+        if a == b:
+            continue
+        out.append(Change("add" if a is None else "remove" if b is None else "change", a, b))
+    return out
+
+
+def conflicts(foreign: list[tuple[str, Entry]], desired: list[Entry]) -> list[tuple[str, Entry, Entry]]:
+    """Foreign router entries that claim a hostname a managed entry needs, or a foreign
+    reservation that hands out a managed IP or matches a managed MAC. A foreign DNS
+    record that only shares an IP is an alias, not a clash."""
+    out = []
+    for rid, f in foreign:
+        for d in desired:
+            same_name = f.name.split(".")[0].lower() == d.name.split(".")[0].lower()
+            if same_name or (f.kind == "reservation" and (f.ip == d.ip or (f.mac and f.mac == d.mac))):
+                out.append((rid, f, d))
+                break
+    return out
+
+
+def fingerprint(entries: list[Entry], clashes: list[tuple[str, Entry, Entry]] = ()) -> str:
+    """What an apply would do: the desired entries and the router entries it would remove."""
+    data = [[asdict(e) for e in sorted(entries)], sorted(rid for rid, _, _ in clashes)]
+    return hashlib.sha256(json.dumps(data).encode()).hexdigest()[:16]
+
+
+def raw_diff(adapter: RouterAdapter, current: list[Entry], desired: list[Entry]) -> list[tuple[str, str]]:
+    """Unified diff of the rendered config as (kind, line) pairs: kind is add, del or ctx."""
+    a, b = adapter.render(current).splitlines(), adapter.render(desired).splitlines()
+    out = []
+    for line in difflib.unified_diff(a, b, lineterm="", n=2):
+        if line.startswith(("---", "+++")):
+            continue
+        if line.startswith("@@"):
+            out.append(("hunk", line))
+        else:
+            out.append(({"+": "add", "-": "del"}.get(line[:1], "ctx"), line[1:]))
+    return out
+
+
+_lock = threading.Lock()
+
+
+@dataclass
+class Preview:
+    changes: list[Change]
+    conflicts: list[tuple[str, Entry, Entry]]
+    diff: list[tuple[str, str]]
+    fingerprint: str
+    uncommitted: bool
+
+
+class Syncer:
+    def __init__(self, con, settings: Settings, adapter: RouterAdapter | None = None):
+        from ..inventory import Inventory
+
+        self.con = con
+        self.settings = settings
+        self.inventory = Inventory(con)
+        self._adapter = adapter
+
+    @property
+    def adapter(self) -> RouterAdapter | None:
+        if self._adapter is None:
+            self._adapter = make_adapter(self.settings)
+        return self._adapter
+
+    def desired(self) -> list[Entry]:
+        return desired_entries(self.inventory.hosts(), self.settings.get("domain"))
+
+    def last_run(self, kinds: tuple[str, ...] = ("applied", "no_changes", "failed")) -> dict | None:
+        marks = ",".join("?" * len(kinds))
+        row = self.con.execute(
+            f"SELECT * FROM sync_runs WHERE result IN ({marks}) ORDER BY id DESC LIMIT 1",  # noqa: S608
+            kinds,
+        ).fetchone()
+        return dict(row) if row else None
+
+    def pending(self) -> list[Change]:
+        """Changes since the last successful apply, without contacting the router."""
+        last = self.last_run(("applied", "no_changes"))
+        applied = [Entry(**e) for e in json.loads(last["entries"])] if last else []
+        return diff(applied, self.desired())
+
+    def preview(self) -> Preview:
+        """Compare with the router's live state. Raises AdapterError."""
+        self._require_ready()
+        state = self.adapter.read()
+        desired = self.desired()
+        clash = conflicts(state.foreign, desired)
+        return Preview(
+            diff(state.entries, desired),
+            clash,
+            raw_diff(self.adapter, state.entries, desired),
+            fingerprint(desired, clash),
+            state.uncommitted,
+        )
+
+    def _require_ready(self) -> None:
+        if not self.settings.get("domain"):
+            raise AdapterError("Set the home domain in Settings first.")
+        if self.adapter is None:
+            raise AdapterError("No router is connected. Add one in Settings.")
+
+    def run(self, actor: str, dry_run: bool, adopt: bool = False, expect: str | None = None) -> int:
+        """Dry-run or apply, record it in the history and return the run id."""
+        if not _lock.acquire(blocking=False):
+            raise AdapterError("Another sync is running. Try again in a moment.")
+        try:
+            return self._run(actor, dry_run, adopt, expect)
+        finally:
+            _lock.release()
+
+    def _run(self, actor: str, dry_run: bool, adopt: bool, expect: str | None) -> int:
+        started, t0 = now(), time.monotonic()
+        steps: list[str] = []
+        changes: list[Change] = []
+        raw: list[tuple[str, str]] = []
+        desired: list[Entry] = []
+        backup = ""
+        error = ""
+        try:
+            self._require_ready()
+            desired = self.desired()
+            state = self.adapter.read()
+            changes = diff(state.entries, desired)
+            raw = raw_diff(self.adapter, state.entries, desired)
+            clash = conflicts(state.foreign, desired)
+            if expect and expect != fingerprint(desired, clash):
+                raise AdapterError(
+                    "The inventory or the router changed since you opened this page. Review the changes again."
+                )
+            if clash and not adopt:
+                names = ", ".join(sorted({f.name for _, f, _ in clash}))
+                raise AdapterError(
+                    f"The router has entries IP Manager does not manage that clash with the inventory: {names}. "
+                    "Remove them on the router, or apply with “replace clashing entries”."
+                )
+            remove = [rid for rid, _, _ in clash]
+            changes += [Change("remove", f, None) for _, f, _ in clash]
+            if not changes:
+                result = "dry_run" if dry_run else "no_changes"
+                steps.append("Nothing to change; dnsmasq was not reloaded")
+            else:
+                if not dry_run:
+                    backup = self._save_backup(state.backup)
+                    steps.append(f"Backed up the router config to {backup}")
+                steps += self.adapter.apply(state, desired, remove, dry_run)
+                result = "dry_run" if dry_run else "applied"
+        except AdapterError as e:
+            result, error = "failed", str(e)
+            if not e.changed:
+                error += " · nothing was changed on the router"
+        return self._record(started, t0, actor, dry_run, result, changes, raw, steps, desired, backup, error)
+
+    def _save_backup(self, text: str) -> str:
+        path = Path(self.settings.get("data_dir")).resolve() / "backups"
+        path /= f"dhcp-{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}.conf"
+        write_private(path, text)
+        return str(path)
+
+    def _record(self, started, t0, actor, dry_run, result, changes, raw, steps, desired, backup, error) -> int:
+        summary = [
+            {"op": c.op, "old": asdict(c.old) if c.old else None, "new": asdict(c.new) if c.new else None}
+            for c in changes
+        ]
+        router = self.settings.get("router.name") or self.settings.get("router.host") or "router"
+        with self.con:
+            return self.con.execute(
+                "INSERT INTO sync_runs (router, kind, result, actor, started_at, duration, changes, summary, diff,"
+                " steps, entries, backup, error) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (
+                    router,
+                    "dry_run" if dry_run else "apply",
+                    result,
+                    actor,
+                    started,
+                    round(time.monotonic() - t0, 1),
+                    len(changes),
+                    json.dumps(summary),
+                    json.dumps(raw),
+                    json.dumps(steps),
+                    json.dumps([asdict(e) for e in desired]) if result in ("applied", "no_changes") else None,
+                    backup,
+                    error,
+                ),
+            ).lastrowid

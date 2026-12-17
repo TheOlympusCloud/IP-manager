@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, csrf, empty_art %}
+{% from "_changes.html" import change_list, raw_diff %}
+{% set active = "sync" %}
+{% block title %}Sync{% endblock %}
+{% block main %}
+<main class="page page-narrow">
+<div class="page-head"><div><h1>Sync</h1>
+  <p>{% if has_router %}<span class="mono">{{ router }}</span> · {% if last_ok %}last applied {{ last_ok.started_at|ago }}{% else %}never applied{% endif %}{% else %}No router connected{% endif %}</p></div>
+  {% if preview and (preview.changes or preview.conflicts) and can_edit %}
+  <form method="post" class="row" id="apply-form" data-busy>
+    {{ csrf() }}<input type="hidden" name="fingerprint" value="{{ preview.fingerprint }}">
+    <button class="btn" name="action" value="dry_run">{{ icon('play') }}Dry run</button>
+    {% set n = preview.changes|length %}
+    <button class="btn btn-primary" name="action" value="apply">Apply {{ n }} change{{ "s" if n != 1 }}</button>
+  </form>
+  {% endif %}
+</div>
+
+{% if run %}
+  {% if run.result == "failed" %}
+  <div class="banner banner-danger" role="alert" style="margin-bottom:var(--space-5)">{{ icon('alert') }}<div class="banner-body"><b>{{ "Dry run" if run.kind == "dry_run" else "Apply" }} failed {{ run.started_at|ago }}.</b><pre>{{ run.error }}</pre></div>
+    <a class="btn btn-sm" href="{{ url_for('settings.page') }}#routers">Check connection</a></div>
+  {% elif run.result == "dry_run" %}
+  <div class="banner banner-ok" role="status" style="margin-bottom:var(--space-5)">{{ icon('check') }}<div class="banner-body"><b>Dry run passed.</b> {{ run_steps|join(" · ") }}</div></div>
+  {% elif run.result == "applied" %}
+  <div class="banner banner-ok" role="status" style="margin-bottom:var(--space-5)">{{ icon('check') }}<div class="banner-body"><b>Applied {{ run.changes }} change{{ "s" if run.changes != 1 }} to {{ run.router }}.</b> The old config was backed up and dnsmasq reloaded. <a href="{{ url_for('sync.run_detail', run_id=run.id) }}">Details</a></div></div>
+  {% else %}
+  <div class="banner banner-info" role="status" style="margin-bottom:var(--space-5)">{{ icon('info') }}<div class="banner-body">Nothing to change; dnsmasq was not reloaded.</div></div>
+  {% endif %}
+{% endif %}
+
+{% if not has_router %}
+<div class="empty">{{ empty_art([6, 7, 8, 9, 10, 11]) }}<h2>No router connected</h2><p>Without a router, IP Manager still works as an inventory, but nothing is synced. {{ pending|length }} change{{ "s" if pending|length != 1 }} would be applied once you connect one.</p>
+  <div class="row"><a class="btn btn-primary" href="{{ url_for('settings.page') }}#routers">Connect a router</a></div></div>
+{% elif error %}
+<div class="banner banner-danger" role="alert" style="margin-bottom:var(--space-5)">{{ icon('alert') }}<div class="banner-body"><b>Couldn't compare with the router.</b> Nothing was changed.<pre>{{ error }}</pre></div>
+  <a class="btn btn-sm" href="{{ url_for('sync.page') }}">Try again</a></div>
+{% if pending %}
+<section><div class="section-head"><h2>Changed since the last apply</h2></div>
+  <div class="panel">{{ change_list(pending) }}</div></section>
+{% endif %}
+{% elif preview.changes or preview.conflicts %}
+{% if preview.uncommitted %}
+<div class="banner banner-warn" style="margin-bottom:var(--space-5)">{{ icon('info') }}<div class="banner-body"><b>The router has unsaved DHCP changes</b>, staged with the <span class="mono">uci</span> command or pending in a LuCI session. Save &amp; Apply or Revert them before applying from here.</div></div>
+{% endif %}
+{% if preview.conflicts %}
+<div class="banner banner-warn" style="margin-bottom:var(--space-5)">{{ icon('alert') }}<div class="banner-body">
+  {% set nc = preview.conflicts|length %}<b>{{ nc }} entr{{ "ies" if nc != 1 else "y" }} on the router clash{{ "es" if nc == 1 }} with the inventory.</b> They were not made by IP Manager, for example an older script or a reservation added in LuCI.
+  <ul style="margin-top:6px">{% for rid, f, d in preview.conflicts %}<li><span class="mono">{{ f.name }} {{ f.ip }} {{ f.mac }}</span> clashes with <b>{{ d.name }}</b></li>{% endfor %}</ul>
+  {% if can_edit %}<label class="row" style="margin-top:8px"><input class="check" type="checkbox" name="adopt" value="1" form="apply-form"> Replace them: delete these entries on the router in the same apply (they are in the backup)</label>{% endif %}
+</div></div>
+{% endif %}
+<section>
+  <div class="section-head"><h2>Waiting to be applied</h2></div>
+  <div class="panel">{{ change_list(preview.changes) }}</div>
+  <div class="section-head" style="margin-top:var(--space-6)"><h2>Router config</h2></div>
+  {{ raw_diff(preview.diff, config_path) }}
+</section>
+{% else %}
+<div class="empty">{{ empty_art([6, 7, 8, 9, 10, 11]) }}<h2>The router is in sync</h2><p>Everything in your inventory is on <span class="mono">{{ router }}</span>. Changes you make will wait here until you apply them.</p>
+  <div class="row"><a class="btn" href="{{ url_for('sync.page') }}">Check again</a></div></div>
+{% endif %}
+
+{% if runs %}
+<section class="section"><div class="section-head"><h2>History</h2><span class="subtle" style="font-size:var(--text-sm)">A backup of the router config is kept for every apply</span></div>
+<div class="table-wrap"><div class="table-scroll"><table class="table table-cards"><thead><tr><th>When</th><th>By</th><th>Result</th><th>Changes</th><th>Duration</th><th></th></tr></thead><tbody>
+{% for r in runs %}
+{% set label, cls = {"applied": ("Applied", "ok"), "no_changes": ("No changes", "neutral"), "dry_run": ("Dry run", "neutral"), "failed": ("Failed", "danger")}[r.result] %}
+<tr><td data-m="title">{{ r.started_at|when }}</td><td class="muted">{{ r.actor }}</td>
+<td data-m="end"><span class="badge badge-soft badge-{{ cls }}">{{ label }}{% if r.result == "failed" and r.kind == "dry_run" %} (dry run){% endif %}</span></td>
+<td class="num" data-m="meta">{{ r.changes }} change{{ "s" if r.changes != 1 }}</td><td class="num muted">{{ r.duration }} s</td>
+<td class="col-num"><a href="{{ url_for('sync.run_detail', run_id=r.id) }}">Details</a></td></tr>
+{% if r.result == "failed" %}<tr class="row-note"><td colspan="6" class="mono" style="white-space:normal;color:var(--color-danger);background:var(--color-danger-soft)">{{ r.error }}</td></tr>{% endif %}
+{% endfor %}
+</tbody></table></div></div></section>
+{% endif %}
+</main>
+{% endblock %}

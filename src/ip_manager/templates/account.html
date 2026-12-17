@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf %}
+{% block title %}Account{% endblock %}
+{% block main %}
+<main class="page page-narrow">
+<div class="page-head"><div><h1>{{ user.username }}</h1><p class="muted">{{ roles[user.role] }}</p></div></div>
+<section class="settings-section"><header><h2>Change password</h2><p>Changing it signs you out on every other device.</p></header>
+<form method="post" class="form-grid">
+  {{ csrf() }}
+  <div class="field full"><label for="c">Current password</label><input class="input" id="c" name="current" type="password" autocomplete="current-password" required></div>
+  <div class="field"><label for="n">New password</label><input class="input" id="n" name="password" type="password" autocomplete="new-password" required minlength="12"><span class="hint">At least 12 characters.</span></div>
+  <div class="field"><label for="n2">Repeat new password</label><input class="input" id="n2" name="password2" type="password" autocomplete="new-password" required></div>
+  <div class="field full"><div class="row"><button class="btn btn-primary" type="submit">Change password</button></div></div>
+</form></section>
+</main>
+{% endblock %}

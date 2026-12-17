@@ -1,0 +1,22 @@
+{# A list of Change-like items (op, old, new) as the readable summary. #}
+{% macro change_list(items) -%}
+<div class="change-list">
+{%- for c in items %}
+  {%- set e = c.new or c.old %}
+  <div class="change change-{{ {'add': 'add', 'remove': 'del', 'change': 'mod'}[c.op] }}">
+    <span class="change-sign">{{ {'add': '+', 'remove': '−', 'change': '~'}[c.op] }}</span>
+    <span class="muted">{{ "Reservation" if e.kind == "reservation" else "DNS name" }}</span>
+    <span><b>{{ e.name }}</b>
+      {%- if c.op == "change" %} · {% if c.old.ip != c.new.ip %}<span class="mono was">{{ c.old.ip }}</span> → {% endif %}<span class="mono">{{ c.new.ip }}</span>{% if c.old.mac != c.new.mac %} · <span class="mono was">{{ c.old.mac }}</span> → <span class="mono">{{ c.new.mac }}</span>{% endif %}
+      {%- else %} · <span class="mono">{{ e.ip }}</span>{% if e.mac %} · <span class="mono muted">{{ e.mac }}</span>{% endif %}{% endif %}</span>
+    <span class="subtle">{{ {'add': 'New', 'remove': 'Removed', 'change': 'Changed'}[c.op] }}</span>
+  </div>
+{%- endfor %}
+</div>
+{%- endmacro %}
+
+{% macro raw_diff(lines, path) -%}
+<div class="diff"><div class="diff-file"><span class="mono">{{ path }}</span><span class="muted">+{{ lines|selectattr(0, "equalto", "add")|list|length }} −{{ lines|selectattr(0, "equalto", "del")|list|length }} · only sections managed by IP Manager</span></div><div class="diff-body">
+{%- for kind, text in lines %}<span class="diff-line {{ kind if kind != 'hunk' else 'ctx' }}">{{ text }}</span>{% endfor -%}
+</div></div>
+{%- endmacro %}

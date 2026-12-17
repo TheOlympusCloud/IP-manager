@@ -1,0 +1,32 @@
+{% from "_macros.html" import icon, csrf, problems_for, invalid %}
+{% set editing = form.get("id") %}
+<a class="scrim" href="{{ url_for('inventory.subnet_detail', subnet_id=form.id) if editing else url_for('inventory.subnets') }}" aria-label="Close"></a>
+<aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="dt">
+<form method="post" action="{{ url_for('inventory.subnet_edit', subnet_id=form.id) if editing else url_for('inventory.subnet_new') }}" novalidate>
+  {{ csrf() }}
+  <div class="drawer-head"><div><h2 id="dt">{{ "Edit " ~ form.name if editing else "Add subnet" }}</h2></div>
+    <a class="btn btn-ghost btn-icon" href="{{ url_for('inventory.subnet_detail', subnet_id=form.id) if editing else url_for('inventory.subnets') }}" aria-label="Close">{{ icon('x') }}</a></div>
+  <div class="drawer-body">
+    <div class="field"><label for="sn">Name</label><input class="input" id="sn" name="name" value="{{ form.name or '' }}" placeholder="e.g. Servers" required autofocus{{ invalid(problems, 'name') }}>{{ problems_for(problems, 'name') }}</div>
+    <div class="field-row">
+      <div class="field"><label for="sc">CIDR</label><input class="input mono" id="sc" name="cidr" value="{{ form.cidr or '' }}" placeholder="192.168.10.0/24" required{{ invalid(problems, 'cidr') }}>{{ problems_for(problems, 'cidr') }}</div>
+      <div class="field"><label for="sv">VLAN <span class="opt">optional</span></label><input class="input num" id="sv" name="vlan" value="{{ form.vlan or '' }}" inputmode="numeric"{{ invalid(problems, 'vlan') }}>{{ problems_for(problems, 'vlan') }}</div>
+    </div>
+    <div class="field"><label for="sg">Gateway <span class="opt">optional</span></label><input class="input mono" id="sg" name="gateway" value="{{ form.gateway or '' }}" placeholder="192.168.10.1"{{ invalid(problems, 'gateway') }}>
+      <span class="hint">Usually the router's address in this subnet. No host can take it.</span>{{ problems_for(problems, 'gateway') }}</div>
+    <div class="field-row">
+      <div class="field"><label for="sp1">DHCP pool start <span class="opt">optional</span></label><input class="input mono" id="sp1" name="dhcp_start" value="{{ form.dhcp_start or '' }}" placeholder="192.168.10.200"{{ invalid(problems, 'dhcp_start') }}>{{ problems_for(problems, 'dhcp_start') }}</div>
+      <div class="field"><label for="sp2">DHCP pool end</label><input class="input mono" id="sp2" name="dhcp_end" value="{{ form.dhcp_end or '' }}" placeholder="192.168.10.249"{{ invalid(problems, 'dhcp_end') }}>{{ problems_for(problems, 'dhcp_end') }}</div>
+    </div>
+    <p class="hint">The pool is the range the router hands out by itself. Copy it from the router's DHCP settings; static IPs and reservations stay outside it.</p>
+    <div class="field"><label for="snotes">Notes <span class="opt">optional</span></label><textarea class="textarea" id="snotes" name="notes">{{ form.notes or '' }}</textarea></div>
+  </div>
+  <div class="drawer-foot">
+    {% if editing %}<button class="btn btn-danger" type="submit" form="delete-subnet" data-confirm="Delete {{ form.name }}? This only works when no hosts are left in it.">{{ icon('trash') }}Delete</button>{% endif %}
+    <span class="grow"></span>
+    <a class="btn" href="{{ url_for('inventory.subnet_detail', subnet_id=form.id) if editing else url_for('inventory.subnets') }}">Cancel</a>
+    <button class="btn btn-primary" type="submit">{{ "Save changes" if editing else "Add subnet" }}</button>
+  </div>
+</form>
+{% if editing %}<form id="delete-subnet" method="post" action="{{ url_for('inventory.subnet_delete', subnet_id=form.id) }}">{{ csrf() }}</form>{% endif %}
+</aside>

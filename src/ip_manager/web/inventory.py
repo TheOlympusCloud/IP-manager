@@ -1,0 +1,318 @@
+"""Overview, subnets, hosts, CSV import/export, and the two JSON endpoints the host form uses."""
+
+from __future__ import annotations
+
+import csv
+import io
+import ipaddress
+import time
+
+from flask import Blueprint, Response, abort, flash, jsonify, redirect, render_template, request, url_for
+
+from .. import netbox, sources
+from .. import telemetry as tm
+from .. import validation as val
+from ..inbox import Inbox
+from .common import by_field, changed, con, inv, mark_online, settings, syncer
+from .traffic import RANGE_LABELS, chart_view, range_arg
+from .traffic import enabled as telemetry_on
+
+bp = Blueprint("inventory", __name__)
+
+
+def _rows(i, subnets, hosts):
+    return [(s, i.usage(s, [h for h in hosts if h["subnet_id"] == s["id"]])) for s in subnets]
+
+
+@bp.get("/")
+def overview():
+    i = inv()
+    hosts = mark_online(i.hosts())
+    rows = _rows(i, i.subnets(), hosts)
+    sy = syncer()
+    traffic = None
+    if telemetry_on():
+        now = time.time()
+        traffic = tm.summary(con(), hosts, i.subnets(), "24h", now)
+        traffic["top"] = traffic["top"][:6]
+        traffic["chart"] = chart_view(tm.series(con(), "24h", now))
+        traffic["status"] = settings().state("telemetry.status")
+    found = [d["source"] for d in Inbox(con()).grouped("pending")]
+    labels = {n: k.label for n, k in sources.SOURCES.items()}
+    return render_template(
+        "overview.html",
+        rows=rows,
+        hosts=hosts,
+        online=sum(h["online"] for h in hosts),
+        seen=any(h["last_seen"] for h in hosts),
+        found=", ".join(f"{found.count(n)} from {labels[n]}" for n in labels if n in found),
+        last=sy.last_run(),
+        last_ok=sy.last_run(("applied", "no_changes")),
+        pending=len(sy.pending()),
+        router=settings().get("router.host"),
+        total=sum(u["size"] for _, u in rows),
+        used=sum(u["used"] for _, u in rows),
+        traffic=traffic,
+    )
+
+
+def _render_subnets(drawer=None, form=None, problems=()):
+    i = inv()
+    rows = _rows(i, i.subnets(), i.hosts())
+    page = render_template("subnets.html", rows=rows, drawer=drawer, form=form or {}, problems=by_field(problems))
+    return page, 422 if problems else 200
+
+
+@bp.get("/subnets")
+def subnets():
+    return _render_subnets()
+
+
+@bp.route("/subnets/new", methods=["GET", "POST"])
+def subnet_new():
+    if request.method == "POST":
+        subnet, problems = inv().save_subnet(request.form)
+        if subnet:
+            changed(f"Add subnet {subnet['name']}")
+            flash(f"Added {subnet['name']}")
+            return redirect(url_for("inventory.subnet_detail", subnet_id=subnet["id"]))
+        return _render_subnets("subnet", request.form, problems)
+    return _render_subnets("subnet")
+
+
+def _render_subnet(subnet_id, drawer=None, form=None, problems=()):
+    i = inv()
+    subnet = i.subnet(subnet_id) or abort(404)
+    hosts = i.hosts(subnet_id)
+    net = val.network(subnet)
+    blocks = max(1, net.num_addresses // 256)
+    block = min(max(request.args.get("block", 0, type=int), 0), blocks - 1)
+    selected = request.args.get("ip")
+    cells = i.cells(subnet, hosts, block)
+    sel = next((c for c in cells if c["ip"] == selected), None)
+    if sel is None and selected:
+        try:
+            n = int(ipaddress.IPv4Address(selected)) - int(net.network_address)
+            if 0 <= n < net.num_addresses:
+                return redirect(url_for("inventory.subnet_detail", subnet_id=subnet_id, block=n // 256, ip=selected))
+        except ValueError:
+            pass
+    page = render_template(
+        "subnet.html",
+        subnet=subnet,
+        usage=i.usage(subnet, hosts),
+        cells=cells,
+        sel=sel,
+        block=block,
+        block_labels=[f"{ipaddress.IPv4Address(int(net.network_address) + b * 256)}/24" for b in range(blocks)],
+        pool_label=val.pool_label(subnet),
+        drawer=drawer,
+        form=form or subnet,
+        problems=by_field(problems),
+    )
+    return page, 422 if problems else 200
+
+
+@bp.get("/subnets/<int:subnet_id>")
+def subnet_detail(subnet_id: int):
+    return _render_subnet(subnet_id)
+
+
+@bp.route("/subnets/<int:subnet_id>/edit", methods=["GET", "POST"])
+def subnet_edit(subnet_id: int):
+    old = inv().subnet(subnet_id) or abort(404)
+    if request.method == "POST":
+        subnet, problems = inv().save_subnet(request.form, subnet_id)
+        if subnet:
+            changed(f"Update subnet {subnet['name']}")
+            flash(f"Saved {subnet['name']}")
+            return redirect(url_for("inventory.subnet_detail", subnet_id=subnet_id))
+        return _render_subnet(subnet_id, "subnet", {**request.form, "id": subnet_id}, problems)
+    return _render_subnet(subnet_id, "subnet", old)
+
+
+@bp.post("/subnets/<int:subnet_id>/delete")
+def subnet_delete(subnet_id: int):
+    subnet = inv().subnet(subnet_id) or abort(404)
+    err = inv().delete_subnet(subnet_id)
+    if err:
+        flash(f"Can't delete {subnet['name']}. {err}", "error")
+        return redirect(url_for("inventory.subnet_detail", subnet_id=subnet_id))
+    changed(f"Delete subnet {subnet['name']}")
+    flash(f"Deleted {subnet['name']}")
+    return redirect(url_for("inventory.subnets"))
+
+
+def _filtered_hosts():
+    hosts = mark_online(inv().hosts())
+    q = request.args.get("q", "").strip().lower()
+    f = {k: request.args.get(k, "") for k in ("subnet", "type", "source", "online")}
+    if q:
+        hosts = [
+            h
+            for h in hosts
+            if q in h["hostname"] or q in h["ip"] or q in (h["mac"] or "") or q in h["tags"] or q in h["notes"].lower()
+        ]
+    if f["subnet"]:
+        hosts = [h for h in hosts if str(h["subnet_id"]) == f["subnet"]]
+    if f["type"]:
+        hosts = [h for h in hosts if h["type"] == f["type"]]
+    if f["source"]:
+        hosts = [h for h in hosts if h["source"] == f["source"]]
+    if f["online"]:
+        hosts = [h for h in hosts if h["online"]]
+    if request.args.get("sort") == "ip":
+        hosts.sort(key=lambda h: ipaddress.IPv4Address(h["ip"]))
+    return hosts, q, f
+
+
+def _render_hosts(drawer=None, form=None, problems=(), host=None):
+    hosts, q, f = _filtered_hosts()
+    i = inv()
+    traffic = None  # host id: bytes down plus up in the last 24 hours, while telemetry is on
+    if telemetry_on():
+        totals = tm.summary(con(), i.hosts(), i.subnets(), "24h", time.time())["hosts"]
+        traffic = {host_id: rx + tx for host_id, (rx, tx) in totals.items()}
+        if request.args.get("sort") == "traffic":
+            hosts.sort(key=lambda h: traffic.get(h["id"], 0), reverse=True)
+    page = render_template(
+        "hosts.html",
+        hosts=hosts,
+        total=len(i.hosts()),
+        subnets=i.subnets(),
+        q=q,
+        f=f,
+        sort=request.args.get("sort", "hostname"),
+        sources=("manual", "import", *sources.SOURCES),
+        drawer=drawer,
+        form=form or {},
+        host=host,
+        problems=by_field(problems),
+        traffic=traffic,
+        traffic_max=max((traffic or {}).values(), default=0) or 1,
+    )
+    return page, 422 if val.errors(problems) else 200
+
+
+@bp.get("/hosts")
+def hosts():
+    return _render_hosts()
+
+
+@bp.get("/hosts/<int:host_id>")
+def host_detail(host_id: int):
+    i = inv()
+    host = i.host(host_id) or abort(404)
+    range_ = range_arg()
+    view = chart_view(tm.series(con(), range_, time.time(), host, i.hosts())) if telemetry_on() else None
+    return render_template(
+        "host.html",
+        host=mark_online([host])[0],
+        view=view,
+        range=range_,
+        ranges=RANGE_LABELS,
+        status=settings().state("telemetry.status"),
+    )
+
+
+@bp.route("/hosts/new", methods=["GET", "POST"])
+def host_new():
+    if request.method == "POST":
+        host, problems = inv().save_host(request.form)
+        if host:
+            changed(f"Add host {host['hostname']}")
+            flash(f"Added {host['hostname']}. It waits on the Sync page until you apply.")
+            return redirect(url_for("inventory.hosts"))
+        return _render_hosts("host", request.form, problems)
+    form = {"type": "static", "subnet_id": request.args.get("subnet", type=int), "ip": request.args.get("ip", "")}
+    if form["subnet_id"] and not form["ip"]:
+        subnet = inv().subnet(form["subnet_id"])
+        if subnet:
+            form["ip"] = val.next_free(subnet, [h["ip"] for h in inv().hosts()]) or ""
+    return _render_hosts("host", form)
+
+
+@bp.route("/hosts/<int:host_id>/edit", methods=["GET", "POST"])
+def host_edit(host_id: int):
+    old = inv().host(host_id) or abort(404)
+    if request.method == "POST":
+        host, problems = inv().save_host(request.form, host_id)
+        if host:
+            changed(f"Update host {host['hostname']}")
+            flash(f"Saved {host['hostname']}")
+            return redirect(url_for("inventory.hosts"))
+        return _render_hosts("host", request.form, problems, old)
+    return _render_hosts("host", old, host=old)
+
+
+@bp.post("/hosts/<int:host_id>/delete")
+def host_delete(host_id: int):
+    names = inv().delete_hosts([host_id])
+    if names:
+        changed(f"Delete host {names[0]}")
+        flash(f"Deleted {names[0]}. The router keeps it until you apply.")
+    return redirect(url_for("inventory.hosts"))
+
+
+@bp.post("/hosts/delete")
+def hosts_delete():
+    names = inv().delete_hosts([int(x) for x in request.form.getlist("ids") if x.isdigit()])
+    if names:
+        changed(f"Delete {len(names)} hosts: {', '.join(names[:10])}")
+        flash(f"Deleted {len(names)} host(s). The router keeps them until you apply.")
+    return redirect(url_for("inventory.hosts"))
+
+
+@bp.get("/hosts/export.csv")
+def hosts_export():
+    hosts, _, _ = _filtered_hosts()
+    dom = settings().get("domain")
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["hostname", "fqdn", "ip", "mac", "subnet", "type", "source", "tags", "notes"])
+    for h in hosts:
+        notes = h["notes"]
+        # A leading = + - @ would make spreadsheets run the cell as a formula.
+        if notes[:1] in ("=", "+", "-", "@"):
+            notes = "'" + notes
+        fqdn = f"{h['hostname']}.{dom}" if dom else ""
+        w.writerow(
+            [h["hostname"], fqdn, h["ip"], h["mac"] or "", h["subnet_name"], h["type"], h["source"], h["tags"], notes]
+        )
+    return Response(
+        buf.getvalue(), mimetype="text/csv", headers={"Content-Disposition": "attachment; filename=hosts.csv"}
+    )
+
+
+@bp.route("/hosts/import", methods=["GET", "POST"])
+def hosts_import():
+    report = None
+    dry = True
+    if request.method == "POST":
+        dry = bool(request.form.get("dry_run"))
+        texts = {}
+        for name in ("prefixes", "ranges", "addresses"):
+            f = request.files.get(name)
+            texts[name] = f.read().decode("utf-8-sig", errors="replace") if f and f.filename else ""
+        if not any(texts.values()):
+            flash("Choose at least one CSV file.", "error")
+        else:
+            report = netbox.run(con(), dry_run=dry, **texts)
+            n = sum(len(r.created) for r in report.values())
+            if n and not dry:
+                changed(f"Import {n} records from NetBox CSV")
+    return render_template("import.html", report=report, dry=dry)
+
+
+@bp.post("/api/hosts/check")
+def api_host_check():
+    _, problems = inv().check_host(request.form, request.form.get("id", type=int))
+    return jsonify(problems=[p.as_dict() for p in problems])
+
+
+@bp.get("/api/subnets/<int:subnet_id>/next-free")
+def api_next_free(subnet_id: int):
+    subnet = inv().subnet(subnet_id) or abort(404)
+    exclude = request.args.get("exclude", type=int)
+    used = [h["ip"] for h in inv().hosts() if h["id"] != exclude]
+    return jsonify(ip=val.next_free(subnet, used, request.args.get("after")), pool=val.pool_label(subnet))

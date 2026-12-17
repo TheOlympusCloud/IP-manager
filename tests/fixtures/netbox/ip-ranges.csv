@@ -1,0 +1,4 @@
+start_address,end_address,status,role,description
+10.0.10.200/24,10.0.10.249/24,active,dhcp,Servers pool
+10.0.40.100/24,10.0.40.199/24,active,dhcp,Cameras pool
+192.168.5.10/24,192.168.5.20/24,active,dhcp,Unknown subnet

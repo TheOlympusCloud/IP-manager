@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon %}
+{% from "_changes.html" import change_list, raw_diff %}
+{% set active = "sync" %}
+{% block title %}Sync run{% endblock %}
+{% block main %}
+<main class="page page-narrow">
+<nav class="crumb" aria-label="Breadcrumb"><a href="{{ url_for('sync.page') }}">Sync</a>{{ icon('chev', 'icon-sm') }}<span>{{ run.started_at|when }}</span></nav>
+<div class="page-head"><div><h1>{{ {"applied": "Applied", "no_changes": "No changes", "dry_run": "Dry run", "failed": "Failed"}[run.result] }}{% if run.result == "failed" and run.kind == "dry_run" %} (dry run){% endif %}</h1>
+  <p><span class="mono">{{ run.router }}</span> · by {{ run.actor }} · {{ run.started_at|when }} · {{ run.duration }} s</p></div></div>
+{% if run.error %}<div class="banner banner-danger" role="alert" style="margin-bottom:var(--space-5)">{{ icon('alert') }}<div class="banner-body"><pre style="margin:0">{{ run.error }}</pre></div></div>{% endif %}
+{% if steps %}<section><div class="section-head"><h2>Steps</h2></div><ol class="stack" style="gap:6px">{% for s in steps %}<li class="row">{{ icon('check', 'icon-sm') }}<span class="{{ 'mono' if s.startswith('Backed up') }}">{{ s }}</span></li>{% endfor %}</ol></section>{% endif %}
+{% if run.backup %}<p class="hint" style="margin-top:var(--space-3)">Backup of the router config before this apply: <span class="mono">{{ run.backup }}</span></p>{% endif %}
+{% if summary %}<section class="section"><div class="section-head"><h2>Changes</h2></div><div class="panel">{{ change_list(summary) }}</div></section>{% endif %}
+{% if diff %}<section class="section"><div class="section-head"><h2>Router config</h2></div>{{ raw_diff(diff, "") }}</section>{% endif %}
+</main>
+{% endblock %}

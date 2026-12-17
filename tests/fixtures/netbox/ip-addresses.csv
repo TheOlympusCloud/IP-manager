@@ -1,0 +1,9 @@
+address,status,dns_name,description,tags,mac_address
+10.0.10.10/24,active,nas.home.arpa,Synology in the rack,"storage,backup",
+10.0.10.21/24,active,Jellyfin,Media VM,media,BC:24:11:00:00:01
+10.0.40.11/24,active,cam-garage.home.arpa,,camera,aa:bb:cc:dd:ee:01
+10.0.10.210/24,active,in-pool,,,
+10.0.10.22/24,active,,no name,,
+10.0.77.5/24,active,orphan,,,
+10.0.10.30/24,deprecated,old,,,
+10.0.10.10/24,active,nas2,,,
