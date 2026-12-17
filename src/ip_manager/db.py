@@ -70,6 +70,26 @@ MIGRATIONS = [
         error TEXT NOT NULL DEFAULT ''
     );
     """,
+    # Devices found by import sources that are not hosts yet, and hosts whose source stopped reporting them.
+    """
+    CREATE TABLE discoveries (
+        id INTEGER PRIMARY KEY,
+        source TEXT NOT NULL,
+        ref TEXT NOT NULL,
+        mac TEXT NOT NULL DEFAULT '',
+        ip TEXT NOT NULL DEFAULT '',
+        name TEXT NOT NULL DEFAULT '',
+        label TEXT NOT NULL DEFAULT '',
+        dhcp INTEGER NOT NULL DEFAULT 0,
+        status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'ignored')),
+        first_seen TEXT NOT NULL,
+        last_seen TEXT NOT NULL,
+        ignored_at TEXT,
+        UNIQUE (source, ref)
+    );
+    CREATE INDEX discoveries_mac ON discoveries(mac);
+    ALTER TABLE hosts ADD COLUMN missing_since TEXT;
+    """,
 ]
 
 

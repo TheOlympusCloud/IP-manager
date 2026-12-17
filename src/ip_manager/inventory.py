@@ -81,19 +81,20 @@ class Inventory:
         return val.validate_host(form, subnets, others)
 
     def save_host(
-        self, form: Mapping, host_id: int | None = None, source: str = "manual"
+        self, form: Mapping, host_id: int | None = None, source: str = "manual", source_ref: str = ""
     ) -> tuple[dict | None, list[val.Problem]]:
+        """``source`` and ``source_ref`` are only stored for a new host."""
         values, problems = self.check_host(form, host_id)
         if val.errors(problems):
             return None, problems
         ts = now()
         try:
-            host_id = self._write_host(values, host_id, source, ts)
+            host_id = self._write_host(values, host_id, source, source_ref, ts)
         except sqlite3.IntegrityError:
             return None, [val.Problem("ip", "Another host with this name, IP or MAC was just saved. Try again.")]
         return self.host(host_id), problems
 
-    def _write_host(self, values: dict, host_id: int | None, source: str, ts: str) -> int:
+    def _write_host(self, values: dict, host_id: int | None, source: str, source_ref: str, ts: str) -> int:
         with self.con:
             if host_id:
                 self.con.execute(
@@ -103,9 +104,10 @@ class Inventory:
                 )
             else:
                 host_id = self.con.execute(
-                    "INSERT INTO hosts (hostname, subnet_id, ip, mac, type, tags, notes, source, created_at,"
-                    " updated_at) VALUES (:hostname, :subnet_id, :ip, :mac, :type, :tags, :notes, :source, :ts, :ts)",
-                    {**values, "source": source, "ts": ts},
+                    "INSERT INTO hosts (hostname, subnet_id, ip, mac, type, tags, notes, source, source_ref,"
+                    " created_at, updated_at) VALUES (:hostname, :subnet_id, :ip, :mac, :type, :tags, :notes,"
+                    " :source, :ref, :ts, :ts)",
+                    {**values, "source": source, "ref": source_ref, "ts": ts},
                 ).lastrowid
         return host_id
 

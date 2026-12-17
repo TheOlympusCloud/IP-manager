@@ -1,4 +1,4 @@
-"""Command line: run the server, manage users, import from NetBox, sync from cron."""
+"""Command line: run the server, manage users, import from NetBox, sync and scan from cron."""
 
 from __future__ import annotations
 
@@ -8,9 +8,10 @@ import logging
 import sys
 from pathlib import Path
 
-from . import __version__, auth, db, export, netbox
+from . import __version__, auth, db, export, inbox, netbox, sources
 from .config import Config
 from .inventory import Inventory
+from .sources import SourceError
 from .sync import AdapterError, Syncer
 
 
@@ -52,6 +53,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("action", choices=["preview", "dry-run", "apply"])
     p.add_argument("--replace-clashing", action="store_true", help="delete unmanaged router entries that clash")
 
+    p = sub.add_parser("scan", help="look for new devices now (router leases, Proxmox)")
+    p.add_argument("--source", choices=sorted(sources.SOURCES), help="only this source")
+
     sub.add_parser("export", help="print the YAML export")
 
     args = ap.parse_args(argv)
@@ -64,6 +68,7 @@ def main(argv: list[str] | None = None) -> int:
         from .web import create_app
 
         host, _, port = config.get("listen").rpartition(":")
+        inbox.start_scheduler(config)
         serve(
             create_app(config),
             host=host.strip("[]") or "127.0.0.1",
@@ -132,6 +137,17 @@ def main(argv: list[str] | None = None) -> int:
         run = dict(con.execute("SELECT * FROM sync_runs WHERE id = ?", (run_id,)).fetchone())
         print(f"{run['result']}: {run['changes']} change(s) {run['error']}".rstrip())
         return 1 if run["result"] == "failed" else 0
+
+    if args.cmd == "scan":
+        try:
+            results = inbox.scan(con, settings, only=args.source)
+        except SourceError as e:
+            raise SystemExit(str(e)) from e
+        if not results:
+            print("No import source is set up. Connect a router or Proxmox in Settings.")
+        for name, r in results.items():
+            print(f"{name}: {r['found']} found, {r['new']} new" if r["ok"] else f"{name}: failed: {r['error']}")
+        return 0 if all(r["ok"] for r in results.values()) else 1
 
     if args.cmd == "export":
         print(export.inventory_yaml(Inventory(con), settings.get("domain")), end="")

@@ -51,6 +51,20 @@ FIELDS: dict[str, Field] = {
     "router.key_file": Field("", str, help="SSH private key file; default <data_dir>/ssh/id_ed25519"),
     "router.known_hosts": Field("", str, help="SSH known_hosts file; default <data_dir>/ssh/known_hosts"),
     "router.timeout": Field(10, int, help="SSH connect timeout in seconds"),
+    "offline_after": Field(15, int, ui=True, help="Minutes without contact before a host shows as offline"),
+    "leases.enabled": Field(True, bool, ui=True, help="Read the router's DHCP leases and neighbour table"),
+    "leases.interval": Field(5, int, ui=True, help="Minutes between router lease scans; 0 scans only on demand"),
+    "proxmox.url": Field(
+        "", str, ui=True, help="Proxmox API address, e.g. https://pve.example.org:8006; empty means off"
+    ),
+    "proxmox.token_id": Field("", str, ui=True, help="API token ID, user@realm!name"),
+    "proxmox.token_secret_file": Field(
+        "", str, help="File with the API token secret; default <data_dir>/proxmox-token"
+    ),
+    "proxmox.verify_tls": Field(True, bool, ui=True, help="Check the API's TLS certificate"),
+    "proxmox.ca_file": Field("", str, help="CA certificate for the API, e.g. a copy of /etc/pve/pve-root-ca.pem"),
+    "proxmox.interval": Field(15, int, ui=True, help="Minutes between Proxmox scans; 0 scans only on demand"),
+    "proxmox.timeout": Field(10, int, help="API request timeout in seconds"),
     "git_export.enabled": Field(False, bool, ui=True, help="Commit a YAML export after every change"),
     "git_export.path": Field("", str, ui=True, help="Local git repository; default <data_dir>/export"),
     "git_export.branch": Field("main", str, ui=True, help="Branch to commit to"),
