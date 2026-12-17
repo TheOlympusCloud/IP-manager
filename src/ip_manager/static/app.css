@@ -325,7 +325,10 @@ a.subnet-row:hover { text-decoration: none; background: color-mix(in srgb, var(-
 .inbox-icon { width: 28px; height: 28px; border-radius: var(--radius-md); background: var(--color-sunken); color: var(--color-text-muted); display: grid; place-items: center; }
 .inbox-title { font-weight: var(--weight-semibold); display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
 .inbox-meta { font-size: var(--text-sm); color: var(--color-text-muted); display: flex; gap: var(--space-2) var(--space-4); flex-wrap: wrap; margin-top: 2px; }
-.inbox-form { grid-column: 2 / -1; display: grid; grid-template-columns: 1.2fr 1fr 1fr auto; gap: var(--space-3); align-items: end; margin-top: var(--space-2); }
+.inbox-form > .row, .inbox-form > .wide { grid-column: 1 / -1; }
+.inbox-form > .row { justify-content: flex-end; }
+.inbox-form { grid-column: 2 / -1; display: grid; grid-template-columns: 1.2fr 1fr 1fr 1fr; gap: var(--space-3); align-items: start; margin-top: var(--space-2); }
+.inbox-actions form { display: contents; }
 .merge-box { grid-column: 2 / -1; margin-top: var(--space-2); padding: var(--space-3) var(--space-4); border: 1px dashed var(--color-border-strong); border-radius: var(--radius-md); display: flex; align-items: center; gap: var(--space-4); flex-wrap: wrap; font-size: var(--text-sm); }
 .rank { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: var(--space-3); align-items: center; padding: 10px 0; border-bottom: 1px solid var(--color-border); }
 .rank:last-child { border-bottom: 0; }

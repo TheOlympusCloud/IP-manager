@@ -17,9 +17,12 @@
     <option value="">All</option><option value="static"{% if f.type == "static" %} selected{% endif %}>Static</option><option value="reservation"{% if f.type == "reservation" %} selected{% endif %}>Reservation</option></select></label>
   <label class="chip"{% if f.source %} aria-pressed="true"{% endif %}>Source <select name="source" data-autosubmit>
     <option value="">Any</option>{% for k in sources %}<option value="{{ k }}"{% if f.source == k %} selected{% endif %}>{{ k|capitalize }}</option>{% endfor %}</select></label>
+  {% set args = request.args.to_dict() %}
+  <a class="chip" href="{{ url_for('inventory.hosts', **dict(args, online=None if f.online else '1')) }}"{% if f.online %} aria-pressed="true"{% endif %}>Online only</a>
+  {% if f.online %}<input type="hidden" name="online" value="1">{% endif %}
   {% if sort != "hostname" %}<input type="hidden" name="sort" value="{{ sort }}">{% endif %}
   <noscript><button class="btn btn-sm">Filter</button></noscript>
-  {% if q or f.subnet or f.type or f.source %}<a class="btn btn-ghost btn-sm" href="{{ url_for('inventory.hosts') }}">Clear</a>{% endif %}
+  {% if q or f.subnet or f.type or f.source or f.online %}<a class="btn btn-ghost btn-sm" href="{{ url_for('inventory.hosts') }}">Clear</a>{% endif %}
 </form>
 
 {% if hosts %}
@@ -35,7 +38,7 @@
   <th{% if sort == "hostname" %} aria-sort="ascending"{% endif %}><a href="{{ url_for('inventory.hosts', **dict(args, sort='hostname')) }}" style="color:inherit">Hostname</a></th>
   <th>FQDN</th>
   <th{% if sort == "ip" %} aria-sort="ascending"{% endif %}><a href="{{ url_for('inventory.hosts', **dict(args, sort='ip')) }}" style="color:inherit">IP</a></th>
-  <th>MAC</th><th>Subnet</th><th>Type</th><th>Source</th><th>Tags</th></tr></thead>
+  <th>MAC</th><th>Subnet</th><th>Type</th><th>Source</th><th>Last seen</th><th>Tags</th></tr></thead>
 <tbody>
 {% for h in hosts %}<tr>
 {% if can_edit %}<td class="col-check"><input class="check" type="checkbox" name="ids" value="{{ h.id }}" aria-label="Select {{ h.hostname }}"></td>{% endif %}
@@ -45,7 +48,8 @@
 <td class="mono muted">{{ h.mac or "—" }}</td>
 <td class="muted">{{ h.subnet_name }}</td>
 <td data-m="meta">{{ type_badge(h.type) }}<span class="subtle m-only"> · {{ h.subnet_name }}</span></td>
-<td>{{ source(h.source) }}</td>
+<td>{{ source(h.source) }}{% if h.missing_since %} <span class="badge-soft badge badge-warn" title="Its import source stopped reporting it {{ h.missing_since|ago }}. Delete the host if it is gone for good.">Missing</span>{% endif %}</td>
+<td data-m="end2">{% if h.online %}<span class="online"><i class="dot dot-ok"></i>Online</span>{% elif h.last_seen %}<span class="online muted"><i class="dot dot-off"></i>{{ h.last_seen|ago }}</span>{% else %}<span class="subtle">—</span>{% endif %}</td>
 <td>{% for t in h.tags.split(',') if t %}<span class="tag">{{ t }}</span> {% endfor %}</td></tr>
 {% endfor %}
 </tbody></table></div>

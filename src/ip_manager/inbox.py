@@ -160,14 +160,18 @@ class Inbox:
         subnets, hosts = self.inv.subnets(), self.inv.hosts()
         for r in rows:
             r["subnet"] = _subnet_of(r["ip"], subnets)
+            r["in_pool"] = bool(r["subnet"] and val.in_pool(r["subnet"], r["ip"]))
             r["suggestion"] = suggest(r, subnets, hosts)
         return sorted(rows, key=lambda r: (r["first_seen"], r["id"]), reverse=True)
 
     def ignored(self) -> list[dict]:
         return sorted(self._grouped("ignored"), key=lambda r: (r["ignored_at"] or "", r["id"]), reverse=True)
 
+    def pending_count(self) -> int:
+        return len(self._grouped("pending"))
+
     def counts(self) -> dict[str, int]:
-        return {"pending": len(self._grouped("pending")), "ignored": len(self._grouped("ignored"))}
+        return {"pending": self.pending_count(), "ignored": len(self._grouped("ignored"))}
 
     def get(self, discovery_id: int, status: str = "pending") -> dict | None:
         row = self.con.execute(

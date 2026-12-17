@@ -30,16 +30,18 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 from .. import auth
 from .. import validation as val
 from ..config import Config
-from . import account, inventory, settings, sync
+from ..inbox import Inbox
+from . import account, inbox, inventory, settings, sync
 from .common import con, ensure_setup_code, syncer
 from .common import settings as current_settings
 
 log = logging.getLogger(__name__)
-BLUEPRINTS: list[Blueprint] = [account.bp, inventory.bp, sync.bp, settings.bp]
+BLUEPRINTS: list[Blueprint] = [account.bp, inventory.bp, inbox.bp, sync.bp, settings.bp]
 NAV: list[tuple[str, str, str]] = [
     ("inventory.overview", "Overview", "overview"),
     ("inventory.subnets", "Subnets", "subnets"),
     ("inventory.hosts", "Hosts", "hosts"),
+    ("inbox.page", "Inbox", "inbox"),
     ("sync.page", "Sync", "sync"),
 ]
 PUBLIC = {"account.login", "account.setup", "static", "healthz"}
@@ -191,6 +193,7 @@ def _globals() -> dict:
     }
     if user:
         out["pill"] = _sync_pill(s)
+        out["inbox_count"] = Inbox(con()).pending_count()
     return out
 
 

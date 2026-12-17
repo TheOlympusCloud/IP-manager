@@ -1,0 +1,117 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, csrf, empty_art, problems_for, invalid %}
+{% set active = "inbox" %}
+{% block title %}Inbox{% endblock %}
+{% macro scan_button(label="Scan now", source="", cls="btn btn-sm") -%}
+<form method="post" action="{{ url_for('inbox.scan_now') }}" data-busy>{{ csrf() }}{% if source %}<input type="hidden" name="source" value="{{ source }}">{% endif %}<button class="{{ cls }}" type="submit">{% if label == "Scan now" %}{{ icon('sync') }}{% endif %}{{ label }}</button></form>
+{%- endmacro %}
+{% block main %}
+<main class="page page-narrow">
+<div class="page-head"><div><h1>Inbox</h1><p>Devices the router and Proxmox have seen that are not in your inventory yet.</p></div></div>
+
+{% for name, r in failed.items() %}
+<div class="banner banner-danger" role="alert" style="margin-bottom:var(--space-4)">{{ icon('alert') }}
+  <div class="banner-body"><b>Couldn't read {{ labels[name] }}</b> <span class="muted">· {{ r.at|ago }}</span><pre>{{ r.error }}</pre></div>
+  {% if can_edit %}{{ scan_button("Try again", name) }}{% endif %}</div>
+{% endfor %}
+
+<div class="toolbar">
+  <a class="chip" href="{{ url_for('inbox.page') }}"{% if view == "pending" %} aria-pressed="true"{% endif %}>Pending <b>{{ counts.pending }}</b></a>
+  <a class="chip" href="{{ url_for('inbox.page', view='ignored') }}"{% if view == "ignored" %} aria-pressed="true"{% endif %}>Ignored <b>{{ counts.ignored }}</b></a>
+  <span class="grow"></span>
+  {% if can_edit and set_up %}{{ scan_button() }}{% endif %}
+</div>
+
+{% if view == "pending" %}
+{% if rows %}
+<ul class="list">
+{% for d in rows %}{% set s = d.suggestion %}{% set f = form if edit == d.id and form else s %}
+<li class="list-item inbox-item{% if edit == d.id or merge == d.id %} is-open{% endif %}" id="d{{ d.id }}">
+  <span class="inbox-icon">{{ icon("cube" if d.source == "proxmox" else "router") }}</span>
+  <div>
+    <div class="inbox-title">{{ d.name or "Unknown device" }}
+      {%- if s.duplicate %} <span class="badge-soft badge badge-warn">Possible duplicate</span>
+      {%- elif d.label %} <span class="badge-soft badge badge-neutral">{{ d.label }}</span>{% endif %}</div>
+    <div class="inbox-meta">
+      {% if d.mac %}<span class="mono">{{ d.mac }}</span>{% endif %}
+      {% if d.ip %}<span>{{ "Guest reports" if d.source == "proxmox" and not d.dhcp else "Has" }} <span class="mono">{{ d.ip }}</span>{% if d.in_pool %} from the {{ d.subnet.name }} pool{% elif d.subnet %} in {{ d.subnet.name }}{% endif %}</span>{% endif %}
+      <span>First seen {{ d.first_seen|ago }}</span></div>
+    {% if s.ok and not s.duplicate and edit != d.id %}
+    <div class="inbox-meta"><span>Will be saved as <b style="color:var(--color-text)">{{ s.hostname }}</b> · <span class="mono">{{ s.ip }}</span> · {{ "reservation" if s.type == "reservation" else "static" }}</span></div>
+    {% endif %}
+  </div>
+  <div class="row inbox-actions">
+  {% if can_edit and edit != d.id and merge != d.id %}
+    <form method="post" action="{{ url_for('inbox.ignore', discovery_id=d.id) }}">{{ csrf() }}<button class="btn btn-sm btn-ghost" type="submit">Ignore</button></form>
+    {% if s.duplicate %}
+    <a class="btn btn-sm" href="{{ url_for('inbox.page', edit=d.id) }}#d{{ d.id }}">Add as new</a>
+    <form method="post" action="{{ url_for('inbox.merge', discovery_id=d.id) }}">{{ csrf() }}<input type="hidden" name="host_id" value="{{ s.duplicate.id }}"><button class="btn btn-sm btn-primary" type="submit">{{ icon('merge') }}Merge into {{ s.duplicate.hostname }}</button></form>
+    {% else %}
+    <a class="btn btn-sm" href="{{ url_for('inbox.page', merge=d.id) }}#d{{ d.id }}">{{ icon('merge') }}Merge</a>
+    <a class="btn btn-sm" href="{{ url_for('inbox.page', edit=d.id) }}#d{{ d.id }}">Edit</a>
+    {% if s.ok %}
+    <form method="post" action="{{ url_for('inbox.approve', discovery_id=d.id) }}">{{ csrf() }}
+      {%- for k in ("hostname", "subnet_id", "ip", "type") %}<input type="hidden" name="{{ k }}" value="{{ s[k] }}">{% endfor -%}
+      <button class="btn btn-sm btn-primary" type="submit">Approve</button></form>
+    {% else %}
+    <a class="btn btn-sm btn-primary" href="{{ url_for('inbox.page', edit=d.id) }}#d{{ d.id }}">Approve…</a>
+    {% endif %}
+    {% endif %}
+  {% endif %}
+  </div>
+
+  {% if can_edit and edit == d.id %}
+  <form class="inbox-form" method="post" action="{{ url_for('inbox.approve', discovery_id=d.id) }}" novalidate>{{ csrf() }}
+    <div class="field"><label for="h{{ d.id }}">Hostname</label>
+      <input class="input" id="h{{ d.id }}" name="hostname" value="{{ f.hostname }}" autocomplete="off" autofocus{{ invalid(problems, 'hostname') }}>{{ problems_for(problems, 'hostname') }}</div>
+    <div class="field"><label for="s{{ d.id }}">Subnet</label>
+      <select class="select" id="s{{ d.id }}" name="subnet_id"{{ invalid(problems, 'subnet_id') }}><option value="">Choose a subnet</option>
+        {%- for sn in subnets %}<option value="{{ sn.id }}"{% if f.subnet_id|string == sn.id|string %} selected{% endif %}>{{ sn.name }}</option>{% endfor %}</select>{{ problems_for(problems, 'subnet_id') }}</div>
+    <div class="field"><label for="i{{ d.id }}">IP address</label>
+      <input class="input mono" id="i{{ d.id }}" name="ip" value="{{ f.ip }}" autocomplete="off" inputmode="decimal"{{ invalid(problems, 'ip') }}>{{ problems_for(problems, 'ip') }}</div>
+    <div class="field"><label for="t{{ d.id }}">Type</label>
+      <select class="select" id="t{{ d.id }}" name="type">
+        <option value="reservation"{% if f.type == "reservation" %} selected{% endif %}{% if not d.mac %} disabled{% endif %}>Reservation</option>
+        <option value="static"{% if f.type == "static" %} selected{% endif %}>Static</option></select></div>
+    {% if problems.type or problems.mac %}<div class="wide">{{ problems_for(problems, 'type') }}{{ problems_for(problems, 'mac') }}</div>{% endif %}
+    <div class="row"><a class="btn" href="{{ url_for('inbox.page') }}">Cancel</a><button class="btn btn-primary" type="submit">Approve</button></div>
+  </form>
+  {% endif %}
+
+  {% if can_edit and merge == d.id %}
+  <form class="merge-box" method="post" action="{{ url_for('inbox.merge', discovery_id=d.id) }}">{{ csrf() }}
+    {{ icon('merge') }}<span class="grow">Merging keeps the host's name and address{% if d.mac %} and gives it the MAC <span class="mono">{{ d.mac }}</span>{% endif %}.</span>
+    <select class="select" name="host_id" aria-label="Host to merge into" style="width:auto">
+      {%- for h in hosts %}<option value="{{ h.id }}"{% if s.duplicate and s.duplicate.id == h.id %} selected{% endif %}>{{ h.hostname }} · {{ h.ip }}</option>{% endfor %}</select>
+    <a class="btn btn-sm" href="{{ url_for('inbox.page') }}">Cancel</a><button class="btn btn-sm btn-primary" type="submit"{% if not hosts %} disabled{% endif %}>Merge</button>
+  </form>
+  {% endif %}
+</li>
+{% endfor %}
+</ul>
+{% if can_edit %}<p class="hint" style="margin-top:var(--space-3)">Approve saves the suggestion as shown. The change reaches the router at the next apply.</p>{% endif %}
+{% elif set_up %}
+<div class="empty">{{ empty_art([]) }}<h2>Nothing waiting</h2>
+  <p>Every device the router and Proxmox can see is already in your inventory.{% if last_scan %} Last scan {{ last_scan|ago }}.{% else %} No scan has run yet.{% endif %}</p></div>
+{% else %}
+<div class="empty">{{ empty_art([]) }}<h2>No import source is set up</h2>
+  <p>Connect your router or Proxmox, and devices that are not in your inventory show up here.</p>
+  <div class="row"><a class="btn btn-primary" href="{{ url_for('settings.page') }}#import">Set up sources</a></div></div>
+{% endif %}
+
+{% else %}
+{% if rows %}
+<ul class="list">
+{% for d in rows %}
+<li class="list-item spread"><div><div class="mono">{{ d.mac or d.name }}</div>
+  <div class="inbox-meta"><span>{{ d.name or "Unknown device" }}{% if d.label %} · {{ d.label }}{% endif %}</span><span>Ignored {{ d.ignored_at|ago }}</span></div></div>
+  {% if can_edit %}<form method="post" action="{{ url_for('inbox.restore', discovery_id=d.id) }}">{{ csrf() }}<button class="btn btn-sm" type="submit">Restore</button></form>{% endif %}</li>
+{% endfor %}
+</ul>
+{% else %}
+<div class="empty"><h2>Nothing ignored</h2><p>Devices you ignore are listed here, so you can bring them back.</p></div>
+{% endif %}
+<p class="hint" style="margin-top:var(--space-3)">Ignored devices stay out of the inbox even if they show up again.</p>
+{% endif %}
+</main>
+{% endblock %}

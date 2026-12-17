@@ -64,10 +64,9 @@ class RouterLeases(Source):
 
 
 def _leases(settings: Settings, adapter: RouterAdapter | None) -> Source | None:
-    if not settings.get("leases.enabled"):
+    if not settings.get("leases.enabled") or not settings.get("router.host"):
         return None
-    adapter = adapter or make_adapter(settings)
-    return RouterLeases(adapter) if adapter else None
+    return RouterLeases(adapter or make_adapter(settings))
 
 
 def _proxmox(settings: Settings, adapter: RouterAdapter | None) -> Source | None:

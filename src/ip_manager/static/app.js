@@ -106,6 +106,15 @@
     });
   });
 
+  // "Use …" links under a field fill in the suggested value (the host form handles its own)
+  document.addEventListener("click", function (e) {
+    var a = e.target.closest("[data-fix]");
+    if (!a || a.closest("[data-host-form]")) return;
+    e.preventDefault();
+    var f = a.closest("form");
+    if (f && f.elements[a.dataset.fix]) f.elements[a.dataset.fix].value = a.dataset.value;
+  });
+
   // Host form: next free IP and inline validation
   var form = $("[data-host-form]");
   if (!form) return;

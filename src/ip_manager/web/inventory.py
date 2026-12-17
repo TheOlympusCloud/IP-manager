@@ -8,10 +8,11 @@ import ipaddress
 
 from flask import Blueprint, Response, abort, flash, jsonify, redirect, render_template, request, url_for
 
-from .. import netbox
+from .. import netbox, sources
 from .. import validation as val
+from ..inbox import Inbox
 from ..inventory import SOURCES
-from .common import by_field, changed, con, inv, settings, syncer
+from .common import by_field, changed, con, inv, mark_online, settings, syncer
 
 bp = Blueprint("inventory", __name__)
 
@@ -23,13 +24,18 @@ def _rows(i, subnets, hosts):
 @bp.get("/")
 def overview():
     i = inv()
-    hosts = i.hosts()
+    hosts = mark_online(i.hosts())
     rows = _rows(i, i.subnets(), hosts)
     sy = syncer()
+    found = [d["source"] for d in Inbox(con()).pending()]
+    labels = {n: k.label for n, k in sources.SOURCES.items()}
     return render_template(
         "overview.html",
         rows=rows,
         hosts=hosts,
+        online=sum(h["online"] for h in hosts),
+        seen=any(h["last_seen"] for h in hosts),
+        found=", ".join(f"{found.count(n)} from {labels[n]}" for n in labels if n in found),
         last=sy.last_run(),
         last_ok=sy.last_run(("applied", "no_changes")),
         pending=len(sy.pending()),
@@ -127,9 +133,9 @@ def subnet_delete(subnet_id: int):
 
 
 def _filtered_hosts():
-    hosts = inv().hosts()
+    hosts = mark_online(inv().hosts())
     q = request.args.get("q", "").strip().lower()
-    f = {k: request.args.get(k, "") for k in ("subnet", "type", "source")}
+    f = {k: request.args.get(k, "") for k in ("subnet", "type", "source", "online")}
     if q:
         hosts = [
             h
@@ -142,6 +148,8 @@ def _filtered_hosts():
         hosts = [h for h in hosts if h["type"] == f["type"]]
     if f["source"]:
         hosts = [h for h in hosts if h["source"] == f["source"]]
+    if f["online"]:
+        hosts = [h for h in hosts if h["online"]]
     if request.args.get("sort") == "ip":
         hosts.sort(key=lambda h: ipaddress.IPv4Address(h["ip"]))
     return hosts, q, f

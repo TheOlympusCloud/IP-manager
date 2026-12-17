@@ -14,10 +14,11 @@
 <body>
 {% block shell %}
 {% set active = active|default('') %}
+{% macro count(ic) %}{% if ic == "inbox" and inbox_count %}<span class="count" aria-label="{{ inbox_count }} pending">{{ inbox_count }}</span>{% endif %}{% endmacro %}
 <header class="topbar">
   <a class="brand" href="{{ url_for('inventory.overview') }}">{{ brand() }}<span>IP Manager</span></a>
   <nav class="nav" aria-label="Main">
-    {%- for endpoint, label, ic in nav %}<a href="{{ url_for(endpoint) }}"{% if active == ic %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor -%}
+    {%- for endpoint, label, ic in nav %}<a href="{{ url_for(endpoint) }}"{% if active == ic %} aria-current="page"{% endif %}>{{ label }}{{ count(ic) }}</a>{% endfor -%}
   </nav>
   <div class="topbar-end">
     {% if pill.kind != "off" %}
@@ -37,7 +38,7 @@
 {% block main %}{% endblock %}
 {% block overlay %}{% endblock %}
 <nav class="tabbar" aria-label="Main" style="--tabs:{{ nav|length }}">
-  {%- for endpoint, label, ic in nav %}<a href="{{ url_for(endpoint) }}"{% if active == ic %} aria-current="page"{% endif %}>{{ icon(ic) }}{{ label }}</a>{% endfor -%}
+  {%- for endpoint, label, ic in nav %}<a href="{{ url_for(endpoint) }}"{% if active == ic %} aria-current="page"{% endif %}>{{ icon(ic) }}{{ label }}{{ count(ic) }}</a>{% endfor -%}
 </nav>
 {% endblock %}
 <div class="toasts" role="status" aria-live="polite">

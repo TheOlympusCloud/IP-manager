@@ -23,12 +23,12 @@
     <div class="fact-label"><i class="dot dot-{{ pill.kind }}"></i>Router sync</div>
     <div class="fact-value">{% if not router %}No router{% elif last and last.result == "failed" %}Apply failed{% elif pending %}{{ pending }} change{{ "s" if pending != 1 }} to apply{% else %}In sync{% endif %}</div>
     <div class="fact-note">{% if not router %}Connect one in Settings{% elif last and last.result == "failed" %}Tried {{ last.started_at|ago }}{% elif last_ok %}Last applied {{ last_ok.started_at|ago }}{% else %}Never applied{% endif %}</div></a>
+  <a class="fact" href="{{ url_for('inbox.page') }}">
+    <div class="fact-label">Pending devices</div><div class="fact-value num">{{ inbox_count }}</div>
+    <div class="fact-note">{{ found or "Nothing waiting in the inbox" }}</div></a>
   <a class="fact" href="{{ url_for('inventory.hosts') }}">
     <div class="fact-label">Hosts</div><div class="fact-value num">{{ hosts|length }}</div>
-    <div class="fact-note">{{ hosts|selectattr("type", "equalto", "reservation")|list|length }} reservations · {{ hosts|selectattr("type", "equalto", "static")|list|length }} static</div></a>
-  <a class="fact" href="{{ url_for('inventory.subnets') }}">
-    <div class="fact-label">Subnets</div><div class="fact-value num">{{ rows|length }}</div>
-    <div class="fact-note">{{ "{:,}".format(total - used) }} addresses free</div></a>
+    <div class="fact-note">{% if seen %}{{ online }} online now{% else %}{{ hosts|selectattr("type", "equalto", "reservation")|list|length }} reservations · {{ hosts|selectattr("type", "equalto", "static")|list|length }} static{% endif %}</div></a>
   <div class="fact">
     <div class="fact-label">Home domain</div><div class="fact-value mono" style="font-size:var(--text-lg)">{{ domain or "Not set" }}</div>
     <div class="fact-note">{% if domain %}e.g. <span class="mono">nas.{{ domain }}</span>{% else %}<a href="{{ url_for('settings.page') }}#general">Set it in Settings</a>{% endif %}</div></div>
