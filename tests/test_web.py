@@ -35,7 +35,16 @@ def test_open_redirect_is_ignored(app, con):
     auth.Users(con).add("admin", PASSWORD)
     c = Client(app.test_client())
     c.get("/login")
-    for nxt in ("//evil.example/x", "/\\evil.example/x", "https://evil.example/"):
+    for nxt in (
+        "//evil.example/x",
+        "/\\evil.example/x",
+        "https://evil.example/",
+        "/%09/evil.example/x",
+        "/%0a/evil.example",
+        "/%0d/evil.example",
+        "/%5Cevil.example",
+        "/%00/evil.example",
+    ):
         c.get("/login")
         r = c.post(f"/login?next={nxt}", {"username": "admin", "password": PASSWORD})
         assert r.headers["Location"] == "/", nxt

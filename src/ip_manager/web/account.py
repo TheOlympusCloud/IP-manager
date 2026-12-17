@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import re
 import secrets
+from urllib.parse import urlsplit
 
 from flask import Blueprint, flash, g, redirect, render_template, request, session, url_for
 
@@ -13,8 +15,17 @@ bp = Blueprint("account", __name__)
 
 
 def _safe_next(nxt: str) -> str:
-    """Only same-site paths; '//host' and '/\\host' are other sites to a browser."""
-    return nxt if nxt.startswith("/") and not nxt.startswith(("//", "/\\")) else url_for("inventory.overview")
+    """A same-site path, or the overview. Browsers drop tabs and newlines and read a backslash as '/',
+    so '/<tab>/host' would reach another site: any control character or backslash rules the value out."""
+    parts = urlsplit(nxt)
+    ok = (
+        nxt.startswith("/")
+        and not nxt.startswith("//")
+        and not re.search(r"[\x00-\x1f\x7f\\]", nxt)
+        and not parts.scheme
+        and not parts.netloc
+    )
+    return nxt if ok else url_for("inventory.overview")
 
 
 @bp.route("/login", methods=["GET", "POST"])
