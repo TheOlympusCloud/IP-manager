@@ -156,7 +156,7 @@ def test_parse_leases_keeps_ipv4_leases_with_a_real_mac():
     leases = ow.parse_leases((LEASES / "dhcp.leases").read_text())
     assert leases == [
         Lease("16:1f:0c:cf:5f:79", "10.0.40.203", ""),
-        Lease("d3:66:d4:59:9e:20", "10.0.10.231", "nas"),
+        Lease("a8:66:d4:59:9e:20", "10.0.10.231", "nas"),
         Lease("aa:bb:cc:00:00:02", "10.0.40.11", "cam-garage"),
     ]
 
@@ -181,7 +181,7 @@ def test_leases_reads_both_in_one_call():
     router.lease_file = (LEASES / "dhcp.leases").read_text()
     router.neighbours = (LEASES / "ip-neigh.txt").read_text()
     got = ow.OpenWrtAdapter(router).leases()
-    assert [x.mac for x in got.leases] == ["16:1f:0c:cf:5f:79", "d3:66:d4:59:9e:20", "aa:bb:cc:00:00:02"]
+    assert [x.mac for x in got.leases] == ["16:1f:0c:cf:5f:79", "a8:66:d4:59:9e:20", "aa:bb:cc:00:00:02"]
     assert ("aa:bb:cc:00:00:10", "10.0.10.10") in got.seen
     assert router.commands == [ow.LEASES_CMD]
 

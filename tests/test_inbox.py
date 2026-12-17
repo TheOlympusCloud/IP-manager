@@ -9,7 +9,7 @@ from ip_manager.sources import Device, Kind, Report, Source, SourceError
 from ip_manager.sync.openwrt import OpenWrtAdapter
 
 PHONE = Device("16:1f:0c:cf:5f:79", "16:1f:0c:cf:5f:79", "10.0.10.231", "Phone_Kitchen", dhcp=True)
-WIKI = Device("lxc/131", "51:1d:35:06:64:48", "10.0.10.3", "wiki-staging", "LXC 131 on pve2")
+WIKI = Device("lxc/131", "bc:24:11:06:64:48", "10.0.10.3", "wiki-staging", "LXC 131 on pve2")
 
 
 def pending(con):
@@ -116,8 +116,8 @@ def test_seen_sets_last_seen_by_mac_and_by_ip_for_hosts_without_one(con, inv, se
 
 
 def test_same_mac_from_two_sources_is_listed_once(con, servers):
-    vm = Device("qemu/105", "d3:66:d4:59:9e:20", "", "media", "VM 105 on pve1")
-    lease = Device("d3:66:d4:59:9e:20", "d3:66:d4:59:9e:20", "10.0.10.231", "media", dhcp=True)
+    vm = Device("qemu/105", "a8:66:d4:59:9e:20", "", "media", "VM 105 on pve1")
+    lease = Device("a8:66:d4:59:9e:20", "a8:66:d4:59:9e:20", "10.0.10.231", "media", dhcp=True)
     ib = Inbox(con)
     ib.record("lease", Report([lease]))
     ib.record("proxmox", Report([vm]))
@@ -149,7 +149,7 @@ def test_hostname_clash_is_a_possible_duplicate(con, inv, servers):
         }
     )
     Inbox(con).record(
-        "lease", Report([Device("d3:66:d4:59:9e:20", "d3:66:d4:59:9e:20", "10.0.10.231", "nas", dhcp=True)])
+        "lease", Report([Device("a8:66:d4:59:9e:20", "a8:66:d4:59:9e:20", "10.0.10.231", "nas", dhcp=True)])
     )
     s = pending(con)[0]["suggestion"]
     assert s["duplicate"]["id"] == nas["id"]
@@ -189,13 +189,13 @@ def test_merge_keeps_name_and_ip_and_replaces_the_mac(con, inv, servers):
         }
     )
     ib = Inbox(con)
-    ib.record("lease", Report([Device("d3:66:d4:59:9e:20", "d3:66:d4:59:9e:20", "10.0.10.231", "nas", dhcp=True)]))
+    ib.record("lease", Report([Device("a8:66:d4:59:9e:20", "a8:66:d4:59:9e:20", "10.0.10.231", "nas", dhcp=True)]))
     h, problems = ib.merge(pending(con)[0]["id"], nas["id"])
     assert h, problems
     assert (h["hostname"], h["ip"], h["mac"], h["tags"], h["source"]) == (
         "nas",
         "10.0.10.14",
-        "d3:66:d4:59:9e:20",
+        "a8:66:d4:59:9e:20",
         "storage",
         "manual",
     )

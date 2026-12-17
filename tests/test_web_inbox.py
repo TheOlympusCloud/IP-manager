@@ -70,12 +70,12 @@ def test_possible_duplicate_merges_into_the_host(client, con, servers, inv):
             "mac": "aa:bb:cc:00:00:14",
         }
     )
-    Inbox(con).record("lease", Report([Device("d3:66:d4:59:9e:20", "d3:66:d4:59:9e:20", "10.0.10.231", "nas")]))
+    Inbox(con).record("lease", Report([Device("a8:66:d4:59:9e:20", "a8:66:d4:59:9e:20", "10.0.10.231", "nas")]))
     page = text(client.get("/inbox"))
     assert "Possible duplicate" in page and "Merge into nas" in page and "Add as new" in page
     r = client.post(f"/inbox/{first_id(con)}/merge", {"host_id": nas["id"]})
     assert r.status_code == 302
-    assert inv.host(nas["id"])["mac"] == "d3:66:d4:59:9e:20"
+    assert inv.host(nas["id"])["mac"] == "a8:66:d4:59:9e:20"
     assert "Merged into nas" in text(client.get("/inbox"))
 
 

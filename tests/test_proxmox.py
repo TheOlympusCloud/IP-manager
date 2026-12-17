@@ -50,7 +50,7 @@ ROUTES = {
     "/nodes/pve1/qemu/103/agent/network-get-interfaces": SourceError("proxmox: 500 QEMU guest agent is not running"),
     "/nodes/pve2/lxc/131/config": {
         "hostname": "wiki-staging",
-        "net0": "name=eth0,bridge=vmbr0,hwaddr=51:1D:35:06:64:48,ip=10.0.10.3/24,gw=10.0.10.1,type=veth",
+        "net0": "name=eth0,bridge=vmbr0,hwaddr=BC:24:11:06:64:48,ip=10.0.10.3/24,gw=10.0.10.1,type=veth",
     },
     "/nodes/pve2/lxc/132/config": {"net0": "name=eth0,bridge=vmbr0,hwaddr=BC:24:11:AA:00:05,ip=dhcp,type=veth"},
     "/nodes/pve3/qemu/140/config": SourceError("proxmox: 595 No route to host"),
@@ -76,7 +76,7 @@ def test_scan_lists_every_guest_with_its_first_nic():
         Device("qemu/101", "bc:24:11:aa:00:01", "10.0.10.21", "media", "VM 101 on pve1"),
         Device("qemu/102", "bc:24:11:aa:00:03", "", "win11", "VM 102 on pve1"),
         Device("qemu/103", "bc:24:11:aa:00:04", "", "fresh-vm", "VM 103 on pve1"),
-        Device("lxc/131", "51:1d:35:06:64:48", "10.0.10.3", "wiki-staging", "LXC 131 on pve2"),
+        Device("lxc/131", "bc:24:11:06:64:48", "10.0.10.3", "wiki-staging", "LXC 131 on pve2"),
         Device("lxc/132", "bc:24:11:aa:00:05", "", "dns", "LXC 132 on pve2", dhcp=True),
         # Its node is down: still listed, so its host is not flagged as removed
         Device("qemu/140", "", "", "on-a-dead-node", "VM 140 on pve3"),

@@ -1,6 +1,6 @@
 10.0.40.11 dev br-cams lladdr aa:bb:cc:00:00:02 REACHABLE
 10.0.10.10 dev br-lan lladdr aa:bb:cc:00:00:10 DELAY
-10.0.10.231 dev br-lan lladdr d3:66:d4:59:9e:20 STALE
+10.0.10.231 dev br-lan lladdr a8:66:d4:59:9e:20 STALE
 10.0.10.12 dev br-lan lladdr aa:bb:cc:00:00:12 router PROBE
 10.0.10.13 dev br-lan  FAILED
 10.0.10.14 dev br-lan  INCOMPLETE
