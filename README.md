@@ -1,1 +1,128 @@
-# IP-manager
+# IP Manager
+
+A small self-hosted web app that is the source of truth for a home or lab network's
+subnets and hosts, and writes them to the router's DHCP and DNS.
+
+- **Subnets**: CIDR, VLAN, gateway, DHCP pool, with an address map of every /24.
+- **Hosts**: hostname, IP, MAC, type, tags, notes and source. A *static* host is set on the device
+  and only gets a DNS name. A *reservation* is a DHCP reservation plus a DNS name.
+- **Checks before anything is saved**: no duplicate IPs, MACs or hostnames; every IP inside its subnet;
+  static IPs and reservations outside the DHCP pool; valid hostnames. The add form suggests the next
+  free address.
+- **Router sync** through a pluggable adapter. The first adapter is OpenWrt over SSH and UCI. You see a
+  diff before applying, and a dry run checks the change on the router without applying it. The router
+  config is backed up before every apply, and dnsmasq reloads only when something changed. Every run
+  is kept in a history.
+- **Git export** (optional): every change commits a YAML copy of the inventory to a git repository.
+- **NetBox import** from CSV exports, for migrating an existing inventory.
+- Local users (admin or read only), secure session cookies, CSRF protection, built to sit behind a
+  reverse proxy.
+
+Nothing about your network is built in: the domain, subnets, router and paths all come from the
+config file, the environment or the Settings page.
+
+## Install in an LXC (Proxmox)
+
+Tested target: a Debian 12 or 13 (or Ubuntu 22.04+) container with Python 3.11 or newer. 512 MB of RAM
+and 2 GB of disk is plenty.
+
+1. Create the container. In Proxmox, keep the default *unprivileged* container with *nesting* on;
+   the systemd unit uses sandboxing that needs it (see `deploy/ip-manager.service`).
+2. Inside the container, as root:
+
+   ```sh
+   apt-get install -y git
+   git clone https://github.com/TheOlympusCloud/IP-manager.git /opt/ip-manager/src
+   /opt/ip-manager/src/deploy/install.sh
+   ```
+
+   The script installs Python packages into `/opt/ip-manager/venv`, creates the `ip-manager` user, the
+   config `/etc/ip-manager/config.yaml`, the data folder `/var/lib/ip-manager`, an SSH key for the
+   router and the systemd service `ip-manager`, then starts it. It prints the router key and a setup code.
+3. Edit `/etc/ip-manager/config.yaml`: at least `listen` and `trusted_proxies` (see
+   [Reverse proxy](#reverse-proxy)), then `systemctl restart ip-manager`.
+4. Open the app and create the admin account with the setup code. The code is also in
+   `/var/lib/ip-manager/setup-code` and in `journalctl -u ip-manager`. You can instead create the
+   account on the command line with `ip-manager user add admin`.
+5. In **Settings**, set the home domain and the router address, then press **Test**.
+
+To upgrade: `cd /opt/ip-manager/src && git pull && ./deploy/install.sh`. The config and the data are kept.
+
+### Reverse proxy
+
+The app listens on plain HTTP and expects a reverse proxy in front of it to terminate TLS.
+
+- When the proxy runs in the same container, keep `listen: 127.0.0.1:8080`.
+- When it runs elsewhere, use `listen: 0.0.0.0:8080`, add the proxy's address to `trusted_proxies`,
+  and firewall port 8080 to the proxy only.
+- `X-Forwarded-For`, `-Proto`, `-Host` and `-Prefix` are honoured only from addresses in
+  `trusted_proxies`, so the client IP used for login throttling cannot be spoofed.
+- The session cookie is `Secure` by default. To try the app over plain HTTP on a trusted LAN first,
+  set `cookie_secure: false`, and set it back afterwards.
+
+Caddy example:
+
+```
+ipam.example.org {
+    reverse_proxy 10.0.10.50:8080
+}
+```
+
+### Command line
+
+`/usr/local/bin/ip-manager` runs as the service user, so you can call it as root:
+
+| Command | What it does |
+|---|---|
+| `ip-manager user add NAME [--role admin\|viewer]` | Add a user (asks for the password) |
+| `ip-manager user reset NAME` | Set a new password and sign the user out everywhere |
+| `ip-manager user list` / `user delete NAME` | List or delete users |
+| `ip-manager import-netbox --prefixes p.csv --ranges r.csv --addresses a.csv [--dry-run]` | Import from NetBox |
+| `ip-manager sync preview\|dry-run\|apply [--replace-clashing]` | Sync from a script or a timer |
+| `ip-manager export` | Print the YAML export |
+
+## Using it
+
+1. **Add subnets.** Name, CIDR, VLAN, gateway and the DHCP pool. Copy the pool from the router's DHCP
+   settings, so the app keeps static IPs and reservations out of it.
+2. **Add hosts**, or import them from NetBox. Choosing a subnet fills in the next free address.
+3. **Sync.** Edits wait on the Sync page, and the counter in the top bar shows how many there are. The
+   page compares the inventory with the router, shows the change as a list and as the raw router
+   config, and offers *Dry run* and *Apply*.
+
+Entries on the router that IP Manager did not create are left alone. The exception is an entry that
+clashes with the inventory (same hostname, or a reservation for the same IP or MAC). The Sync page
+lists those, and you can choose to delete them in the same apply. This is common the first time, when
+an older script or LuCI made the reservations.
+
+## Documentation
+
+- [Configuration reference](docs/configuration.md): every setting, environment variables, secrets,
+  users and single sign-on.
+- [Router adapters](docs/adapters.md): what the OpenWrt adapter changes on the router, how to set it
+  up, and how to write an adapter for another router.
+- [Importing from NetBox](docs/netbox-import.md).
+
+## Development
+
+```sh
+uv sync
+uv run pytest
+uv run ruff check . && uv run ruff format --check .
+IPM_DATA_DIR=./data IPM_COOKIE_SECURE=false uv run ip-manager serve   # http://127.0.0.1:8080
+```
+
+The tests use a fake OpenWrt router (`tests/fake_router.py`), so they need no network.
+
+The app is Flask with server-rendered Jinja templates, SQLite, and Waitress as the server. The UI
+works without JavaScript; `static/app.js` adds live form checks, the next-free button and bulk
+selection. The design tokens and components are plain CSS in `static/tokens.css` and `static/app.css`.
+
+| Path | What it holds |
+|---|---|
+| `src/ip_manager/validation.py` | Every rule for subnets and hosts, and the next-free search |
+| `src/ip_manager/inventory.py` | Database reads and validated writes |
+| `src/ip_manager/sync/` | Router-agnostic sync core and the adapters |
+| `src/ip_manager/web.py` | Routes, login, CSRF and proxy handling |
+| `src/ip_manager/export.py`, `netbox.py` | Git export, NetBox import |
+| `deploy/` | Install script and systemd unit |

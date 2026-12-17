@@ -1,0 +1,98 @@
+# Router adapters
+
+IP Manager turns the inventory into two kinds of entries and hands them to a router adapter:
+
+| Entry | Comes from | Means |
+|---|---|---|
+| `reservation` (name, IP, MAC) | host of type *DHCP reservation* | The router gives this IP to this MAC and resolves the hostname |
+| `dns` (FQDN, IP) | host of type *static* | DNS record only; the device sets its own address |
+
+The sync core (`ip_manager/sync/__init__.py`) asks the adapter for the router's current entries,
+computes the difference, shows it, and asks the adapter to apply it. Everything router-specific lives
+in the adapter.
+
+## OpenWrt (`openwrt`)
+
+Written for OpenWrt 21.02 and later (dnsmasq and UCI). Everything goes through SSH as the configured
+user, normally `root`.
+
+### Router setup (LuCI only)
+
+1. **System › Administration › SSH Access**: keep Dropbear enabled on the LAN interface the app can reach.
+2. **System › Administration › SSH-Keys**: paste the app's public key, `/var/lib/ip-manager/ssh/id_ed25519.pub`
+   (the install script prints it). Click *Add key*, then *Save & Apply*.
+3. **Network › DHCP and DNS › General**: set *Local domain* to the same value as the app's home domain.
+   Reservations resolve under the router's local domain; static hosts get the full name the app builds.
+4. In the app, **Settings › Router**: set the address and press **Test**. It should show the OpenWrt
+   version. The first connection records the router's SSH host key in
+   `/var/lib/ip-manager/ssh/known_hosts` (trust on first use). If the router is reinstalled, delete
+   that file so the new key is accepted.
+
+### What it changes
+
+Only `/etc/config/dhcp`, and in it only the named sections whose ID starts with `ipm_`:
+
+```
+config host 'ipm_cam_garage'        # a reservation
+	option name 'cam-garage'
+	option mac 'aa:bb:cc:dd:ee:01'
+	option ip '10.0.40.11'
+	option dns '1'
+
+config domain 'ipm_nas'             # a static host
+	option name 'nas.home.arpa'
+	option ip '10.0.10.10'
+```
+
+These sections belong to the app: an edit made to them in LuCI is overwritten at the next apply.
+Everything else in the file is left as it is: the dnsmasq options, the pools, and reservations made
+in LuCI or by other tools.
+
+The only exception is a foreign entry that clashes with the inventory: the same hostname, or a
+reservation for an IP or MAC that a managed entry uses. Applying stops and lists those entries, unless
+you tick *Replace them* (or pass `--replace-clashing`), in which case they are deleted in the same apply.
+
+### How an apply runs
+
+1. Read the router: `uci -q changes dhcp`, `uci -X show dhcp` and `cat /etc/config/dhcp`, in one SSH call.
+2. If the router has unsaved DHCP changes (pending in LuCI), stop: committing would save them too.
+3. If nothing differs, stop. dnsmasq is not reloaded.
+4. Save `/etc/config/dhcp` to `<data_dir>/backups/dhcp-<time>.conf` on the app side.
+5. Send a `uci batch` that deletes the managed sections that changed or went away, adds the new ones,
+   and ends with `commit dhcp`.
+6. `/etc/init.d/dnsmasq reload`.
+7. Read the router again and check that the managed entries now equal the inventory.
+
+A **dry run** sends the same batch without `commit`, counts the staged edits with `uci changes dhcp`,
+then throws them away with `uci revert dhcp`. Nothing is written and nothing reloads.
+
+If a step fails, the history says whether the router config had already been changed. To restore a
+backup by hand:
+
+```sh
+scp /var/lib/ip-manager/backups/dhcp-20260101-120000-123.conf root@ROUTER:/etc/config/dhcp
+ssh root@ROUTER /etc/init.d/dnsmasq reload
+```
+
+### Limits
+
+- IPv4 only. dnsmasq also uses `config host` for DHCPv6 when a `hostid` is set; the app does not set one.
+- One router per installation.
+- The SSH user needs to run `uci` and `/etc/init.d/dnsmasq`; on OpenWrt that means `root`.
+
+## Writing an adapter
+
+An adapter is a class that implements `ip_manager.sync.RouterAdapter`:
+
+| Method | Does |
+|---|---|
+| `test() -> str` | Connect and return a short description (shown in Settings) |
+| `read() -> RouterState` | Return the entries the app manages, the foreign entries (with a router-side ID each), a raw copy of the config for the backup, and whether the router has unsaved changes |
+| `render(entries) -> str` | The managed part of the config in the router's own syntax; the Sync page diffs two renders |
+| `apply(state, desired, remove, dry_run) -> list[str]` | Make the managed entries equal `desired`, delete the foreign IDs in `remove`, and return the steps for the history. Raise `AdapterError(message, changed=...)` on failure |
+| `leases()`, `traffic()` | Hooks for DHCP lease import and traffic statistics. The base class raises `Unsupported`, so an adapter that cannot do them leaves them out |
+
+Register it in `ADAPTERS` in `ip_manager/sync/__init__.py` with a label and a factory that builds it
+from the settings. It then appears under **Settings › Router › Type**. Put the router's protocol (SSH,
+HTTP API…) behind a small transport object, as `sync/ssh.py` does, so tests can swap in a fake; see
+`tests/fake_router.py`.
