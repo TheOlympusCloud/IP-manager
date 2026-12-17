@@ -30,6 +30,16 @@ IP Manager reads its settings from four places. The first one that has a value w
 | `router.key_file` | `IPM_ROUTER_KEY_FILE` | `<data_dir>/ssh/id_ed25519` | no | SSH private key |
 | `router.known_hosts` | `IPM_ROUTER_KNOWN_HOSTS` | `<data_dir>/ssh/known_hosts` | no | SSH known_hosts file |
 | `router.timeout` | `IPM_ROUTER_TIMEOUT` | `10` | no | SSH connect timeout, seconds |
+| `offline_after` | `IPM_OFFLINE_AFTER` | `15` | yes | Minutes without contact before a host shows as offline |
+| `leases.enabled` | `IPM_LEASES_ENABLED` | `true` | yes | Read the router's DHCP leases and neighbour table (needs a router) |
+| `leases.interval` | `IPM_LEASES_INTERVAL` | `5` | yes | Minutes between router lease scans; `0` scans only on demand |
+| `proxmox.url` | `IPM_PROXMOX_URL` | none | yes | Proxmox API address, `https://<node>:8006`. Empty means no Proxmox import |
+| `proxmox.token_id` | `IPM_PROXMOX_TOKEN_ID` | none | yes | API token ID, `user@realm!name` |
+| `proxmox.token_secret_file` | `IPM_PROXMOX_TOKEN_SECRET_FILE` | `<data_dir>/proxmox-token` | no | File with the API token secret, mode 0600 |
+| `proxmox.verify_tls` | `IPM_PROXMOX_VERIFY_TLS` | `true` | yes | Check the API's TLS certificate |
+| `proxmox.ca_file` | `IPM_PROXMOX_CA_FILE` | system CAs | no | CA certificate to check the API with, e.g. a copy of `/etc/pve/pve-root-ca.pem` |
+| `proxmox.interval` | `IPM_PROXMOX_INTERVAL` | `15` | yes | Minutes between Proxmox scans; `0` scans only on demand |
+| `proxmox.timeout` | `IPM_PROXMOX_TIMEOUT` | `10` | no | API request timeout, seconds |
 | `git_export.enabled` | `IPM_GIT_EXPORT_ENABLED` | `false` | yes | Commit a YAML export after every change |
 | `git_export.path` | `IPM_GIT_EXPORT_PATH` | `<data_dir>/export` | yes | Local git repository; created if missing. Under the systemd unit only `data_dir` is writable: for a folder elsewhere, add it with `systemctl edit ip-manager` (`[Service]` then `ReadWritePaths=/that/folder`) |
 | `git_export.branch` | `IPM_GIT_EXPORT_BRANCH` | `main` | yes | Branch to commit to |
@@ -44,6 +54,9 @@ No secret is ever stored in the config file, the database or the Settings page.
   Changing it signs everyone out.
 - **Router SSH key**: the file in `router.key_file`. The install script creates it; add its `.pub` to
   the router.
+- **Proxmox API token secret**: `IPM_PROXMOX_TOKEN_SECRET`, or the file in `proxmox.token_secret_file`
+  (default `<data_dir>/proxmox-token`, mode 0600, owned by the service user). See
+  [import sources](import-sources.md#proxmox-setup).
 - **Git push credentials**: whatever git uses for the service user: its SSH key in
   `/var/lib/ip-manager/.ssh/`, or `GIT_SSH_COMMAND` in `/etc/ip-manager/env`.
 - `/etc/ip-manager/env` (optional, `KEY=value` per line, mode 0640) is loaded by the systemd unit and the

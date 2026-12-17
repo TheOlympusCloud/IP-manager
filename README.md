@@ -13,6 +13,10 @@ subnets and hosts, and writes them to the router's DHCP and DNS.
   diff before applying, and a dry run checks the change on the router without applying it. The router
   config is backed up before every apply, and dnsmasq reloads only when something changed. Every run
   is kept in a history.
+- **Finds devices by itself**: unknown MACs in the router's DHCP leases and the VMs and containers on
+  Proxmox land in an inbox, each with a suggested name, address and type. Approve, merge into an
+  existing host or ignore them; nothing is added or deleted without you. Hosts show when the router
+  last heard from them, and hosts whose Proxmox guest was deleted are flagged.
 - **Git export** (optional): every change commits a YAML copy of the inventory to a git repository.
 - **NetBox import** from CSV exports, for migrating an existing inventory.
 - Local users (admin or read only), secure session cookies, CSRF protection, built to sit behind a
@@ -79,6 +83,7 @@ ipam.example.org {
 | `ip-manager user list` / `user delete NAME` | List or delete users |
 | `ip-manager import-netbox --prefixes p.csv --ranges r.csv --addresses a.csv [--dry-run]` | Import from NetBox |
 | `ip-manager sync preview\|dry-run\|apply [--replace-clashing]` | Sync from a script or a timer |
+| `ip-manager scan [--source proxmox\|lease]` | Look for new devices now (the service also scans on a schedule) |
 | `ip-manager export` | Print the YAML export |
 
 ## Using it
@@ -86,7 +91,10 @@ ipam.example.org {
 1. **Add subnets.** Name, CIDR, VLAN, gateway and the DHCP pool. Copy the pool from the router's DHCP
    settings, so the app keeps static IPs and reservations out of it.
 2. **Add hosts**, or import them from NetBox. Choosing a subnet fills in the next free address.
-3. **Sync.** Edits wait on the Sync page, and the counter in the top bar shows how many there are. The
+3. **Let it find the rest.** With a router connected, devices with a DHCP lease show up in the
+   **Inbox**. Add Proxmox under Settings › Import sources to get your VMs and containers there too
+   ([how](docs/import-sources.md#proxmox-setup)).
+4. **Sync.** Edits wait on the Sync page, and the counter in the top bar shows how many there are. The
    page compares the inventory with the router, shows the change as a list and as the raw router
    config, and offers *Dry run* and *Apply*.
 
@@ -101,6 +109,8 @@ an older script or LuCI made the reservations.
   users and single sign-on.
 - [Router adapters](docs/adapters.md): what the OpenWrt adapter changes on the router, how to set it
   up, and how to write an adapter for another router.
+- [Import sources and the inbox](docs/import-sources.md): router leases, Proxmox, "last seen", and how
+  to write a source.
 - [Importing from NetBox](docs/netbox-import.md).
 
 ## Development
@@ -127,6 +137,7 @@ selection. The design tokens and components are plain CSS in `static/tokens.css`
 | `src/ip_manager/validation.py` | Every rule for subnets and hosts, and the next-free search |
 | `src/ip_manager/inventory.py` | Database reads and validated writes |
 | `src/ip_manager/sync/` | Router-agnostic sync core and the adapters |
+| `src/ip_manager/sources/`, `inbox.py` | Import sources (router leases, Proxmox), and the inbox and scan schedule they feed |
 | `src/ip_manager/web/` | App factory (login gate, CSRF, proxy handling) and one blueprint per area |
 | `src/ip_manager/export.py`, `netbox.py` | Git export, NetBox import |
 | `deploy/` | Install script and systemd unit |

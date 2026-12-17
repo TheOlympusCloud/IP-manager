@@ -49,6 +49,23 @@ session_hours: 12
 #   known_hosts: /var/lib/ip-manager/ssh/known_hosts
 #   timeout: 10
 
+# --- Import sources [ui] -------------------------------------------------------
+# New devices land in the inbox; see docs/import-sources.md.
+# A host is online while the router has heard from it within this many minutes.
+# offline_after: 15
+# leases:
+#   enabled: true     # read the router's DHCP leases and neighbour table
+#   interval: 5       # minutes between scans; 0 = only on demand
+# proxmox:
+#   url: https://pve.example.org:8006
+#   token_id: ipmanager@pve!scan
+#   interval: 15
+#   verify_tls: true
+#   # Not editable on the Settings page:
+#   ca_file: /etc/ip-manager/pve-root-ca.pem
+#   token_secret_file: /var/lib/ip-manager/proxmox-token   # or IPM_PROXMOX_TOKEN_SECRET
+#   timeout: 10
+
 # --- Git export [ui] -----------------------------------------------------------
 # git_export:
 #   enabled: true

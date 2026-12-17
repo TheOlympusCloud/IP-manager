@@ -77,6 +77,12 @@ scp /var/lib/ip-manager/backups/dhcp-20260101-120000-123.conf root@ROUTER:/etc/c
 ssh root@ROUTER /etc/init.d/dnsmasq reload
 ```
 
+### DHCP leases and last seen
+
+The router lease import source reads `/tmp/dhcp.leases` (or the file in `dhcp.@dnsmasq[0].leasefile`)
+and `ip -4 neigh show`, falling back to `/proc/net/arp`, in one SSH call. It only reads. See
+[import sources](import-sources.md#router-leases-lease).
+
 ### Limits
 
 - IPv4 only. dnsmasq also uses `config host` for DHCPv6 when a `hostid` is set; the app does not set one.
@@ -93,7 +99,11 @@ An adapter is a class that implements `ip_manager.sync.RouterAdapter`:
 | `read() -> RouterState` | Return the entries the app manages, the foreign entries (with a router-side ID each), a raw copy of the config for the backup, and whether the router has unsaved changes |
 | `render(entries) -> str` | The managed part of the config in the router's own syntax; the Sync page diffs two renders |
 | `apply(state, desired, remove, dry_run) -> list[str]` | Make the managed entries equal `desired`, delete the foreign IDs in `remove`, and return the steps for the history. Raise `AdapterError(message, changed=...)` on failure |
-| `leases()`, `traffic()` | Hooks for DHCP lease import and traffic statistics. The base class raises `Unsupported`, so an adapter that cannot do them leaves them out |
+| `leases() -> Leases` | The router's current DHCP leases (`Lease(mac, ip, hostname)`) and the `(mac, ip)` pairs it heard from in the last few seconds. Feeds the inbox and "last seen"; see [import sources](import-sources.md) |
+| `traffic()` | Hook for traffic statistics |
+
+`leases()` and `traffic()` raise `Unsupported` in the base class, so an adapter that cannot do them
+leaves them out.
 
 Register it in `ADAPTERS` in `ip_manager/sync/__init__.py` with a label and a factory that builds it
 from the settings. It then appears under **Settings › Router › Type**. Put the router's protocol (SSH,
