@@ -139,7 +139,12 @@ class ProxmoxSource(Source):
 
     def scan(self) -> Report:
         guests = self.api.get("/cluster/resources?type=vm")
-        return Report([self._guest(g) for g in guests if g.get("type") in ("qemu", "lxc") and not g.get("template")])
+        try:
+            return Report(
+                [self._guest(g) for g in guests if g.get("type") in ("qemu", "lxc") and not g.get("template")]
+            )
+        except (AttributeError, KeyError, TypeError, ValueError) as e:
+            raise SourceError(f"proxmox: unexpected answer from the API ({type(e).__name__}: {e})") from e
 
     def _guest(self, g: Mapping) -> Device:
         kind, vmid, node = g["type"], int(g["vmid"]), str(g["node"])
@@ -158,6 +163,6 @@ class ProxmoxSource(Source):
         elif mac and g.get("status") == "running" and _agent_on(config.get("agent")):
             try:
                 ip = agent_ip(self.api.get(path + "/agent/network-get-interfaces"), mac)
-            except SourceError:
-                pass  # the agent is configured but not running in the guest
+            except (SourceError, AttributeError, KeyError, TypeError, ValueError):
+                pass  # the agent is not running, or the guest answered something unexpected
         return Device(ref, mac, ip, name, label, dhcp)

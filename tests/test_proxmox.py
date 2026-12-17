@@ -183,3 +183,22 @@ def test_missing_ca_file_is_a_source_error(con, tmp_path):
     s.set("proxmox.token_id", "ipm@pve!scan")
     with pytest.raises(SourceError, match="ca.pem"):
         ProxmoxSource.from_settings(s, env={"IPM_PROXMOX_TOKEN_SECRET": SECRET})
+
+
+@pytest.mark.parametrize(
+    "routes",
+    [
+        {"/cluster/resources?type=vm": {"not": "a list"}},
+        {"/cluster/resources?type=vm": [{"type": "qemu", "node": "pve1"}]},  # no vmid
+        {**ROUTES, "/nodes/pve1/qemu/102/config": None},
+    ],
+)
+def test_an_unexpected_answer_fails_the_scan(routes):
+    with pytest.raises(SourceError, match="unexpected answer"):
+        ProxmoxSource(FakeAPI(routes)).scan()
+
+
+def test_an_odd_guest_agent_answer_only_loses_that_address():
+    # The agent's answer comes from inside the guest, so it must not break the whole scan
+    devices = ProxmoxSource(FakeAPI({**ROUTES, "/nodes/pve1/qemu/101/agent/network-get-interfaces": [1, 2]})).scan()
+    assert devices.devices[0] == Device("qemu/101", "bc:24:11:aa:00:01", "", "media", "VM 101 on pve1")
