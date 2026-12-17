@@ -2,8 +2,8 @@
 {% from "_macros.html" import icon, csrf, empty_art, problems_for, invalid %}
 {% set active = "inbox" %}
 {% block title %}Inbox{% endblock %}
-{% macro scan_button(label="Scan now", source="", cls="btn btn-sm") -%}
-<form method="post" action="{{ url_for('inbox.scan_now') }}" data-busy>{{ csrf() }}{% if source %}<input type="hidden" name="source" value="{{ source }}">{% endif %}<button class="{{ cls }}" type="submit">{% if label == "Scan now" %}{{ icon('sync') }}{% endif %}{{ label }}</button></form>
+{% macro scan_button(label, source="", with_icon=False) -%}
+<form method="post" action="{{ url_for('inbox.scan_now') }}" data-busy>{{ csrf() }}{% if source %}<input type="hidden" name="source" value="{{ source }}">{% endif %}<button class="btn btn-sm" type="submit">{% if with_icon %}{{ icon('sync') }}{% endif %}{{ label }}</button></form>
 {%- endmacro %}
 {% block main %}
 <main class="page page-narrow">
@@ -19,7 +19,7 @@
   <a class="chip" href="{{ url_for('inbox.page') }}"{% if view == "pending" %} aria-pressed="true"{% endif %}>Pending <b>{{ counts.pending }}</b></a>
   <a class="chip" href="{{ url_for('inbox.page', view='ignored') }}"{% if view == "ignored" %} aria-pressed="true"{% endif %}>Ignored <b>{{ counts.ignored }}</b></a>
   <span class="grow"></span>
-  {% if can_edit and set_up %}{{ scan_button() }}{% endif %}
+  {% if can_edit and set_up %}{{ scan_button("Scan now", with_icon=True) }}{% endif %}
 </div>
 
 {% if view == "pending" %}

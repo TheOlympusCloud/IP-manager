@@ -91,7 +91,6 @@ class RouterAdapter:
         raise Unsupported(f"{self.label} cannot report DHCP leases")
 
     # Extension point for traffic statistics; adapters that cannot do it keep this.
-
     def traffic(self) -> list[dict]:
         raise Unsupported(f"{self.label} cannot report traffic")
 
