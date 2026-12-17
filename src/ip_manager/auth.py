@@ -184,10 +184,16 @@ class Throttle:
 
     def blocked(self, key: str) -> bool:
         with self.lock:
-            return len(self._trim(key)) >= self.limit
+            n = len(self._trim(key))
+            if not n:
+                del self.fails[key]
+            return n >= self.limit
 
     def fail(self, key: str) -> None:
         with self.lock:
+            if len(self.fails) > 1024:  # forget addresses whose failures have all expired
+                for k in [k for k in self.fails if not self._trim(k)]:
+                    del self.fails[k]
             self._trim(key).append(time.monotonic())
 
     def reset(self, key: str) -> None:

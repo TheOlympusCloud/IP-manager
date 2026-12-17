@@ -9,6 +9,7 @@ navigation also adds itself to ``NAV`` as (endpoint, label, icon).
 from __future__ import annotations
 
 import ipaddress
+import logging
 from datetime import UTC, datetime, timedelta
 
 from flask import (
@@ -33,6 +34,7 @@ from . import account, inventory, settings, sync
 from .common import con, ensure_setup_code, syncer
 from .common import settings as current_settings
 
+log = logging.getLogger(__name__)
 BLUEPRINTS: list[Blueprint] = [account.bp, inventory.bp, sync.bp, settings.bp]
 NAV: list[tuple[str, str, str]] = [
     ("inventory.overview", "Overview", "overview"),
@@ -51,6 +53,7 @@ class TrustedProxies:
         self.app = app
         self.fixed = ProxyFix(app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
         self.nets = [ipaddress.ip_network(p, strict=False) for p in proxies]
+        self.warned = False
 
     def __call__(self, environ, start_response):
         try:
@@ -58,6 +61,13 @@ class TrustedProxies:
         except ValueError:
             peer = None
         trusted = peer is not None and any(peer in n for n in self.nets)
+        if not trusted and environ.get("HTTP_X_FORWARDED_FOR") and not self.warned:
+            self.warned = True
+            log.warning(
+                "Ignoring X-Forwarded-For from %s, which is not in trusted_proxies. Behind a reverse proxy, add its "
+                "address there; otherwise every client shares the proxy's address, including for sign-in throttling.",
+                peer,
+            )
         return (self.fixed if trusted else self.app)(environ, start_response)
 
 

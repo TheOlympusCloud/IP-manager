@@ -70,10 +70,14 @@ def general():
 
 @bp.post("/settings/router")
 def router():
-    form = request.form
-    host = form.get("router.host", "").strip()
-    problem = check_target(host, form.get("router.user", "")) if host else None
-    if form.get("router.adapter") not in ADAPTERS:
+    form, s = request.form, settings()
+
+    def value(key):  # a locked field is not editable, so check the value that will be used
+        return s.get(key) if s.locked(key) else form.get(key, "").strip()
+
+    host = value("router.host")
+    problem = check_target(host, value("router.user")) if host else None
+    if value("router.adapter") not in ADAPTERS:
         problem = "Unknown router type."
     if problem:
         flash(problem, "error")

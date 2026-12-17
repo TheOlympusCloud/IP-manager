@@ -31,7 +31,7 @@ IP Manager reads its settings from four places. The first one that has a value w
 | `router.known_hosts` | `IPM_ROUTER_KNOWN_HOSTS` | `<data_dir>/ssh/known_hosts` | no | SSH known_hosts file |
 | `router.timeout` | `IPM_ROUTER_TIMEOUT` | `10` | no | SSH connect timeout, seconds |
 | `git_export.enabled` | `IPM_GIT_EXPORT_ENABLED` | `false` | yes | Commit a YAML export after every change |
-| `git_export.path` | `IPM_GIT_EXPORT_PATH` | `<data_dir>/export` | yes | Local git repository; created if missing |
+| `git_export.path` | `IPM_GIT_EXPORT_PATH` | `<data_dir>/export` | yes | Local git repository; created if missing. Under the systemd unit only `data_dir` is writable: for a folder elsewhere, add it with `systemctl edit ip-manager` (`[Service]` then `ReadWritePaths=/that/folder`) |
 | `git_export.branch` | `IPM_GIT_EXPORT_BRANCH` | `main` | yes | Branch to commit to |
 | `git_export.remote` | `IPM_GIT_EXPORT_REMOTE` | none | yes | Remote name or URL to push to after each commit; empty means no push |
 | `git_export.author` | `IPM_GIT_EXPORT_AUTHOR` | `IP Manager <ip-manager@localhost>` | yes | Commit author, `Name <email>` |

@@ -343,3 +343,42 @@ def test_extra_blueprints_plug_in_without_editing_core(config, con, monkeypatch)
 
 def test_setup_code_is_private_from_the_start(app, tmp_path):
     assert (tmp_path / "setup-code").stat().st_mode & 0o777 == 0o600
+
+
+def test_untrusted_forwarded_header_is_logged_once(caplog):
+    app = TrustedProxies(lambda environ, start: [b""], [])
+    env = {"REMOTE_ADDR": "10.0.0.9", "HTTP_X_FORWARDED_FOR": "203.0.113.9"}
+    for _ in range(3):
+        app(dict(env), lambda *a: None)
+    warnings = [r for r in caplog.records if "trusted_proxies" in r.getMessage()]
+    assert len(warnings) == 1 and "10.0.0.9" in warnings[0].getMessage()
+
+
+def test_throttle_forgets_old_addresses(monkeypatch):
+    t = auth.Throttle(limit=2, window=60)
+    now = [1000.0]
+    monkeypatch.setattr(auth.time, "monotonic", lambda: now[0])
+    t.fail("a")
+    t.fail("a")
+    assert t.blocked("a")
+    now[0] += 61
+    assert not t.blocked("a") and "a" not in t.fails
+
+
+def test_locked_ssh_user_does_not_block_saving_the_router(tmp_path, router):
+    from conftest import make_config
+
+    from ip_manager import db
+    from ip_manager.web import create_app
+
+    config = make_config(tmp_path, **{"router.user": "admin"})
+    app = create_app(config, background=False)
+    con = db.connect(config.database)
+    auth.Users(con).add("admin", PASSWORD)
+    c = Client(app.test_client())
+    c.get("/login")
+    c.post("/login", {"username": "admin", "password": PASSWORD})
+    c.get("/settings")
+    form = {"router.adapter": "openwrt", "router.name": "main", "router.host": "192.0.2.1", "router.port": "22"}
+    c.post("/settings/router", form)
+    assert db.Settings(con, config).get("router.host") == "192.0.2.1"
