@@ -34,7 +34,8 @@ install -d -m 0755 "$CONF_DIR"
 echo "Installing the app into $PREFIX/venv..."
 python3 -m venv "$PREFIX/venv"
 "$PREFIX/venv/bin/pip" install --quiet --upgrade pip
-"$PREFIX/venv/bin/pip" install --quiet --upgrade "$SRC"
+# The constraints pin the dependency versions the tests ran with (exported from uv.lock).
+"$PREFIX/venv/bin/pip" install --quiet --upgrade --constraint "$SRC/deploy/requirements.txt" "$SRC"
 
 # The command runs as the service user, so files it creates stay readable by the service.
 cat > /usr/local/bin/ip-manager <<EOT

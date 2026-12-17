@@ -114,6 +114,10 @@ IPM_DATA_DIR=./data IPM_COOKIE_SECURE=false uv run ip-manager serve   # http://1
 
 The tests use a fake OpenWrt router (`tests/fake_router.py`), so they need no network.
 
+`deploy/requirements.txt` pins the versions the install script uses. After changing dependencies,
+regenerate it with `uv export --no-dev --no-hashes --no-emit-project --no-header -o deploy/requirements.txt`;
+a test fails while it disagrees with `uv.lock`.
+
 The app is Flask with server-rendered Jinja templates, SQLite, and Waitress as the server. The UI
 works without JavaScript; `static/app.js` adds live form checks, the next-free button and bulk
 selection. The design tokens and components are plain CSS in `static/tokens.css` and `static/app.css`.
