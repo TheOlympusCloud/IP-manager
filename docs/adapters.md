@@ -83,6 +83,13 @@ The router lease import source reads `/tmp/dhcp.leases` (or the file in `dhcp.@d
 and `ip -4 neigh show`, falling back to `/proc/net/arp`, in one SSH call. It only reads. See
 [import sources](import-sources.md#router-leases-lease).
 
+### Traffic per host
+
+Telemetry reads, in one SSH call, the router's boot id, `nlbw -c json -g mac,ip` (the per-host
+counters of nlbwmon, which has to be installed from LuCI) and
+`/sys/class/net/<device>/statistics/{rx,tx}_bytes` of the internet interface named in
+`telemetry.wan_interface`. It only reads. See [telemetry](telemetry.md#router-setup-in-luci).
+
 ### Limits
 
 - IPv4 only. dnsmasq also uses `config host` for DHCPv6 when a `hostid` is set; the app does not set one.
@@ -100,10 +107,10 @@ An adapter is a class that implements `ip_manager.sync.RouterAdapter`:
 | `render(entries) -> str` | The managed part of the config in the router's own syntax; the Sync page diffs two renders |
 | `apply(state, desired, remove, dry_run) -> list[str]` | Make the managed entries equal `desired`, delete the foreign IDs in `remove`, and return the steps for the history. Raise `AdapterError(message, changed=...)` on failure |
 | `leases() -> Leases` | The router's current DHCP leases (`Lease(mac, ip, hostname)`) and the `(mac, ip)` pairs it heard from in the last few seconds. Feeds the inbox and "last seen"; see [import sources](import-sources.md) |
-| `traffic()` | Hook for traffic statistics |
+| `traffic() -> Traffic` | Byte counters per device (`Counter(mac, ip, rx, tx)`: received and sent since the counter started, `mac` empty when unknown), the internet interface's `(rx, tx)` or `None`, and a `boot` string that changes when the router restarts. Feeds the telemetry; counters may start over at any time. See [telemetry](telemetry.md) |
 
 `leases()` and `traffic()` raise `Unsupported` in the base class, so an adapter that cannot do them
-leaves them out.
+leaves them out. The app then says the router cannot do it, and nothing else depends on it.
 
 Register it in `ADAPTERS` in `ip_manager/sync/__init__.py` with a label and a factory that builds it
 from the settings. It then appears under **Settings › Router › Type**. Put the router's protocol (SSH,

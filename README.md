@@ -17,6 +17,9 @@ subnets and hosts, and writes them to the router's DHCP and DNS.
   Proxmox land in an inbox, each with a suggested name, address and type. Approve, merge into an
   existing host or ignore them; nothing is added or deleted without you. Hosts show when the router
   last heard from them, and hosts whose Proxmox guest was deleted are flagged.
+- **Traffic per host**, read straight from the router (OpenWrt with nlbwmon) and kept in the app's own
+  database: a 24 h column in the hosts table, charts per host over 1 h to 30 d, internet totals, the
+  busiest hosts and totals per subnet, and a read-only JSON API. No monitoring stack needed.
 - **Git export** (optional): every change commits a YAML copy of the inventory to a git repository.
 - **NetBox import** from CSV exports, for migrating an existing inventory.
 - Local users (admin or read only), secure session cookies, CSRF protection, built to sit behind a
@@ -111,6 +114,8 @@ an older script or LuCI made the reservations.
   up, and how to write an adapter for another router.
 - [Import sources and the inbox](docs/import-sources.md): router leases, Proxmox, "last seen", and how
   to write a source.
+- [Telemetry](docs/telemetry.md): traffic per host, the router setup in LuCI, how the numbers are
+  made, and the API.
 - [Importing from NetBox](docs/netbox-import.md).
 
 ## Development
@@ -138,6 +143,7 @@ selection. The design tokens and components are plain CSS in `static/tokens.css`
 | `src/ip_manager/inventory.py` | Database reads and validated writes |
 | `src/ip_manager/sync/` | Router-agnostic sync core and the adapters |
 | `src/ip_manager/sources/`, `inbox.py` | Import sources (router leases, Proxmox), and the inbox and scan schedule they feed |
+| `src/ip_manager/telemetry.py` | Traffic readings, their storage at three resolutions, and the totals and charts read from them |
 | `src/ip_manager/web/` | App factory (login gate, CSRF, proxy handling) and one blueprint per area |
 | `src/ip_manager/export.py`, `netbox.py` | Git export, NetBox import |
 | `deploy/` | Install script and systemd unit |

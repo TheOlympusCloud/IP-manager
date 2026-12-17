@@ -40,6 +40,13 @@ IP Manager reads its settings from four places. The first one that has a value w
 | `proxmox.ca_file` | `IPM_PROXMOX_CA_FILE` | system CAs | no | CA certificate to check the API with, e.g. a copy of `/etc/pve/pve-root-ca.pem` |
 | `proxmox.interval` | `IPM_PROXMOX_INTERVAL` | `15` | yes | Minutes between Proxmox scans; `0` scans only on demand |
 | `proxmox.timeout` | `IPM_PROXMOX_TIMEOUT` | `10` | no | API request timeout, seconds |
+| `telemetry.enabled` | `IPM_TELEMETRY_ENABLED` | `false` | yes | Read per-host traffic from the router; needs nlbwmon there, see [telemetry](telemetry.md) |
+| `telemetry.interval` | `IPM_TELEMETRY_INTERVAL` | `60` | yes | Seconds between traffic readings, at least 10 |
+| `telemetry.wan_interface` | `IPM_TELEMETRY_WAN_INTERFACE` | `wan` | yes | The router's name for its internet interface (OpenWrt: Network › Interfaces) |
+| `telemetry.minute_days` | `IPM_TELEMETRY_MINUTE_DAYS` | `2` | yes | Days to keep per-minute traffic (1 h and 24 h charts) |
+| `telemetry.hourly_days` | `IPM_TELEMETRY_HOURLY_DAYS` | `30` | yes | Days to keep hourly traffic (7 d and 30 d charts, 24 h totals) |
+| `telemetry.daily_days` | `IPM_TELEMETRY_DAILY_DAYS` | `365` | yes | Days to keep daily traffic (API) |
+| `api_token_file` | `IPM_API_TOKEN_FILE` | none | no | File with the bearer token for the read-only traffic API; or the token itself in `IPM_API_TOKEN` |
 | `git_export.enabled` | `IPM_GIT_EXPORT_ENABLED` | `false` | yes | Commit a YAML export after every change |
 | `git_export.path` | `IPM_GIT_EXPORT_PATH` | `<data_dir>/export` | yes | Local git repository; created if missing. Under the systemd unit only `data_dir` is writable: for a folder elsewhere, add it with `systemctl edit ip-manager` (`[Service]` then `ReadWritePaths=/that/folder`) |
 | `git_export.branch` | `IPM_GIT_EXPORT_BRANCH` | `main` | yes | Branch to commit to |
@@ -57,6 +64,8 @@ No secret is ever stored in the config file, the database or the Settings page.
 - **Proxmox API token secret**: `IPM_PROXMOX_TOKEN_SECRET`, or the file in `proxmox.token_secret_file`
   (default `<data_dir>/proxmox-token`, mode 0600, owned by the service user). See
   [import sources](import-sources.md#proxmox-setup).
+- **Traffic API token** (optional): `IPM_API_TOKEN`, or the file in `api_token_file`. At least 16
+  characters; without one, the [traffic API](telemetry.md#api) answers to signed-in users only.
 - **Git push credentials**: whatever git uses for the service user: its SSH key in
   `/var/lib/ip-manager/.ssh/`, or `GIT_SSH_COMMAND` in `/etc/ip-manager/env`.
 - `/etc/ip-manager/env` (optional, `KEY=value` per line, mode 0640) is loaded by the systemd unit and the
