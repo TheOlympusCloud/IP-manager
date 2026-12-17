@@ -259,6 +259,9 @@ def scan(
                 result = {"ok": True, "found": len(report.devices), "new": Inbox(con).record(name, report)}
             except (SourceError, AdapterError) as e:
                 result = {"ok": False, "error": str(e)}
+            except Exception as e:  # a bug in one source must not break the page or the other sources
+                log.exception("Scanning %s failed", name)
+                result = {"ok": False, "error": f"Unexpected error: {e}"}
             results[name] = {**result, "at": now()}
             settings.set_state(f"scan.{name}", results[name])
         return results
@@ -267,12 +270,16 @@ def scan(
 
 
 def due(settings: Settings, at: datetime) -> list[str]:
-    """Sources whose interval has passed since their last scan."""
+    """Sources that are turned on and whose interval has passed since their last scan."""
     out = []
     for name, kind in sources.SOURCES.items():
         minutes = settings.get(kind.interval)
         last = settings.state(f"scan.{name}")
-        if minutes > 0 and (not last or at - datetime.fromisoformat(last["at"]) >= timedelta(minutes=minutes)):
+        if (
+            minutes > 0
+            and kind.enabled(settings)
+            and (not last or at - datetime.fromisoformat(last["at"]) >= timedelta(minutes=minutes))
+        ):
             out.append(name)
     return out
 

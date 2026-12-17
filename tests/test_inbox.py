@@ -307,13 +307,21 @@ def test_scheduler_scans_what_is_due(config, con, settings, servers, monkeypatch
     assert settings.state("scan.proxmox")["ok"]
 
 
-def test_scheduler_survives_a_crashing_source(config, con, settings, monkeypatch, caplog):
+def test_a_crashing_source_is_a_failed_scan(config, con, settings, monkeypatch, caplog):
     def boom(s, a):
         raise RuntimeError("bug in a plugin")
 
     monkeypatch.setattr(sources, "SOURCES", {"proxmox": Kind("Proxmox", ON, boom, "proxmox.interval")})
     run_scheduler(config, OneTick(), tick=0)
-    assert "Scheduled scan failed" in caplog.text
+    state = settings.state("scan.proxmox")
+    assert not state["ok"] and "bug in a plugin" in state["error"]
+    assert "bug in a plugin" in caplog.text  # with the traceback, for whoever fixes it
+    assert due(settings, datetime.now(UTC)) == []  # retried at the next interval, not every tick
+
+
+def test_due_skips_sources_that_are_off(settings, monkeypatch):
+    monkeypatch.setattr(sources, "SOURCES", {"proxmox": Kind("Proxmox", lambda s: False, never, "proxmox.interval")})
+    assert due(settings, datetime.now(UTC)) == []
 
 
 def vm(ref, mac, name, ip):
