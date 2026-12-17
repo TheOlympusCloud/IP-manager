@@ -5,11 +5,11 @@
 {% block main %}
 <main class="page">
 <div class="page-head"><div><h1>Hosts</h1>{% if total %}<p>{{ total }} host{{ "s" if total != 1 }} across {{ subnets|length }} subnet{{ "s" if subnets|length != 1 }}</p>{% endif %}</div>
-  {% if total %}<div class="row"><a class="btn" href="{{ url_for('hosts_export', **request.args) }}">{{ icon('download') }}Export</a>
-    {% if can_edit %}<a class="btn" href="{{ url_for('hosts_import') }}">{{ icon('upload') }}Import</a><a class="btn btn-primary" href="{{ url_for('host_new') }}">{{ icon('plus') }}Add host</a>{% endif %}</div>{% endif %}</div>
+  {% if total %}<div class="row"><a class="btn" href="{{ url_for('inventory.hosts_export', **request.args) }}">{{ icon('download') }}Export</a>
+    {% if can_edit %}<a class="btn" href="{{ url_for('inventory.hosts_import') }}">{{ icon('upload') }}Import</a><a class="btn btn-primary" href="{{ url_for('inventory.host_new') }}">{{ icon('plus') }}Add host</a>{% endif %}</div>{% endif %}</div>
 
 {% if total %}
-<form class="toolbar" method="get" action="{{ url_for('hosts') }}" role="search">
+<form class="toolbar" method="get" action="{{ url_for('inventory.hosts') }}" role="search">
   <div class="search">{{ icon('search') }}<input class="input" type="search" name="q" value="{{ q }}" placeholder="Search name, IP, MAC or tag" aria-label="Search hosts" data-slash><kbd>/</kbd></div>
   <label class="chip"{% if f.subnet %} aria-pressed="true"{% endif %}>Subnet <select name="subnet" data-autosubmit>
     <option value="">All</option>{% for s in subnets %}<option value="{{ s.id }}"{% if f.subnet == s.id|string %} selected{% endif %}>{{ s.name }}</option>{% endfor %}</select></label>
@@ -19,11 +19,11 @@
     <option value="">Any</option>{% for k in sources %}<option value="{{ k }}"{% if f.source == k %} selected{% endif %}>{{ k|capitalize }}</option>{% endfor %}</select></label>
   {% if sort != "hostname" %}<input type="hidden" name="sort" value="{{ sort }}">{% endif %}
   <noscript><button class="btn btn-sm">Filter</button></noscript>
-  {% if q or f.subnet or f.type or f.source %}<a class="btn btn-ghost btn-sm" href="{{ url_for('hosts') }}">Clear</a>{% endif %}
+  {% if q or f.subnet or f.type or f.source %}<a class="btn btn-ghost btn-sm" href="{{ url_for('inventory.hosts') }}">Clear</a>{% endif %}
 </form>
 
 {% if hosts %}
-<form id="bulk" method="post" action="{{ url_for('hosts_delete') }}">{{ csrf() }}
+<form id="bulk" method="post" action="{{ url_for('inventory.hosts_delete') }}">{{ csrf() }}
 {% if can_edit %}
 <div class="bulkbar" role="toolbar" aria-label="Bulk actions" hidden><b><span data-count>0</span> selected</b><span class="grow"></span>
   <button class="btn btn-sm" type="submit" data-confirm="Delete the selected hosts? Their reservations and DNS names are removed from the router at the next apply.">Delete</button></div>
@@ -32,14 +32,14 @@
 <thead><tr>
   {% if can_edit %}<th class="col-check"><input class="check" type="checkbox" aria-label="Select all" data-select-all></th>{% endif %}
   {% set args = request.args.to_dict() %}
-  <th{% if sort == "hostname" %} aria-sort="ascending"{% endif %}><a href="{{ url_for('hosts', **dict(args, sort='hostname')) }}" style="color:inherit">Hostname</a></th>
+  <th{% if sort == "hostname" %} aria-sort="ascending"{% endif %}><a href="{{ url_for('inventory.hosts', **dict(args, sort='hostname')) }}" style="color:inherit">Hostname</a></th>
   <th>FQDN</th>
-  <th{% if sort == "ip" %} aria-sort="ascending"{% endif %}><a href="{{ url_for('hosts', **dict(args, sort='ip')) }}" style="color:inherit">IP</a></th>
+  <th{% if sort == "ip" %} aria-sort="ascending"{% endif %}><a href="{{ url_for('inventory.hosts', **dict(args, sort='ip')) }}" style="color:inherit">IP</a></th>
   <th>MAC</th><th>Subnet</th><th>Type</th><th>Source</th><th>Tags</th></tr></thead>
 <tbody>
 {% for h in hosts %}<tr>
 {% if can_edit %}<td class="col-check"><input class="check" type="checkbox" name="ids" value="{{ h.id }}" aria-label="Select {{ h.hostname }}"></td>{% endif %}
-<td data-m="title">{% if can_edit %}<a class="host" href="{{ url_for('host_edit', host_id=h.id, **request.args) }}">{{ h.hostname }}</a>{% else %}<b>{{ h.hostname }}</b>{% endif %}</td>
+<td data-m="title">{% if can_edit %}<a class="host" href="{{ url_for('inventory.host_edit', host_id=h.id, **request.args) }}">{{ h.hostname }}</a>{% else %}<b>{{ h.hostname }}</b>{% endif %}</td>
 <td class="mono muted">{% if domain %}{{ h.hostname }}.{{ domain }}{% else %}—{% endif %}</td>
 <td class="mono" data-m="end">{{ h.ip }}</td>
 <td class="mono muted">{{ h.mac or "—" }}</td>
@@ -53,14 +53,14 @@
 </form>
 {% else %}
 <div class="empty"><h2>No host matches{% if q %} “{{ q }}”{% endif %}</h2><p>Search looks at hostname, IP, MAC, tags and notes, within the filters above.</p>
-  <div class="row"><a class="btn" href="{{ url_for('hosts') }}">Clear search and filters</a></div></div>
+  <div class="row"><a class="btn" href="{{ url_for('inventory.hosts') }}">Clear search and filters</a></div></div>
 {% endif %}
 {% else %}
 <div class="empty">{{ empty_art([3, 4, 9, 10, 15]) }}<h2>No hosts yet</h2>
   <p>{% if subnets %}Add the first one by hand, or import a NetBox CSV export.{% else %}Hosts live in subnets. Add a subnet first, or import both from NetBox.{% endif %}</p>
   {% if can_edit %}<div class="row">
-    {% if subnets %}<a class="btn btn-primary" href="{{ url_for('host_new') }}">{{ icon('plus') }}Add host</a>{% else %}<a class="btn btn-primary" href="{{ url_for('subnet_new') }}">{{ icon('plus') }}Add subnet</a>{% endif %}
-    <a class="btn" href="{{ url_for('hosts_import') }}">Import CSV</a></div>{% endif %}</div>
+    {% if subnets %}<a class="btn btn-primary" href="{{ url_for('inventory.host_new') }}">{{ icon('plus') }}Add host</a>{% else %}<a class="btn btn-primary" href="{{ url_for('inventory.subnet_new') }}">{{ icon('plus') }}Add subnet</a>{% endif %}
+    <a class="btn" href="{{ url_for('inventory.hosts_import') }}">Import CSV</a></div>{% endif %}</div>
 {% endif %}
 </main>
 {% endblock %}

@@ -4,7 +4,7 @@
 {% block shell %}
 <div class="auth">
 <main class="auth-form">
-  <a class="brand" href="{{ url_for('login') }}">{{ brand() }}<span>IP Manager</span></a>
+  <a class="brand" href="{{ url_for('account.login') }}">{{ brand() }}<span>IP Manager</span></a>
   {% if setup %}
   <div><h1>Create the admin account</h1>
     <p class="muted" style="margin-top:4px">First run. This account can add other users later.</p></div>

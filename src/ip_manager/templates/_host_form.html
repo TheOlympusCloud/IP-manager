@@ -1,9 +1,9 @@
 {% from "_macros.html" import icon, csrf, problems_for, invalid, source %}
-{% set close = url_for('hosts', **request.args) %}
+{% set close = url_for('inventory.hosts', **request.args) %}
 <a class="scrim" href="{{ close }}" aria-label="Close"></a>
 <aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="dt">
-<form method="post" action="{{ url_for('host_edit', host_id=host.id) if host else url_for('host_new') }}" novalidate data-host-form
-      data-check="{{ url_for('api_host_check') }}" data-next="{{ url_for('api_next_free', subnet_id=0) }}">
+<form method="post" action="{{ url_for('inventory.host_edit', host_id=host.id) if host else url_for('inventory.host_new') }}" novalidate data-host-form
+      data-check="{{ url_for('inventory.api_host_check') }}" data-next="{{ url_for('inventory.api_next_free', subnet_id=0) }}">
   {{ csrf() }}
   {% if host %}<input type="hidden" name="id" value="{{ host.id }}">{% endif %}
   <div class="drawer-head"><div><h2 id="dt">{{ "Edit " ~ host.hostname if host else "Add host" }}</h2>
@@ -42,5 +42,5 @@
     <button class="btn btn-primary" type="submit" data-submit-label="{{ 'Save changes' if host else 'Add host' }}">{{ "Save changes" if host else "Add host" }}</button>
   </div>
 </form>
-{% if host %}<form id="delete-host" method="post" action="{{ url_for('host_delete', host_id=host.id) }}">{{ csrf() }}</form>{% endif %}
+{% if host %}<form id="delete-host" method="post" action="{{ url_for('inventory.host_delete', host_id=host.id) }}">{{ csrf() }}</form>{% endif %}
 </aside>

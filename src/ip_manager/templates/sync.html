@@ -20,11 +20,11 @@
 {% if run %}
   {% if run.result == "failed" %}
   <div class="banner banner-danger" role="alert" style="margin-bottom:var(--space-5)">{{ icon('alert') }}<div class="banner-body"><b>{{ "Dry run" if run.kind == "dry_run" else "Apply" }} failed {{ run.started_at|ago }}.</b><pre>{{ run.error }}</pre></div>
-    <a class="btn btn-sm" href="{{ url_for('settings_page') }}#routers">Check connection</a></div>
+    <a class="btn btn-sm" href="{{ url_for('settings.page') }}#routers">Check connection</a></div>
   {% elif run.result == "dry_run" %}
   <div class="banner banner-ok" role="status" style="margin-bottom:var(--space-5)">{{ icon('check') }}<div class="banner-body"><b>Dry run passed.</b> {{ run_steps|join(" · ") }}</div></div>
   {% elif run.result == "applied" %}
-  <div class="banner banner-ok" role="status" style="margin-bottom:var(--space-5)">{{ icon('check') }}<div class="banner-body"><b>Applied {{ run.changes }} change{{ "s" if run.changes != 1 }} to {{ run.router }}.</b> The old config was backed up and dnsmasq reloaded. <a href="{{ url_for('sync_run_detail', run_id=run.id) }}">Details</a></div></div>
+  <div class="banner banner-ok" role="status" style="margin-bottom:var(--space-5)">{{ icon('check') }}<div class="banner-body"><b>Applied {{ run.changes }} change{{ "s" if run.changes != 1 }} to {{ run.router }}.</b> The old config was backed up and dnsmasq reloaded. <a href="{{ url_for('sync.run_detail', run_id=run.id) }}">Details</a></div></div>
   {% else %}
   <div class="banner banner-info" role="status" style="margin-bottom:var(--space-5)">{{ icon('info') }}<div class="banner-body">Nothing to change; dnsmasq was not reloaded.</div></div>
   {% endif %}
@@ -32,10 +32,10 @@
 
 {% if not has_router %}
 <div class="empty">{{ empty_art([6, 7, 8, 9, 10, 11]) }}<h2>No router connected</h2><p>Without a router, IP Manager still works as an inventory, but nothing is synced. {{ pending|length }} change{{ "s" if pending|length != 1 }} would be applied once you connect one.</p>
-  <div class="row"><a class="btn btn-primary" href="{{ url_for('settings_page') }}#routers">Connect a router</a></div></div>
+  <div class="row"><a class="btn btn-primary" href="{{ url_for('settings.page') }}#routers">Connect a router</a></div></div>
 {% elif error %}
 <div class="banner banner-danger" role="alert" style="margin-bottom:var(--space-5)">{{ icon('alert') }}<div class="banner-body"><b>Couldn't compare with the router.</b> Nothing was changed.<pre>{{ error }}</pre></div>
-  <a class="btn btn-sm" href="{{ url_for('sync_page') }}">Try again</a></div>
+  <a class="btn btn-sm" href="{{ url_for('sync.page') }}">Try again</a></div>
 {% if pending %}
 <section><div class="section-head"><h2>Changed since the last apply</h2></div>
   <div class="panel">{{ change_list(pending) }}</div></section>
@@ -59,7 +59,7 @@
 </section>
 {% else %}
 <div class="empty">{{ empty_art([6, 7, 8, 9, 10, 11]) }}<h2>The router is in sync</h2><p>Everything in your inventory is on <span class="mono">{{ router }}</span>. Changes you make will wait here until you apply them.</p>
-  <div class="row"><a class="btn" href="{{ url_for('sync_page') }}">Check again</a></div></div>
+  <div class="row"><a class="btn" href="{{ url_for('sync.page') }}">Check again</a></div></div>
 {% endif %}
 
 {% if runs %}
@@ -70,7 +70,7 @@
 <tr><td data-m="title">{{ r.started_at|when }}</td><td class="muted">{{ r.actor }}</td>
 <td data-m="end"><span class="badge badge-soft badge-{{ cls }}">{{ label }}{% if r.result == "failed" and r.kind == "dry_run" %} (dry run){% endif %}</span></td>
 <td class="num" data-m="meta">{{ r.changes }} change{{ "s" if r.changes != 1 }}</td><td class="num muted">{{ r.duration }} s</td>
-<td class="col-num"><a href="{{ url_for('sync_run_detail', run_id=r.id) }}">Details</a></td></tr>
+<td class="col-num"><a href="{{ url_for('sync.run_detail', run_id=r.id) }}">Details</a></td></tr>
 {% if r.result == "failed" %}<tr class="row-note"><td colspan="6" class="mono" style="white-space:normal;color:var(--color-danger);background:var(--color-danger-soft)">{{ r.error }}</td></tr>{% endif %}
 {% endfor %}
 </tbody></table></div></div></section>

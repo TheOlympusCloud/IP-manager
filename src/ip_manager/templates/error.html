@@ -6,7 +6,7 @@
   <div class="empty">{{ empty_art([4, 9, 14]) }}
     <h2>{{ error.code }} · {{ error.name }}</h2>
     <p>{{ error.description }}</p>
-    <div class="row"><a class="btn" href="{{ url_for('overview') }}">Back to the overview</a></div>
+    <div class="row"><a class="btn" href="{{ url_for('inventory.overview') }}">Back to the overview</a></div>
   </div>
 </main>
 {% endblock %}

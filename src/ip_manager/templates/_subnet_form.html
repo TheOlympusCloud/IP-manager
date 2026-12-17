@@ -1,11 +1,11 @@
 {% from "_macros.html" import icon, csrf, problems_for, invalid %}
 {% set editing = form.get("id") %}
-<a class="scrim" href="{{ url_for('subnet_detail', subnet_id=form.id) if editing else url_for('subnets') }}" aria-label="Close"></a>
+<a class="scrim" href="{{ url_for('inventory.subnet_detail', subnet_id=form.id) if editing else url_for('inventory.subnets') }}" aria-label="Close"></a>
 <aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="dt">
-<form method="post" action="{{ url_for('subnet_edit', subnet_id=form.id) if editing else url_for('subnet_new') }}" novalidate>
+<form method="post" action="{{ url_for('inventory.subnet_edit', subnet_id=form.id) if editing else url_for('inventory.subnet_new') }}" novalidate>
   {{ csrf() }}
   <div class="drawer-head"><div><h2 id="dt">{{ "Edit " ~ form.name if editing else "Add subnet" }}</h2></div>
-    <a class="btn btn-ghost btn-icon" href="{{ url_for('subnet_detail', subnet_id=form.id) if editing else url_for('subnets') }}" aria-label="Close">{{ icon('x') }}</a></div>
+    <a class="btn btn-ghost btn-icon" href="{{ url_for('inventory.subnet_detail', subnet_id=form.id) if editing else url_for('inventory.subnets') }}" aria-label="Close">{{ icon('x') }}</a></div>
   <div class="drawer-body">
     <div class="field"><label for="sn">Name</label><input class="input" id="sn" name="name" value="{{ form.name or '' }}" placeholder="e.g. Servers" required autofocus{{ invalid(problems, 'name') }}>{{ problems_for(problems, 'name') }}</div>
     <div class="field-row">
@@ -24,9 +24,9 @@
   <div class="drawer-foot">
     {% if editing %}<button class="btn btn-danger" type="submit" form="delete-subnet" data-confirm="Delete {{ form.name }}? This only works when no hosts are left in it.">{{ icon('trash') }}Delete</button>{% endif %}
     <span class="grow"></span>
-    <a class="btn" href="{{ url_for('subnet_detail', subnet_id=form.id) if editing else url_for('subnets') }}">Cancel</a>
+    <a class="btn" href="{{ url_for('inventory.subnet_detail', subnet_id=form.id) if editing else url_for('inventory.subnets') }}">Cancel</a>
     <button class="btn btn-primary" type="submit">{{ "Save changes" if editing else "Add subnet" }}</button>
   </div>
 </form>
-{% if editing %}<form id="delete-subnet" method="post" action="{{ url_for('subnet_delete', subnet_id=form.id) }}">{{ csrf() }}</form>{% endif %}
+{% if editing %}<form id="delete-subnet" method="post" action="{{ url_for('inventory.subnet_delete', subnet_id=form.id) }}">{{ csrf() }}</form>{% endif %}
 </aside>

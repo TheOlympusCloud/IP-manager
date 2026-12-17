@@ -315,3 +315,22 @@ def test_plain_http_with_secure_cookie_explains_itself(tmp_path, con):
     auth.Users(con).add("admin", PASSWORD)
     r = app.test_client().post("/login", data={"username": "admin", "password": PASSWORD})
     assert r.status_code == 400 and "cookie_secure" in text(r)
+
+
+def test_extra_blueprints_plug_in_without_editing_core(config, con, monkeypatch):
+    from flask import Blueprint
+
+    from ip_manager import web
+
+    auth.Users(con).add("admin", PASSWORD)
+    bp = Blueprint("plugin", __name__)
+    bp.add_url_rule("/plugin/open", "open", lambda: "open")
+    bp.add_url_rule("/plugin/private", "private", lambda: "private")
+    monkeypatch.setattr(web, "PUBLIC", web.PUBLIC | {"plugin.open"})
+    c = web.create_app(config, background=False, blueprints=[bp]).test_client()
+    assert c.get("/plugin/open").get_data(as_text=True) == "open"
+    assert c.get("/plugin/private").headers["Location"].startswith("/login")
+
+
+def test_setup_code_is_private_from_the_start(app, tmp_path):
+    assert (tmp_path / "setup-code").stat().st_mode & 0o777 == 0o600

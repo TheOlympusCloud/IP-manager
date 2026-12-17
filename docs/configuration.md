@@ -68,10 +68,19 @@ No secret is ever stored in the config file, the database or the Settings page.
 Not built in yet. The sign-in page shows one button per entry in `ip_manager.auth.LOGIN_PROVIDERS`, a
 list of `(label, endpoint)` pairs. An OIDC provider is a Flask blueprint that:
 
-1. registers itself in `LOGIN_PROVIDERS` and on the app (in `create_app`);
-2. runs the authorization-code flow with the identity provider;
-3. maps the verified identity to a local user (`auth.Users(...).by_name(...)`, creating it if you want
+1. runs the authorization-code flow with the identity provider;
+2. maps the verified identity to a local user (`auth.Users(...).by_name(...)`, creating it if you want
    automatic sign-up) and calls `auth.login_user(user)`.
+
+It plugs in without editing IP Manager's code, before the app is created:
+
+```python
+from ip_manager import auth, web
+
+auth.LOGIN_PROVIDERS.append(("Continue with single sign-on", "oidc.start"))
+web.PUBLIC |= {"oidc.start", "oidc.callback"}  # reachable before sign-in
+app = web.create_app(blueprints=[oidc_bp])  # or append oidc_bp to web.BLUEPRINTS
+```
 
 Roles and sign-out then work as for local users. Keep the client secret in a file or the environment,
 like the other secrets.

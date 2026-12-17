@@ -4,7 +4,7 @@
 {% block title %}Import{% endblock %}
 {% block main %}
 <main class="page page-narrow">
-<nav class="crumb" aria-label="Breadcrumb"><a href="{{ url_for('hosts') }}">Hosts</a>{{ icon('chev', 'icon-sm') }}<span>Import</span></nav>
+<nav class="crumb" aria-label="Breadcrumb"><a href="{{ url_for('inventory.hosts') }}">Hosts</a>{{ icon('chev', 'icon-sm') }}<span>Import</span></nav>
 <div class="page-head"><div><h1>Import from NetBox</h1><p>Upload CSV exports from NetBox. Every row goes through the same checks as the add form; rows that fail are listed and skipped.</p></div></div>
 {% if report %}
 <section class="stack" style="margin-bottom:var(--space-8)">
@@ -23,7 +23,7 @@
   <div class="field"><label for="r">IP ranges <span class="opt">optional · becomes DHCP pools</span></label><input class="input" id="r" type="file" name="ranges" accept=".csv,text/csv" style="padding-top:6px"><span class="hint">IPAM › IP Ranges › Export › All data (CSV)</span></div>
   <div class="field"><label for="a">IP addresses <span class="opt">optional · becomes hosts</span></label><input class="input" id="a" type="file" name="addresses" accept=".csv,text/csv" style="padding-top:6px"><span class="hint">Needs a DNS name per address. Add a <span class="mono">mac_address</span> column to import reservations; see the docs.</span></div>
   <label class="row"><input class="check" type="checkbox" name="dry_run" value="1"{% if dry %} checked{% endif %}> Dry run: check everything, save nothing</label>
-  <div class="row"><button class="btn btn-primary" type="submit">{{ icon('upload') }}Import</button><a class="btn" href="{{ url_for('hosts') }}">Cancel</a></div>
+  <div class="row"><button class="btn btn-primary" type="submit">{{ icon('upload') }}Import</button><a class="btn" href="{{ url_for('inventory.hosts') }}">Cancel</a></div>
 </form>
 </main>
 {% endblock %}

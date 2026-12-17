@@ -123,6 +123,6 @@ selection. The design tokens and components are plain CSS in `static/tokens.css`
 | `src/ip_manager/validation.py` | Every rule for subnets and hosts, and the next-free search |
 | `src/ip_manager/inventory.py` | Database reads and validated writes |
 | `src/ip_manager/sync/` | Router-agnostic sync core and the adapters |
-| `src/ip_manager/web.py` | Routes, login, CSRF and proxy handling |
+| `src/ip_manager/web/` | App factory (login gate, CSRF, proxy handling) and one blueprint per area |
 | `src/ip_manager/export.py`, `netbox.py` | Git export, NetBox import |
 | `deploy/` | Install script and systemd unit |
