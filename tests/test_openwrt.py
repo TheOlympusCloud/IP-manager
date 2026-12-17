@@ -241,3 +241,12 @@ def test_a_bad_wan_interface_name_breaks_only_the_traffic_reading():
     with pytest.raises(AdapterError, match="not an OpenWrt interface name"):
         adapter.traffic()
     assert adapter.t.commands == [ow.READ_CMD]  # nothing was sent for the traffic reading
+
+
+@pytest.mark.parametrize(
+    "answer",
+    ['{"columns":["mac","ip","rx_bytes","tx_bytes"],"data":[["aa:bb:cc:00:00:10",5,1,1]]}', '{"data":[]}', "[]"],
+)
+def test_parse_nlbw_rejects_an_unexpected_answer(answer):
+    with pytest.raises(AdapterError, match="nlbwmon did not answer as expected"):
+        ow.parse_nlbw(answer)

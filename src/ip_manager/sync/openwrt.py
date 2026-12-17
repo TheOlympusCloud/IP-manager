@@ -138,7 +138,10 @@ def parse_nlbw(text: str) -> list[Counter]:
         for row in doc["data"]:
             mac = normalize_mac(row[col["mac"]])
             mac = "" if mac in (None, "00:00:00:00:00:00") else mac  # all zeros: nlbwmon did not know it
-            out.append(Counter(mac, row[col["ip"]], int(row[col["rx_bytes"]]), int(row[col["tx_bytes"]])))
+            ip = row[col["ip"]]
+            if not isinstance(ip, str):
+                raise TypeError(ip)
+            out.append(Counter(mac, ip, int(row[col["rx_bytes"]]), int(row[col["tx_bytes"]])))
     except (ValueError, KeyError, TypeError, IndexError, AttributeError) as e:
         raise AdapterError(f"nlbwmon did not answer as expected: {text.strip()[:300]}") from e
     return out
