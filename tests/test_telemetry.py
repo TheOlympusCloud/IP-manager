@@ -198,6 +198,16 @@ def test_summary_matches_devices_to_hosts_by_mac_then_address(con, lab):
     assert [(x["subnet"]["name"], x["rx"], x["tx"]) for x in s["subnets"]] == [("Servers", 1450, 4105)]
 
 
+def test_day_and_longer_totals_read_the_hourly_rows(con, lab):
+    # per-minute rows would make every hosts page scan 1,440 rows per device
+    start_hour = NOW - NOW % 3600 - 86400  # the hour that holds the start of the window counts
+    with con:
+        con.execute("INSERT INTO traffic VALUES (3600, ?, ?, '10.0.10.10', 500, 50)", (start_hour, NAS))
+        con.execute("INSERT INTO traffic VALUES (3600, ?, ?, '10.0.10.10', 9, 9)", (start_hour - 3600, NAS))
+    s = tm.summary(con, lab["hosts"], lab["subnets"], "24h", NOW)
+    assert s["hosts"] == {lab["nas"]["id"]: (500, 50)}
+
+
 def test_summary_without_data_is_empty(con, lab):
     s = tm.summary(con, lab["hosts"], lab["subnets"], "24h", NOW)
     assert s == {"hosts": {}, "top": [], "subnets": [], "wan": None}

@@ -160,12 +160,14 @@ class Owners:
 
 
 def summary(con: sqlite3.Connection, hosts: list[dict], subnets: list[dict], range_: str, now: float) -> dict:
-    """Totals over ``range_`` (a key of RANGES): per host id, the busiest devices (hosts and unknown ones,
-    unknown ones linked to their pending row in the inbox), per subnet, and the internet link."""
+    """Totals over ``range_`` (a key of RANGES), from the buckets that overlap it: per host id, the busiest
+    devices (hosts and unknown ones, unknown ones linked to their pending row in the inbox), per subnet, and
+    the internet link."""
     span, _ = RANGES[range_]
+    step = 60 if span < 86400 else 3600  # a day or more: hourly rows, 1/60 of the rows to read
     rows = con.execute(
         "SELECT dev, ip, MAX(at), SUM(rx), SUM(tx) FROM traffic WHERE step = ? AND at > ? GROUP BY dev",
-        (_step(span), now - span),
+        (step, now - span - step),
     ).fetchall()  # SQLite takes ``ip`` from the row with MAX(at): the device's latest address
     owner = Owners(hosts)
     pending = dict(
@@ -252,8 +254,12 @@ def series(con: sqlite3.Connection, range_: str, now: float, host: dict | None =
     return Chart([(start + i * bucket, rx, tx) for i, (rx, tx) in enumerate(sums)], bucket, now)
 
 
+def enabled(settings: Settings) -> bool:
+    return bool(settings.get("telemetry.enabled") and settings.get("router.host"))
+
+
 def due(settings: Settings, now: float) -> bool:
-    if not (settings.get("telemetry.enabled") and settings.get("router.host")):
+    if not enabled(settings):
         return False
     last = settings.state("telemetry.status")
     interval = max(settings.get("telemetry.interval"), MIN_INTERVAL)
