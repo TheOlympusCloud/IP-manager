@@ -121,9 +121,6 @@ def poll(con: sqlite3.Connection, settings: Settings, adapter: RouterAdapter | N
             if adapter is None:
                 raise AdapterError("No router is connected.")
             reading = adapter.traffic()
-        except AdapterError as e:
-            status = {"ok": False, "unsupported": isinstance(e, Unsupported), "error": str(e)}
-        else:
             before = settings.state("telemetry.baseline")
             moved, baseline = advance(before, reading, at, settings.get("telemetry.interval"))
             if moved:
@@ -131,6 +128,12 @@ def poll(con: sqlite3.Connection, settings: Settings, adapter: RouterAdapter | N
             settings.set_state("telemetry.baseline", baseline)  # commits the rows too: one transaction
             prune(con, settings, at)
             status = {"ok": True, "devices": len(reading.counters), "wan": reading.wan is not None}
+        except AdapterError as e:
+            status = {"ok": False, "unsupported": isinstance(e, Unsupported), "error": str(e)}
+        except Exception as e:  # a locked database or a bug: record it, or the poller retries every tick
+            con.rollback()  # no half-written rows; the old baseline counts this interval next time
+            log.exception("Reading traffic failed")
+            status = {"ok": False, "unsupported": False, "error": f"Unexpected error: {e}"}
         status["at"] = datetime.fromtimestamp(at, UTC).isoformat(timespec="seconds")
         settings.set_state("telemetry.status", status)
         return status

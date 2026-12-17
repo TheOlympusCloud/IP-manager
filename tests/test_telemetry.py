@@ -1,3 +1,4 @@
+import sqlite3
 from pathlib import Path
 
 import pytest
@@ -249,3 +250,36 @@ def test_a_reading_is_due_when_turned_on_and_the_interval_has_passed(con, settin
     assert not tm.due(settings, T0 + tm.MIN_INTERVAL - 1)
     settings.set("router.host", "")
     assert not tm.due(settings, T0 + 3600)
+
+
+class Broken:
+    def traffic(self):
+        raise RuntimeError("boom")
+
+
+def test_an_unexpected_error_is_recorded_so_the_next_try_waits_an_interval(con, settings):
+    settings.set("telemetry.enabled", True)
+    status = tm.poll(con, settings, Broken(), at=T0)
+    assert not status["ok"] and not status["unsupported"] and status["error"] == "Unexpected error: boom"
+    assert settings.state("telemetry.status") == status
+    assert not tm.due(settings, T0 + 5)
+
+
+def test_a_failed_write_keeps_no_rows_and_the_old_baseline(con, settings, monkeypatch):
+    router = nlbw_router()
+    adapter = OpenWrtAdapter(router)
+    tm.poll(con, settings, adapter, at=T0)
+    router.nlbw = NLBW.replace("5000000", "5000600")
+    real_store = tm.store
+
+    def store_then_fail(*args):
+        real_store(*args)
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(tm, "store", store_then_fail)
+    status = tm.poll(con, settings, adapter, at=T0 + 60)
+    assert not status["ok"] and "database is locked" in status["error"]
+    assert rows(con, 60) == [] and settings.state("telemetry.baseline")["at"] == T0
+    monkeypatch.setattr(tm, "store", real_store)
+    tm.poll(con, settings, adapter, at=T0 + 120)  # the next reading counts the interval it missed
+    assert sum(r[3] for r in rows(con, 60) if r[1] == NAS) == 600
