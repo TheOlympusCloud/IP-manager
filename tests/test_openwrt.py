@@ -46,7 +46,8 @@ def test_render_is_uci_config_syntax():
 def test_batch_replaces_only_changed_managed_sections():
     state = RouterState([CAM, Entry("dns", "old-wiki.home.arpa", "10.0.10.40")])
     moved = Entry("reservation", "cam", "10.0.40.12", "aa:bb:cc:00:00:02")
-    script = ow.batch(state, [moved, NAS], remove=["cfg07fe63"], commit=True)
+    script, touched = ow.batch(state, [moved, NAS], remove=["cfg07fe63"], commit=True)
+    assert touched == 4
     assert script.splitlines() == [
         "delete dhcp.ipm_cam",
         "delete dhcp.ipm_old_wiki",
@@ -61,7 +62,7 @@ def test_batch_replaces_only_changed_managed_sections():
         "set dhcp.ipm_nas.ip='10.0.10.10'",
         "commit dhcp",
     ]
-    assert ow.batch(RouterState([NAS]), [NAS], [], commit=False) == "\n"
+    assert ow.batch(RouterState([NAS]), [NAS], [], commit=False) == ("\n", 0)
 
 
 def test_batch_refuses_unsafe_values():
@@ -90,13 +91,19 @@ def test_dry_run_stages_then_discards():
     assert "accepted 3 section changes" in steps[0]
 
 
-def test_apply_refuses_when_router_has_unsaved_changes():
+@pytest.mark.parametrize("where", ["uci command line", "LuCI session"])
+def test_apply_refuses_when_router_has_staged_changes(where):
     router = FakeRouter()
-    router.staged = {}
+    if where == "LuCI session":
+        router.luci_staged = True
+    else:
+        router.staged = {}
     ad = ow.OpenWrtAdapter(router)
+    state = ad.read()
+    assert state.uncommitted
     with pytest.raises(AdapterError, match="unsaved DHCP changes") as e:
-        ad.apply(ad.read(), [NAS], [], dry_run=False)
-    assert not e.value.changed
+        ad.apply(state, [NAS], [], dry_run=False)
+    assert not e.value.changed and router.reloads == 0
 
 
 def test_reload_failure_says_config_changed():

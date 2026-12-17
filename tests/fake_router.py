@@ -22,6 +22,7 @@ class FakeRouter:
         self.commands: list[str] = []
         self.fail_on: str | None = None  # command that raises, to simulate errors
         self.ignore_batch = False  # accept a batch but change nothing
+        self.luci_staged = False  # a LuCI session has unsaved dhcp edits under /var/run/rpcd
 
     @classmethod
     def from_uci(cls, text: str) -> FakeRouter:
@@ -54,6 +55,7 @@ class FakeRouter:
             raise AdapterError(f"fake failure on {command}")
         if command == ow.READ_CMD:
             pending = "dhcp.x.y='1'\n" if self.staged is not None else ""
+            pending += "/var/run/rpcd/uci-0a1b2c/dhcp\n" if self.luci_staged else ""
             return f"{pending}{ow.SPLIT}\n{self.show()}{ow.SPLIT}\n{self.config_file()}"
         if command == ow.TEST_CMD:
             return "OpenWrt 24.10.0 r28427\n"

@@ -55,7 +55,10 @@ you tick *Replace them* (or pass `--replace-clashing`), in which case they are d
 ### How an apply runs
 
 1. Read the router: `uci -q changes dhcp`, `uci -X show dhcp` and `cat /etc/config/dhcp`, in one SSH call.
-2. If the router has unsaved DHCP changes (pending in LuCI), stop: committing would save them too.
+2. If the router has unsaved DHCP changes, stop. That means changes staged with the `uci` command
+   (`uci changes dhcp`), which our `commit` would save too, and changes pending in an open LuCI session
+   (non-empty `/var/run/rpcd/uci-*/dhcp`, where rpcd keeps them per session), which LuCI would apply
+   on top of ours later. The LuCI part follows rpcd's source and has not been checked on a router yet.
 3. If nothing differs, stop. dnsmasq is not reloaded.
 4. Save `/etc/config/dhcp` to `<data_dir>/backups/dhcp-<time>.conf` on the app side.
 5. Send a `uci batch` that deletes the managed sections that changed or went away, adds the new ones,

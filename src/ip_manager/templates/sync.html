@@ -42,7 +42,7 @@
 {% endif %}
 {% elif preview.changes or preview.conflicts %}
 {% if preview.uncommitted %}
-<div class="banner banner-warn" style="margin-bottom:var(--space-5)">{{ icon('info') }}<div class="banner-body"><b>The router has unsaved DHCP changes</b>, probably from LuCI. Save &amp; Apply or Revert them there before applying from here.</div></div>
+<div class="banner banner-warn" style="margin-bottom:var(--space-5)">{{ icon('info') }}<div class="banner-body"><b>The router has unsaved DHCP changes</b>, staged with the <span class="mono">uci</span> command or pending in a LuCI session. Save &amp; Apply or Revert them before applying from here.</div></div>
 {% endif %}
 {% if preview.conflicts %}
 <div class="banner banner-warn" style="margin-bottom:var(--space-5)">{{ icon('alert') }}<div class="banner-body">

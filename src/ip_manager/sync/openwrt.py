@@ -16,7 +16,13 @@ from . import AdapterError, Entry, RouterAdapter, RouterState
 
 PREFIX = "ipm_"
 SPLIT = "----ip-manager----"
-READ_CMD = f"uci -q changes dhcp; echo {SPLIT}; uci -X show dhcp; echo {SPLIT}; cat /etc/config/dhcp"
+# LuCI (through rpcd) stages edits per session under /var/run/rpcd/uci-<session>/, which
+# `uci changes` does not see, so the read lists those files too.
+LUCI_STAGED = "/var/run/rpcd/uci-*/dhcp"
+READ_CMD = (
+    f'uci -q changes dhcp; for f in {LUCI_STAGED}; do [ -s "$f" ] && echo "$f"; done; '
+    f"echo {SPLIT}; uci -X show dhcp; echo {SPLIT}; cat /etc/config/dhcp"
+)
 TEST_CMD = '. /etc/openwrt_release && echo "$DISTRIB_DESCRIPTION" && uci -q show dhcp >/dev/null'
 BATCH_CMD = "uci batch"
 CHANGES_CMD = "uci changes dhcp"
@@ -76,9 +82,11 @@ def _type(e: Entry) -> str:
     return "host" if e.kind == "reservation" else "domain"
 
 
-def batch(state: RouterState, desired: list[Entry], remove: list[str], commit: bool) -> str:
+def batch(state: RouterState, desired: list[Entry], remove: list[str], commit: bool) -> tuple[str, int]:
+    """The `uci batch` script, and how many sections it touches."""
     cur = {section_id(e): e for e in state.entries}
     want = {section_id(e): e for e in desired}
+    touched = len(remove) + sum(cur.get(s) != want.get(s) for s in cur.keys() | want.keys())
     lines = [f"delete dhcp.{sid}" for sid, e in sorted(cur.items()) if want.get(sid) != e]
     lines += [f"delete dhcp.{rid}" for rid in remove]
     for sid, e in sorted(want.items()):
@@ -88,7 +96,7 @@ def batch(state: RouterState, desired: list[Entry], remove: list[str], commit: b
         lines += [f"set dhcp.{sid}.{k}={_q(v)}" for k, v in _options(e)]
     if commit:
         lines.append("commit dhcp")
-    return "\n".join(lines) + "\n"
+    return "\n".join(lines) + "\n", touched
 
 
 class OpenWrtAdapter(RouterAdapter):
@@ -128,12 +136,10 @@ class OpenWrtAdapter(RouterAdapter):
     def apply(self, state: RouterState, desired: list[Entry], remove: list[str], dry_run: bool) -> list[str]:
         if state.uncommitted:
             raise AdapterError(
-                "The router has unsaved DHCP changes, probably from LuCI. Save & Apply or Revert them there first."
+                "The router has unsaved DHCP changes, staged with the uci command or pending in a LuCI session. "
+                "Save & Apply or Revert them in LuCI, or run `uci revert dhcp` on the router, then try again."
             )
-        script = batch(state, desired, remove, commit=not dry_run)
-        cur = {section_id(e): e for e in state.entries}
-        want = {section_id(e): e for e in desired}
-        n = len(remove) + sum(cur.get(s) != want.get(s) for s in cur.keys() | want.keys())
+        script, n = batch(state, desired, remove, commit=not dry_run)
         if dry_run:
             try:
                 self.t.run(BATCH_CMD, script)
