@@ -140,3 +140,10 @@ def test_ssh_command_cannot_be_turned_into_options(tmp_path):
         SSHTransport("192.0.2.1", 22, "-oX", tmp_path / "k", tmp_path / "kh", 5)
     args = SSHTransport("192.0.2.1", 2222, "root", tmp_path / "k", tmp_path / "kh", 5).args(ow.READ_CMD)
     assert args[-3:] == ["--", "192.0.2.1", ow.READ_CMD] and "BatchMode=yes" in args
+
+
+def test_managed_section_renamed_in_luci_is_replaced_by_its_real_id():
+    router = FakeRouter({"ipm_nas": {".type": "domain", "name": "renamed.home.arpa", "ip": "10.0.10.10"}})
+    ad = ow.OpenWrtAdapter(router)
+    ad.apply(ad.read(), [NAS], [], dry_run=False)
+    assert router.sections == {"ipm_nas": {".type": "domain", "name": "nas.home.arpa", "ip": "10.0.10.10"}}

@@ -36,6 +36,7 @@ class RouterState:
     foreign: list[tuple[str, Entry]] = field(default_factory=list)  # (router id, entry) managed by someone else
     backup: str = ""  # the router's config as it is, saved before an apply
     uncommitted: bool = False  # the router has staged changes someone else has not saved
+    managed: list[tuple[str, Entry]] = field(default_factory=list)  # (router id, entry) for ``entries``, if known
 
 
 class AdapterError(Exception):
@@ -148,8 +149,10 @@ def conflicts(foreign: list[tuple[str, Entry]], desired: list[Entry]) -> list[tu
     return out
 
 
-def fingerprint(entries: list[Entry]) -> str:
-    return hashlib.sha256(json.dumps([asdict(e) for e in sorted(entries)]).encode()).hexdigest()[:16]
+def fingerprint(entries: list[Entry], clashes: list[tuple[str, Entry, Entry]] = ()) -> str:
+    """What an apply would do: the desired entries and the router entries it would remove."""
+    data = [[asdict(e) for e in sorted(entries)], sorted(rid for rid, _, _ in clashes)]
+    return hashlib.sha256(json.dumps(data).encode()).hexdigest()[:16]
 
 
 def raw_diff(adapter: RouterAdapter, current: list[Entry], desired: list[Entry]) -> list[tuple[str, str]]:
@@ -215,11 +218,12 @@ class Syncer:
         self._require_ready()
         state = self.adapter.read()
         desired = self.desired()
+        clash = conflicts(state.foreign, desired)
         return Preview(
             diff(state.entries, desired),
-            conflicts(state.foreign, desired),
+            clash,
             raw_diff(self.adapter, state.entries, desired),
-            fingerprint(desired),
+            fingerprint(desired, clash),
             state.uncommitted,
         )
 
@@ -249,12 +253,14 @@ class Syncer:
         try:
             self._require_ready()
             desired = self.desired()
-            if expect and expect != fingerprint(desired):
-                raise AdapterError("The inventory changed since you opened this page. Review the changes again.")
             state = self.adapter.read()
             changes = diff(state.entries, desired)
             raw = raw_diff(self.adapter, state.entries, desired)
             clash = conflicts(state.foreign, desired)
+            if expect and expect != fingerprint(desired, clash):
+                raise AdapterError(
+                    "The inventory or the router changed since you opened this page. Review the changes again."
+                )
             if clash and not adopt:
                 names = ", ".join(sorted({f.name for _, f, _ in clash}))
                 raise AdapterError(

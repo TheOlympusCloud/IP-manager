@@ -109,10 +109,21 @@ def test_failure_is_recorded_and_shown_as_unchanged(con, settings, hosts):
 
 def test_stale_page_is_refused(con, settings, hosts):
     syncer(con, settings, FakeRouter()).run("admin", dry_run=False, expect="0000")
-    assert "inventory changed" in last(con)["error"]
+    assert "changed since you opened" in last(con)["error"]
 
 
 def test_needs_domain_and_router(con, settings, hosts):
     settings.set("domain", "")
     syncer(con, settings, FakeRouter()).run("admin", dry_run=False)
     assert "home domain" in last(con)["error"]
+
+
+def test_clash_that_appears_after_the_preview_is_not_removed(con, settings, hosts):
+    router = FakeRouter()
+    sy = syncer(con, settings, router)
+    seen = sy.preview().fingerprint
+    router.sections["cfg9"] = {".type": "host", "name": "cam", "mac": "aa:bb:cc:00:00:09", "ip": "10.0.10.77"}
+    sy.run("admin", dry_run=False, adopt=True, expect=seen)
+    assert "router changed" in last(con)["error"] and "cfg9" in router.sections
+    sy.run("admin", dry_run=False, adopt=True, expect=sy.preview().fingerprint)
+    assert last(con)["result"] == "applied" and "cfg9" not in router.sections

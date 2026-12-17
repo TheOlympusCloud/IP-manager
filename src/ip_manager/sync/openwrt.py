@@ -84,7 +84,8 @@ def _type(e: Entry) -> str:
 
 def batch(state: RouterState, desired: list[Entry], remove: list[str], commit: bool) -> tuple[str, int]:
     """The `uci batch` script, and how many sections it touches."""
-    cur = {section_id(e): e for e in state.entries}
+    # The router's own ids: a managed section edited in LuCI may no longer match its name.
+    cur = dict(state.managed) or {section_id(e): e for e in state.entries}
     want = {section_id(e): e for e in desired}
     touched = len(remove) + sum(cur.get(s) != want.get(s) for s in cur.keys() | want.keys())
     lines = [f"delete dhcp.{sid}" for sid, e in sorted(cur.items()) if want.get(sid) != e]
@@ -120,11 +121,8 @@ class OpenWrtAdapter(RouterAdapter):
             e = to_entry(section)
             if e is None:
                 continue
-            if sid.startswith(PREFIX):
-                managed.append(e)
-            else:
-                foreign.append((sid, e))
-        return RouterState(sorted(managed), foreign, raw, bool(pending.strip()))
+            (managed if sid.startswith(PREFIX) else foreign).append((sid, e))
+        return RouterState(sorted(e for _, e in managed), foreign, raw, bool(pending.strip()), managed)
 
     def render(self, entries: list[Entry]) -> str:
         blocks = []
