@@ -29,7 +29,8 @@ def set_up() -> list[str]:
 def _render(edit: int | None = None, form=None, problems=(), status: int = 200):
     ib, s = Inbox(con()), settings()
     view = "ignored" if request.args.get("view") == "ignored" else "pending"
-    scans = {name: s.state(f"scan.{name}") for name in sources.SOURCES}
+    active = set_up()
+    scans = {name: s.state(f"scan.{name}") for name in active}
     page = render_template(
         "inbox.html",
         view=view,
@@ -41,7 +42,7 @@ def _render(edit: int | None = None, form=None, problems=(), status: int = 200):
         problems=by_field(problems),
         failed={n: r for n, r in scans.items() if r and not r["ok"]},
         last_scan=max((r["at"] for r in scans.values() if r), default=None),
-        set_up=set_up(),
+        set_up=active,
         labels={n: k.label for n, k in sources.SOURCES.items()},
         subnets=inv().subnets(),
         hosts=inv().hosts(),

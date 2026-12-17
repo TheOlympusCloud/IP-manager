@@ -181,3 +181,10 @@ def test_inbox_pages_render(client, con, servers):
             assert client.get(url).status_code == 200, url
     assert client.get("/inbox?view=ignored").status_code == 200
     assert client.post("/inbox/999/approve", {}).status_code == 302
+
+
+def test_error_of_a_source_that_was_turned_off_is_not_shown(client, router, settings):
+    router.lease_answer = "garbage"
+    client.post("/inbox/scan")
+    settings.set("leases.enabled", False)
+    assert "Couldn't read" not in text(client.get("/inbox"))
