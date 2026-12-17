@@ -8,7 +8,7 @@ import logging
 import sys
 from pathlib import Path
 
-from . import __version__, auth, db, export, inbox, netbox, sources
+from . import __version__, auth, db, export, inbox, netbox, sources, telemetry
 from .config import Config
 from .inventory import Inventory
 from .sources import SourceError
@@ -69,6 +69,7 @@ def main(argv: list[str] | None = None) -> int:
 
         host, _, port = config.get("listen").rpartition(":")
         inbox.start_scheduler(config)
+        telemetry.start_poller(config)
         serve(
             create_app(config),
             host=host.strip("[]") or "127.0.0.1",

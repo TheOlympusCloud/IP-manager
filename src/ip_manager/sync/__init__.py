@@ -52,6 +52,21 @@ class Leases:
     seen: list[tuple[str, str]]  # (mac, ip) of devices the router has exchanged traffic with just now
 
 
+@dataclass(frozen=True)
+class Counter:
+    mac: str  # "" when the router does not know it
+    ip: str
+    rx: int  # bytes the device received (download) since the counter started
+    tx: int  # bytes it sent (upload)
+
+
+@dataclass
+class Traffic:
+    counters: list[Counter]  # per device and address; they may start again from zero at any time
+    wan: tuple[int, int] | None = None  # bytes received and sent on the internet link, if known
+    boot: str = ""  # changes when the router restarts
+
+
 class AdapterError(Exception):
     def __init__(self, message: str, changed: bool = False):
         super().__init__(message)
@@ -90,16 +105,16 @@ class RouterAdapter:
         """Current DHCP leases and the devices heard from just now. Feeds the inbox and "last seen"."""
         raise Unsupported(f"{self.label} cannot report DHCP leases")
 
-    # Extension point for traffic statistics; adapters that cannot do it keep this.
-    def traffic(self) -> list[dict]:
-        raise Unsupported(f"{self.label} cannot report traffic")
+    def traffic(self) -> Traffic:
+        """Byte counters per device and for the internet link. Feeds the telemetry; see docs/telemetry.md."""
+        raise Unsupported(f"{self.label} cannot report traffic per host")
 
 
 def _openwrt(settings: Settings) -> RouterAdapter:
     from .openwrt import OpenWrtAdapter
     from .ssh import SSHTransport
 
-    return OpenWrtAdapter(SSHTransport.from_settings(settings))
+    return OpenWrtAdapter(SSHTransport.from_settings(settings), settings.get("telemetry.wan_interface"))
 
 
 ADAPTERS: dict[str, tuple[str, Callable[[Settings], RouterAdapter]]] = {

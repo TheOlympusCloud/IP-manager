@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 from fake_router import FakeRouter
 
-from ip_manager.sync import AdapterError, Entry, Lease, RouterState
+from ip_manager.sync import AdapterError, Counter, Entry, Lease, RouterState, Unsupported
 from ip_manager.sync import openwrt as ow
 
 FIXTURE = (Path(__file__).parent / "fixtures" / "uci_show_dhcp.txt").read_text()
@@ -191,3 +191,50 @@ def test_leases_rejects_an_unexpected_answer():
     router.lease_answer = "garbage"
     with pytest.raises(AdapterError):
         ow.OpenWrtAdapter(router).leases()
+
+
+def test_parse_nlbw_reads_columns_by_name():
+    counters = ow.parse_nlbw((LEASES / "nlbw.json").read_text())
+    assert counters == [
+        Counter("aa:bb:cc:00:00:10", "10.0.10.10", 5000000, 800000),
+        Counter("16:1f:0c:cf:5f:79", "10.0.40.203", 300, 9000),
+        Counter("", "10.0.20.77", 2000, 1000),  # nlbwmon did not know the MAC
+        Counter("aa:bb:cc:00:00:10", "fd00::10", 1000, 500),
+    ]
+    reordered = '{"columns":["ip","tx_bytes","mac","rx_bytes"],"data":[["10.0.10.10",7,"AA:BB:CC:00:00:10",9]]}'
+    assert ow.parse_nlbw(reordered) == [Counter("aa:bb:cc:00:00:10", "10.0.10.10", 9, 7)]
+
+
+def traffic_router(**kw) -> FakeRouter:
+    router = FakeRouter()
+    router.nlbw = (LEASES / "nlbw.json").read_text()
+    router.__dict__.update(kw)
+    return router
+
+
+def test_traffic_reads_counters_wan_and_boot_in_one_call():
+    router = traffic_router(wan_bytes=(900, 100), boot_id="3f2a")
+    got = ow.OpenWrtAdapter(router).traffic()
+    assert got.boot == "3f2a" and got.wan == (900, 100) and len(got.counters) == 4
+    assert router.commands == [ow.traffic_cmd("wan")]
+
+
+def test_traffic_without_a_wan_interface_still_reports_hosts():
+    got = ow.OpenWrtAdapter(traffic_router(wan_bytes=None)).traffic()
+    assert got.wan is None and len(got.counters) == 4
+
+
+def test_traffic_without_nlbwmon_is_unsupported():
+    with pytest.raises(Unsupported, match="luci-app-nlbwmon"):
+        ow.OpenWrtAdapter(traffic_router(nlbw=None)).traffic()
+
+
+def test_traffic_reports_what_nlbw_said_when_it_fails():
+    router = traffic_router(nlbw="Error while processing command: Connection refused\n")
+    with pytest.raises(AdapterError, match="Connection refused"):
+        ow.OpenWrtAdapter(router).traffic()
+
+
+def test_wan_interface_name_cannot_inject_commands():
+    with pytest.raises(AdapterError):
+        ow.OpenWrtAdapter(FakeRouter(), wan="wan; reboot")

@@ -10,11 +10,12 @@
 from __future__ import annotations
 
 import ipaddress
+import json
 import re
 import shlex
 
 from ..validation import normalize_mac
-from . import AdapterError, Entry, Lease, Leases, RouterAdapter, RouterState
+from . import AdapterError, Counter, Entry, Lease, Leases, RouterAdapter, RouterState, Traffic, Unsupported
 
 PREFIX = "ipm_"
 SPLIT = "----ip-manager----"
@@ -35,6 +36,20 @@ LEASES_CMD = (
     "f=$(uci -q get 'dhcp.@dnsmasq[0].leasefile'); cat \"${f:-/tmp/dhcp.leases}\" 2>/dev/null; "
     f"echo {SPLIT}; ip -4 neigh show 2>/dev/null || cat /proc/net/arp"
 )
+NO_NLBW = "----no-nlbw----"
+WAN_NAME = re.compile(r"[A-Za-z0-9_.-]{1,15}")
+
+
+def traffic_cmd(wan: str) -> str:
+    """Boot id, nlbwmon's per-host totals, and the byte counters of the internet interface ``wan``."""
+    return (
+        f"cat /proc/sys/kernel/random/boot_id; echo {SPLIT}; "
+        f"if command -v nlbw >/dev/null; then nlbw -c json -g mac,ip 2>&1; else echo {NO_NLBW}; fi; echo {SPLIT}; "
+        f". /lib/functions/network.sh; network_get_device d {shlex.quote(wan)} && "
+        'cat "/sys/class/net/$d/statistics/rx_bytes" "/sys/class/net/$d/statistics/tx_bytes"; true'
+    )
+
+
 # Neighbour states that mean the router heard from the device in the last few seconds. STALE only
 # means it did at some point, and the kernel can keep such entries for hours.
 RECENT = {"REACHABLE", "DELAY", "PROBE"}
@@ -114,6 +129,21 @@ def parse_neighbours(text: str) -> list[tuple[str, str]]:
     return out
 
 
+def parse_nlbw(text: str) -> list[Counter]:
+    """``nlbw -c json -g mac,ip``: {"columns": [...], "data": [[...], ...]}, one row per MAC and address."""
+    out = []
+    try:
+        doc = json.loads(text)
+        col = {name: doc["columns"].index(name) for name in ("mac", "ip", "rx_bytes", "tx_bytes")}
+        for row in doc["data"]:
+            mac = normalize_mac(row[col["mac"]])
+            mac = "" if mac in (None, "00:00:00:00:00:00") else mac  # all zeros: nlbwmon did not know it
+            out.append(Counter(mac, row[col["ip"]], int(row[col["rx_bytes"]]), int(row[col["tx_bytes"]])))
+    except (ValueError, KeyError, TypeError, IndexError, AttributeError) as e:
+        raise AdapterError(f"nlbwmon did not answer as expected: {text.strip()[:300]}") from e
+    return out
+
+
 def _q(value: str) -> str:
     if not _SAFE.match(value):
         raise AdapterError(f"Refusing to write unexpected characters to the router: {value!r}")
@@ -152,8 +182,11 @@ class OpenWrtAdapter(RouterAdapter):
     label = "OpenWrt (SSH + UCI)"
     config_path = "/etc/config/dhcp"
 
-    def __init__(self, transport):
+    def __init__(self, transport, wan: str = "wan"):
+        if not WAN_NAME.fullmatch(wan):
+            raise AdapterError(f"{wan!r} is not an OpenWrt interface name")
         self.t = transport
+        self.wan = wan
 
     def test(self) -> str:
         return self.t.run(TEST_CMD).strip().splitlines()[0]
@@ -177,6 +210,20 @@ class OpenWrtAdapter(RouterAdapter):
         if len(parts) != 2:
             raise AdapterError("Unexpected answer from the router while reading the DHCP leases")
         return Leases(parse_leases(parts[0]), parse_neighbours(parts[1]))
+
+    def traffic(self) -> Traffic:
+        parts = self.t.run(traffic_cmd(self.wan)).split(SPLIT + "\n")
+        if len(parts) != 3:
+            raise AdapterError("Unexpected answer from the router while reading traffic counters")
+        boot, nlbw, wan = parts
+        if nlbw.strip() == NO_NLBW:
+            raise Unsupported("The router has no nlbwmon. Install luci-app-nlbwmon under System › Software.")
+        numbers = wan.split()
+        return Traffic(
+            parse_nlbw(nlbw),
+            (int(numbers[0]), int(numbers[1])) if len(numbers) == 2 and all(n.isdigit() for n in numbers) else None,
+            boot.strip(),
+        )
 
     def render(self, entries: list[Entry]) -> str:
         blocks = []

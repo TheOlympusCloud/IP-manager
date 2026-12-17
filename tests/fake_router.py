@@ -26,6 +26,9 @@ class FakeRouter:
         self.lease_file = ""  # dnsmasq's lease file
         self.neighbours = ""  # `ip -4 neigh show`
         self.lease_answer: str | None = None  # replaces the whole answer to the leases command
+        self.boot_id = "boot-1"
+        self.nlbw: str | None = None  # what `nlbw -c json -g mac,ip` prints; None: nlbwmon is not installed
+        self.wan_bytes: tuple[int, int] | None = None  # rx and tx of the internet interface; None: no such interface
 
     @classmethod
     def from_uci(cls, text: str) -> FakeRouter:
@@ -64,6 +67,10 @@ class FakeRouter:
             if self.lease_answer is not None:
                 return self.lease_answer
             return f"{self.lease_file}{ow.SPLIT}\n{self.neighbours}"
+        if command == ow.traffic_cmd("wan"):
+            nlbw = ow.NO_NLBW + "\n" if self.nlbw is None else self.nlbw
+            wan = "".join(f"{n}\n" for n in self.wan_bytes or ())
+            return f"{self.boot_id}\n{ow.SPLIT}\n{nlbw}\n{ow.SPLIT}\n{wan}"
         if command == ow.TEST_CMD:
             return "OpenWrt 24.10.0 r28427\n"
         if command == ow.BATCH_CMD:

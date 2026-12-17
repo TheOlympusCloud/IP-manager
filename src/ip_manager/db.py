@@ -90,6 +90,18 @@ MIGRATIONS = [
     CREATE INDEX discoveries_mac ON discoveries(mac);
     ALTER TABLE hosts ADD COLUMN missing_since TEXT;
     """,
+    # Bytes moved per device, added up per minute, hour and day (see ip_manager.telemetry).
+    """
+    CREATE TABLE traffic (
+        step INTEGER NOT NULL,
+        at INTEGER NOT NULL,
+        dev TEXT NOT NULL,
+        ip TEXT NOT NULL DEFAULT '',
+        rx INTEGER NOT NULL DEFAULT 0,
+        tx INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (step, at, dev)
+    ) WITHOUT ROWID;
+    """,
 ]
 
 
