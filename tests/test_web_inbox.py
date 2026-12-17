@@ -194,3 +194,12 @@ def test_pages_do_not_build_sources_to_know_they_are_set_up(client, monkeypatch)
     monkeypatch.setattr(sources, "SOURCES", {"proxmox": Kind("Proxmox", ON, never, "proxmox.interval")})
     assert "Scan now" in text(client.get("/inbox"))
     assert "Not scanned yet" in text(client.get("/settings"))
+
+
+def test_clearing_the_proxmox_address_turns_it_off(client, settings):
+    settings.set("proxmox.url", "https://pve.example.org:8006")
+    settings.set("proxmox.token_id", "ipm@pve!scan")
+    form = {"proxmox.url": "", "proxmox.token_id": "ipm@pve!scan", "proxmox.interval": "15", "leases.interval": "5"}
+    client.post("/settings/sources", form)
+    assert settings.get("proxmox.url") == ""
+    assert "must start with https://" not in text(client.get("/settings"))

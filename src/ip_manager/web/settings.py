@@ -126,7 +126,7 @@ def import_sources():
         return s.get(key) if s.locked(key) else form.get(key, "").strip()
 
     url, token_id = value("proxmox.url"), value("proxmox.token_id")
-    problem = check_settings(url, token_id) if url or token_id else None
+    problem = check_settings(url, token_id) if url else None  # an empty address turns Proxmox off
     problem = problem or _whole_numbers(
         form, {"proxmox.interval": "Scan Proxmox every", "leases.interval": "Scan leases every"}, 0
     )
