@@ -7,23 +7,15 @@ from flask import Blueprint, flash, redirect, render_template, request, url_for
 from .. import sources
 from ..inbox import Inbox, scan
 from ..sources import SourceError
-from ..sync import AdapterError
 from .common import by_field, changed, con, ext, inv, settings
 
 bp = Blueprint("inbox", __name__)
 
 
 def set_up() -> list[str]:
-    """Names of the sources that are configured (a source whose settings are broken counts)."""
-    out = []
-    for name, kind in sources.SOURCES.items():
-        try:
-            if kind.make(settings(), ext()["adapter"]) is None:
-                continue
-        except (SourceError, AdapterError):
-            pass
-        out.append(name)
-    return out
+    """Names of the sources that are set up and turned on."""
+    s = settings()
+    return [name for name, kind in sources.SOURCES.items() if kind.enabled(s)]
 
 
 def _render(edit: int | None = None, form=None, problems=(), status: int = 200):

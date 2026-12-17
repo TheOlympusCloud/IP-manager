@@ -240,11 +240,10 @@ def scan(
         for name, kind in sources.SOURCES.items():
             if only and name != only:
                 continue
+            if not kind.enabled(settings):
+                continue
             try:
-                source = kind.make(settings, adapter)
-                if source is None:
-                    continue
-                report = source.scan()
+                report = kind.make(settings, adapter).scan()
                 result = {"ok": True, "found": len(report.devices), "new": Inbox(con).record(name, report)}
             except (SourceError, AdapterError) as e:
                 result = {"ok": False, "error": str(e)}

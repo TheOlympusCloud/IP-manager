@@ -210,6 +210,14 @@ def test_restore_brings_an_ignored_device_back(con, servers):
     assert len(pending(con)) == 1 and ib.ignored() == []
 
 
+def ON(settings):
+    return True
+
+
+def never(settings, router):
+    raise AssertionError("a source was built when it was not needed")
+
+
 class Broken(Source):
     def scan(self):
         raise SourceError("proxmox: 401 Unauthorized")
@@ -225,10 +233,10 @@ class Fixed(Source):
 
 def test_failed_scan_is_recorded_and_changes_nothing(con, settings, servers, monkeypatch):
     monkeypatch.setattr(
-        sources, "SOURCES", {"proxmox": Kind("Proxmox", lambda s, a: Fixed([WIKI]), "proxmox.interval")}
+        sources, "SOURCES", {"proxmox": Kind("Proxmox", ON, lambda s, a: Fixed([WIKI]), "proxmox.interval")}
     )
     assert scan(con, settings)["proxmox"]["new"] == 1
-    monkeypatch.setattr(sources, "SOURCES", {"proxmox": Kind("Proxmox", lambda s, a: Broken(), "proxmox.interval")})
+    monkeypatch.setattr(sources, "SOURCES", {"proxmox": Kind("Proxmox", ON, lambda s, a: Broken(), "proxmox.interval")})
     result = scan(con, settings)["proxmox"]
     assert (result["ok"], result["error"]) == (False, "proxmox: 401 Unauthorized")
     assert settings.state("scan.proxmox")["error"] == "proxmox: 401 Unauthorized"
@@ -236,7 +244,7 @@ def test_failed_scan_is_recorded_and_changes_nothing(con, settings, servers, mon
 
 
 def test_sources_that_are_not_set_up_are_skipped(con, settings, monkeypatch):
-    monkeypatch.setattr(sources, "SOURCES", {"proxmox": Kind("Proxmox", lambda s, a: None, "proxmox.interval")})
+    monkeypatch.setattr(sources, "SOURCES", {"proxmox": Kind("Proxmox", lambda s: False, never, "proxmox.interval")})
     assert scan(con, settings) == {}
     assert settings.state("scan.proxmox") is None
 
@@ -292,7 +300,7 @@ class OneTick:
 
 def test_scheduler_scans_what_is_due(config, con, settings, servers, monkeypatch):
     monkeypatch.setattr(
-        sources, "SOURCES", {"proxmox": Kind("Proxmox", lambda s, a: Fixed([WIKI]), "proxmox.interval")}
+        sources, "SOURCES", {"proxmox": Kind("Proxmox", ON, lambda s, a: Fixed([WIKI]), "proxmox.interval")}
     )
     run_scheduler(config, OneTick(), tick=0)
     assert [d["ref"] for d in pending(con)] == ["lxc/131"]
@@ -303,6 +311,6 @@ def test_scheduler_survives_a_crashing_source(config, con, settings, monkeypatch
     def boom(s, a):
         raise RuntimeError("bug in a plugin")
 
-    monkeypatch.setattr(sources, "SOURCES", {"proxmox": Kind("Proxmox", boom, "proxmox.interval")})
+    monkeypatch.setattr(sources, "SOURCES", {"proxmox": Kind("Proxmox", ON, boom, "proxmox.interval")})
     run_scheduler(config, OneTick(), tick=0)
     assert "Scheduled scan failed" in caplog.text

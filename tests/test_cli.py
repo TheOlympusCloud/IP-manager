@@ -1,5 +1,5 @@
 import pytest
-from test_inbox import WIKI, Broken, Fixed
+from test_inbox import ON, WIKI, Broken, Fixed
 
 from ip_manager import cli, sources
 from ip_manager.sources import Kind
@@ -14,14 +14,14 @@ def env(monkeypatch, tmp_path):
 
 def test_scan_prints_each_source(env, monkeypatch, capsys):
     monkeypatch.setattr(
-        sources, "SOURCES", {"proxmox": Kind("Proxmox", lambda s, a: Fixed([WIKI]), "proxmox.interval")}
+        sources, "SOURCES", {"proxmox": Kind("Proxmox", ON, lambda s, a: Fixed([WIKI]), "proxmox.interval")}
     )
     assert cli.main(["scan"]) == 0
     assert capsys.readouterr().out == "proxmox: 1 found, 1 new\n"
 
 
 def test_scan_fails_when_a_source_fails(env, monkeypatch, capsys):
-    monkeypatch.setattr(sources, "SOURCES", {"proxmox": Kind("Proxmox", lambda s, a: Broken(), "proxmox.interval")})
+    monkeypatch.setattr(sources, "SOURCES", {"proxmox": Kind("Proxmox", ON, lambda s, a: Broken(), "proxmox.interval")})
     assert cli.main(["scan", "--source", "proxmox"]) == 1
     assert capsys.readouterr().out == "proxmox: failed: proxmox: 401 Unauthorized\n"
 

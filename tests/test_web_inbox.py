@@ -2,11 +2,11 @@ import re
 from datetime import UTC, datetime, timedelta
 
 from conftest import PASSWORD, Client
-from test_inbox import PHONE, WIKI
+from test_inbox import ON, PHONE, WIKI, never
 
-from ip_manager import auth
+from ip_manager import auth, sources
 from ip_manager.inbox import Inbox
-from ip_manager.sources import Device, Report
+from ip_manager.sources import Device, Kind, Report
 
 
 def text(r):
@@ -188,3 +188,9 @@ def test_error_of_a_source_that_was_turned_off_is_not_shown(client, router, sett
     client.post("/inbox/scan")
     settings.set("leases.enabled", False)
     assert "Couldn't read" not in text(client.get("/inbox"))
+
+
+def test_pages_do_not_build_sources_to_know_they_are_set_up(client, monkeypatch):
+    monkeypatch.setattr(sources, "SOURCES", {"proxmox": Kind("Proxmox", ON, never, "proxmox.interval")})
+    assert "Scan now" in text(client.get("/inbox"))
+    assert "Not scanned yet" in text(client.get("/settings"))

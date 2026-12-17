@@ -44,7 +44,8 @@ class Source:
 @dataclass(frozen=True)
 class Kind:
     label: str
-    make: Callable[[Settings, RouterAdapter | None], Source | None]  # None when the source is not set up
+    enabled: Callable[[Settings], bool]  # the source is set up and turned on
+    make: Callable[[Settings, RouterAdapter | None], Source]  # build it for a scan; may raise SourceError
     interval: str  # settings key: minutes between scheduled scans, 0 for on demand only
     tracks_removal: bool = False  # a device missing from a full report was deleted: flag its host
 
@@ -63,15 +64,7 @@ class RouterLeases(Source):
         return Report([Device(x.mac, x.mac, x.ip, x.hostname, dhcp=True) for x in got.leases], got.seen)
 
 
-def _leases(settings: Settings, adapter: RouterAdapter | None) -> Source | None:
-    if not settings.get("leases.enabled") or not settings.get("router.host"):
-        return None
-    return RouterLeases(adapter or make_adapter(settings))
-
-
-def _proxmox(settings: Settings, adapter: RouterAdapter | None) -> Source | None:
-    if not settings.get("proxmox.url"):
-        return None
+def _proxmox(settings: Settings, adapter: RouterAdapter | None) -> Source:
     from .proxmox import ProxmoxSource
 
     return ProxmoxSource.from_settings(settings)
@@ -79,6 +72,11 @@ def _proxmox(settings: Settings, adapter: RouterAdapter | None) -> Source | None
 
 # Keys are stored as hosts.source. When two sources report the same MAC, the inbox shows the first one's.
 SOURCES: dict[str, Kind] = {
-    "proxmox": Kind("Proxmox", _proxmox, "proxmox.interval", tracks_removal=True),
-    "lease": Kind("Router leases", _leases, "leases.interval"),
+    "proxmox": Kind("Proxmox", lambda s: bool(s.get("proxmox.url")), _proxmox, "proxmox.interval", tracks_removal=True),
+    "lease": Kind(
+        "Router leases",
+        lambda s: bool(s.get("leases.enabled") and s.get("router.host")),
+        lambda s, adapter: RouterLeases(adapter or make_adapter(s)),
+        "leases.interval",
+    ),
 }

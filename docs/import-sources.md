@@ -145,7 +145,8 @@ config.FIELDS["unifi.url"] = config.Field("", str, help="UniFi controller addres
 config.FIELDS["unifi.interval"] = config.Field(10, int, help="Minutes between UniFi scans")
 sources.SOURCES["unifi"] = Kind(
     "UniFi",
-    lambda settings, router: Unifi(settings.get("unifi.url")) if settings.get("unifi.url") else None,
+    lambda settings: bool(settings.get("unifi.url")),
+    lambda settings, router: Unifi(settings.get("unifi.url")),
     "unifi.interval",
 )
 ```
@@ -157,7 +158,7 @@ sources.SOURCES["unifi"] = Kind(
 | `Device.dhcp` | The device takes its address from DHCP, so it is suggested as a reservation |
 | `Report.devices` | Everything the source knows about now; pending devices it no longer lists drop out |
 | `Report.seen` | `(mac, ip)` pairs heard from just now; they set "last seen" |
-| `Kind(label, make, interval, tracks_removal=False)` | `make(settings, router_adapter)` returns the source, or None when it is not set up. `interval` names the setting with the minutes between scans. With `tracks_removal`, hosts are linked to their device and flagged when a full report no longer lists it |
+| `Kind(label, enabled, make, interval, tracks_removal=False)` | `enabled(settings)` says whether the source is set up and turned on; `make(settings, router_adapter)` builds it for a scan and may raise `SourceError`. `interval` names the setting with the minutes between scans. With `tracks_removal`, hosts are linked to their device and flagged when a full report no longer lists it |
 
 Register the settings and the source before the configuration is loaded, so the config file and
 `IPM_*` variables accept the new keys. The key in `SOURCES` is stored as the host's source and appears
