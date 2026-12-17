@@ -57,7 +57,8 @@ reads, in one SSH call, the dnsmasq lease file (`/tmp/dhcp.leases`, or the file 
 - **Last seen**: a host is seen when the neighbour table shows that the router heard from its MAC
   (or, for a host without a MAC, its IP) in the last few seconds: states REACHABLE, DELAY or PROBE.
   STALE entries do not count, because the kernel can keep them for hours after a device left.
-  Without the `ip` command, every complete ARP entry counts.
+  Without the `ip` command, every complete ARP entry counts. A host without a MAC is matched by its
+  IP only, so another device using that address also makes it look online.
 - **Online** means seen within the last 15 minutes (`offline_after`, Settings › General). A host
   that only talks to devices on its own VLAN or bridge never reaches the router and shows as offline,
   and so can a device that is idle when the scans run. Most devices ask the router for DNS often
@@ -99,8 +100,9 @@ In the Proxmox web interface:
 3. **Datacenter › Permissions › API Tokens › Add**: user `ipmanager@pve`, token ID `scan`, keep
    *Privilege Separation* ticked. Copy the secret: Proxmox shows it only once.
 4. **Datacenter › Permissions › Add › User Permission**: path `/vms`, user `ipmanager@pve`, role
-   `IPManager`. Then **Add › API Token Permission** with the same path and role for
-   `ipmanager@pve!scan`. A separated token only gets what both the user and the token have.
+   `IPManager`, *Propagate* ticked. Then **Add › API Token Permission** with the same path, role and
+   *Propagate* for `ipmanager@pve!scan`. A separated token only gets what both the user and the token
+   have. A guest the token cannot see is left out of the scan, so its host would show as *Missing*.
 
 On the IP Manager container, store the secret where only the service can read it:
 
