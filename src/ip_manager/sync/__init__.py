@@ -18,6 +18,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+from ..config import write_private
 from ..db import Settings, now
 
 
@@ -100,7 +101,6 @@ def make_adapter(settings: Settings) -> RouterAdapter | None:
     return ADAPTERS[kind][1](settings)
 
 
-# ---------------------------------------------------------------- pure helpers
 def desired_entries(hosts: list[Mapping], domain: str) -> list[Entry]:
     out = []
     for h in hosts:
@@ -166,7 +166,6 @@ def raw_diff(adapter: RouterAdapter, current: list[Entry], desired: list[Entry])
     return out
 
 
-# ---------------------------------------------------------------- orchestration
 _lock = threading.Lock()
 
 
@@ -280,12 +279,9 @@ class Syncer:
         return self._record(started, t0, actor, dry_run, result, changes, raw, steps, desired, backup, error)
 
     def _save_backup(self, text: str) -> str:
-        folder = Path(self.settings.get("data_dir")).resolve() / "backups"
-        folder.mkdir(parents=True, exist_ok=True)
-        path = folder / f"dhcp-{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}.conf"
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w") as f:
-            f.write(text)
+        path = Path(self.settings.get("data_dir")).resolve() / "backups"
+        path /= f"dhcp-{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}.conf"
+        write_private(path, text)
         return str(path)
 
     def _record(self, started, t0, actor, dry_run, result, changes, raw, steps, desired, backup, error) -> int:

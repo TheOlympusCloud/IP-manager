@@ -59,6 +59,14 @@ FIELDS: dict[str, Field] = {
 }
 
 
+def write_private(path: Path, text: str) -> None:
+    """Create ``path`` readable by its owner only, from the first byte (no chmod afterwards)."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(text)
+
+
 def env_name(key: str) -> str:
     return "IPM_" + key.replace(".", "_").upper()
 
@@ -144,8 +152,5 @@ class Config:
             return env["IPM_SECRET_KEY"]
         path = self.data_path("secret_key_file", "secret_key")
         if not path.exists():
-            path.parent.mkdir(parents=True, exist_ok=True)
-            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-            with os.fdopen(fd, "w") as f:
-                f.write(secrets.token_urlsafe(48))
+            write_private(path, secrets.token_urlsafe(48))
         return path.read_text().strip()

@@ -32,7 +32,6 @@ def errors(problems: Iterable[Problem]) -> list[Problem]:
     return [p for p in problems if not p.warning]
 
 
-# ---------------------------------------------------------------- small helpers
 def normalize_mac(value: str) -> str | None:
     """aa:bb:cc:dd:ee:ff in lower case, or None if it is not a MAC address."""
     digits = re.sub(r"[:.\-]", "", value.strip().lower())
@@ -127,7 +126,6 @@ def next_free(subnet: Mapping, used: Iterable[str], after: str | None = None) ->
     return None
 
 
-# ---------------------------------------------------------------- subnets
 def validate_subnet(form: Mapping, others: list[Mapping], hosts: list[Mapping] = ()) -> tuple[dict, list[Problem]]:
     """``others``: the other subnets. ``hosts``: hosts already in this subnet (when editing)."""
     p: list[Problem] = []
@@ -227,7 +225,6 @@ def validate_subnet(form: Mapping, others: list[Mapping], hosts: list[Mapping] =
     return v, p
 
 
-# ---------------------------------------------------------------- hosts
 def validate_host(form: Mapping, subnets: Mapping[int, Mapping], others: list[Mapping]) -> tuple[dict, list[Problem]]:
     """``subnets``: all subnets by id. ``others``: every other host (not the one being edited)."""
     p: list[Problem] = []

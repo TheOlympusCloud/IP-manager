@@ -40,7 +40,7 @@ class Report:
 
 
 def rows(text: str) -> list[dict[str, str]]:
-    reader = csv.DictReader(io.StringIO(text.lstrip("﻿")))
+    reader = csv.DictReader(io.StringIO(text))
     norm = {
         (h or ""): re.sub(r"[^a-z0-9]+", "_", (h or "").strip().lower()).strip("_") for h in reader.fieldnames or []
     }

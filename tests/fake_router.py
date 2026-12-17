@@ -28,7 +28,6 @@ class FakeRouter:
         """Build from ``uci -X show dhcp`` output."""
         return cls(ow.parse_show(text))
 
-    # ------------------------------------------------------------ rendering
     def show(self) -> str:
         out = []
         for sid, sec in self.sections.items():
@@ -49,7 +48,6 @@ class FakeRouter:
             out.append("")
         return "\n".join(out)
 
-    # ------------------------------------------------------------ transport API
     def run(self, command: str, stdin: str = "") -> str:
         self.commands.append(command)
         if self.fail_on and command == self.fail_on:

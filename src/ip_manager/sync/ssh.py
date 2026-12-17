@@ -9,16 +9,24 @@ from pathlib import Path
 from ..db import Settings
 from . import AdapterError
 
-_HOST = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.:-]*$")
-_USER = re.compile(r"^[A-Za-z_][A-Za-z0-9_.-]*$")
+_HOST = re.compile(r"[A-Za-z0-9][A-Za-z0-9.:-]*")
+_USER = re.compile(r"[A-Za-z_][A-Za-z0-9_.-]*")
+
+
+def check_target(host: str, user: str) -> str | None:
+    """Why ``host`` or ``user`` cannot be passed to ssh, or None. Also rules out ssh options (leading '-')."""
+    if not _HOST.fullmatch(host):
+        return "The router address must be a hostname or an IP address."
+    if not _USER.fullmatch(user):
+        return "The SSH user name has characters SSH does not accept."
+    return None
 
 
 class SSHTransport:
     def __init__(self, host: str, port: int, user: str, key_file: Path, known_hosts: Path, timeout: int):
-        if not _HOST.match(host):
-            raise AdapterError(f"Invalid router address {host!r}")
-        if not _USER.match(user):
-            raise AdapterError(f"Invalid SSH user {user!r}")
+        problem = check_target(host, user)
+        if problem:
+            raise AdapterError(problem)
         self.host, self.port, self.user = host, port, user
         self.key_file, self.known_hosts, self.timeout = key_file, known_hosts, timeout
 

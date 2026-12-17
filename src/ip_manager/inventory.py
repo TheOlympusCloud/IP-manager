@@ -16,7 +16,6 @@ class Inventory:
     def __init__(self, con: sqlite3.Connection):
         self.con = con
 
-    # ------------------------------------------------------------ reads
     def subnets(self) -> list[dict]:
         rows = [dict(r) for r in self.con.execute("SELECT * FROM subnets")]
         return sorted(rows, key=lambda s: ipaddress.IPv4Network(s["cidr"]))
@@ -39,7 +38,6 @@ class Inventory:
         ).fetchone()
         return dict(row) if row else None
 
-    # ------------------------------------------------------------ writes
     def save_subnet(self, form: Mapping, subnet_id: int | None = None) -> tuple[dict | None, list[val.Problem]]:
         others = [s for s in self.subnets() if s["id"] != subnet_id]
         values, problems = val.validate_subnet(form, others, self.hosts(subnet_id) if subnet_id else [])
@@ -121,7 +119,6 @@ class Inventory:
             self.con.execute(f"DELETE FROM hosts WHERE id IN ({marks})", ids)  # noqa: S608
         return names
 
-    # ------------------------------------------------------------ numbers
     @staticmethod
     def usage(subnet: Mapping, hosts: list[Mapping]) -> dict:
         net = val.network(subnet)

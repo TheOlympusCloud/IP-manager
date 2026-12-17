@@ -1,6 +1,7 @@
 /* IP Manager components. Plain CSS, class names only, no framework.
    Requires tokens.css. Sections: base, shell, page, buttons, forms, badges,
-   table, usage bar, IP grid, lists, diff, overlays, feedback, pages, mock-only. */
+   table, usage bar, IP grid, lists, diff, overlays, feedback, login, settings,
+   traffic charts, responsive, app. */
 
 /* ---------- base ---------- */
 *, *::before, *::after { box-sizing: border-box; }
@@ -205,8 +206,6 @@ kbd { font: var(--weight-medium) 11px/1 var(--font-mono); padding: 4px 6px; bord
 .chip[aria-pressed="true"] { background: var(--color-accent-soft); border-color: transparent; color: var(--color-accent); }
 .chip b { font-weight: var(--weight-semibold); color: inherit; }
 .tag { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 var(--space-2); border-radius: var(--radius-sm); background: var(--color-sunken); color: var(--color-text-muted); font-size: var(--text-xs); }
-.tag-input { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: var(--control-height); padding: 5px var(--space-2); border: 1px solid var(--color-border-strong); border-radius: var(--radius-md); background: var(--color-surface); }
-.tag-input input { border: 0; outline: 0; background: none; flex: 1; min-width: 80px; }
 
 /* ---------- badges ---------- */
 .badge { display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-sm); color: var(--color-text); white-space: nowrap; }
@@ -370,7 +369,6 @@ a.subnet-row:hover { text-decoration: none; background: color-mix(in srgb, var(-
 .toast .icon { color: var(--color-success-soft); }
 .toast.is-error .icon { color: var(--color-danger-soft); }
 .toast button { margin-left: auto; background: none; border: 0; color: inherit; font-weight: var(--weight-semibold); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
-.static-demo .toasts, .static-demo .toast { position: static; }
 
 /* ---------- feedback ---------- */
 .banner { display: flex; align-items: flex-start; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-radius: var(--radius-md); border: 1px solid transparent; font-size: var(--text-md); }
@@ -390,13 +388,7 @@ a.subnet-row:hover { text-decoration: none; background: color-mix(in srgb, var(-
 .empty-art { display: grid; grid-template-columns: repeat(6, 12px); gap: 3px; margin-bottom: var(--space-3); }
 .empty-art i { width: 12px; height: 12px; border-radius: 2px; border: 1px solid var(--color-border-strong); }
 .empty-art i.a { background: var(--color-border-strong); }
-.skel { display: block; height: 12px; border-radius: 4px; background: linear-gradient(90deg, var(--color-sunken) 25%, var(--color-border-strong) 40%, var(--color-sunken) 55%); background-size: 300% 100%; animation: shimmer 1.4s linear infinite; }
-.skel-lg { height: 22px; }
-.skel-row { display: grid; grid-template-columns: 210px 1fr 92px 190px; gap: var(--space-5); padding: var(--space-5) 0; border-bottom: 1px solid var(--color-border); align-items: center; }
-.skel-table > div { display: grid; grid-template-columns: 1.4fr 1.2fr 1fr 1fr 0.8fr 0.6fr; gap: var(--space-5); padding: 14px var(--space-5); border-bottom: 1px solid var(--color-border); }
-.skel-table > div:last-child { border-bottom: 0; }
-@keyframes shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
-@media (prefers-reduced-motion: reduce) { .skel, .spinner { animation: none; } * { transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation: none; } * { transition: none !important; } }
 
 /* ---------- login ---------- */
 .auth { min-height: 100vh; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); }
@@ -428,15 +420,6 @@ a.subnet-row:hover { text-decoration: none; background: color-mix(in srgb, var(-
 .locked { display: inline-flex; align-items: center; gap: 4px; font-size: var(--text-xs); color: var(--color-text-subtle); font-weight: var(--weight-regular); }
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-4); max-width: 640px; }
 .form-grid .full { grid-column: 1 / -1; }
-
-/* ---------- component gallery ---------- */
-.specimen { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: var(--space-6); padding: var(--space-6) 0; border-top: 1px solid var(--color-border); align-items: start; }
-.specimen > h3 { font-size: var(--text-md); font-weight: var(--weight-semibold); }
-.specimen > h3 small { display: block; font-weight: var(--weight-regular); color: var(--color-text-subtle); font-size: var(--text-sm); }
-.swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: var(--space-3); }
-.token { font-size: var(--text-xs); }
-.token i { display: block; height: 44px; border-radius: var(--radius-md); border: 1px solid var(--color-border); margin-bottom: 6px; }
-.token code { font-family: var(--font-mono); color: var(--color-text-muted); }
 
 /* ---------- traffic charts ---------- */
 /* Line chart for rates over time. One y axis, two series (down, up). Labels are HTML so they
@@ -513,10 +496,6 @@ a.subnet-row:hover { text-decoration: none; background: color-mix(in srgb, var(-
   .subnet-row { grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2) var(--space-3); padding: var(--space-3) 0; }
   .subnet-row > .icon { display: none; }
   .subnet-row .usage-cell { grid-column: 1 / -1; order: 3; }
-  .skel-row { grid-template-columns: 1fr 60px; }
-  .skel-row .skel:nth-child(n+3) { display: none; }
-  .skel-table > div { grid-template-columns: 1fr 80px; }
-  .skel-table .skel:nth-child(n+3) { display: none; }
   .field-row, .form-grid { grid-template-columns: minmax(0, 1fr); }
   .toolbar .search { width: 100%; }
   .toolbar { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 2px; }
@@ -563,12 +542,10 @@ a.subnet-row:hover { text-decoration: none; background: color-mix(in srgb, var(-
   .auth-side { display: none; }
   .auth-form { padding: var(--space-8) var(--space-5); }
   .conn { grid-template-columns: minmax(0, 1fr); }
-  .specimen { grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
   .segmented { display: grid; width: 100%; }
 }
 
-
-/* ---------- app additions: markup the static mockups did not need ---------- */
+/* ---------- app ---------- */
 a.ipcell { text-decoration: none; }
 a.ipcell.is-system { pointer-events: none; }
 .segmented input { position: absolute; opacity: 0; pointer-events: none; }

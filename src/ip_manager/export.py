@@ -72,13 +72,21 @@ def _git(path: Path, env: dict, *args: str) -> str:
     return p.stdout.strip()
 
 
+def check_target(remote: str, branch: str) -> str | None:
+    """Why ``remote`` or ``branch`` cannot be given to git, or None. A leading '-' would be read as an option."""
+    if remote.startswith("-") or not re.fullmatch(r"[A-Za-z0-9._][A-Za-z0-9._/-]*", branch):
+        return "The remote must not start with “-”, and the branch name uses letters, digits and . _ / -"
+    return None
+
+
 def commit(settings: Settings, text: str, message: str) -> str | None:
     """Write inventory.yaml, commit it and push if a remote is set. Returns the new commit, or None if unchanged."""
     path = Path(settings.get("git_export.path") or Path(settings.get("data_dir")) / "export")
     branch = settings.get("git_export.branch") or "main"
     remote = settings.get("git_export.remote")
-    if remote.startswith("-") or branch.startswith("-"):
-        raise RuntimeError("git export: remote and branch must not start with '-'")
+    problem = check_target(remote, branch)
+    if problem:
+        raise RuntimeError(f"git export: {problem}")
     name, email = _author(settings.get("git_export.author"))
     env = {
         **os.environ,
