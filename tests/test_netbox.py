@@ -1,0 +1,59 @@
+from pathlib import Path
+
+from ip_manager import netbox
+from ip_manager.inventory import Inventory
+
+FIX = Path(__file__).parent / "fixtures" / "netbox"
+
+
+def files():
+    return {
+        k: (FIX / f).read_text()
+        for k, f in (
+            ("prefixes", "prefixes.csv"),
+            ("ranges", "ip-ranges.csv"),
+            ("addresses", "ip-addresses.csv"),
+        )
+    }
+
+
+def test_full_import(con):
+    rep = netbox.run(con, **files())
+    inv = Inventory(con)
+    subnets = {s["name"]: s for s in inv.subnets()}
+    assert set(subnets) == {"Servers", "Cameras"}
+    assert subnets["Servers"]["vlan"] == 10 and subnets["Cameras"]["vlan"] == 40
+    assert (subnets["Servers"]["dhcp_start"], subnets["Servers"]["dhcp_end"]) == (
+        "10.0.10.200",
+        "10.0.10.249",
+    )
+    assert rep["prefixes"].skipped == [
+        "row 4: status Deprecated",
+        "row 5 (10.0.10.0/25): Overlaps Servers (10.0.10.0/24).",
+    ]
+    assert rep["ranges"].skipped == ["row 4 (192.168.5.10-192.168.5.20): no subnet contains it"]
+
+    hosts = {h["hostname"]: h for h in inv.hosts()}
+    assert set(hosts) == {"nas", "jellyfin", "cam-garage"}
+    assert hosts["nas"]["type"] == "static" and hosts["nas"]["tags"] == "storage,backup"
+    assert hosts["nas"]["notes"] == "Synology in the rack" and hosts["nas"]["source"] == "import"
+    assert hosts["jellyfin"]["type"] == "reservation" and hosts["jellyfin"]["mac"] == "bc:24:11:00:00:01"
+    skipped = rep["addresses"].skipped
+    assert any("in-pool" in s and "DHCP pool" in s for s in skipped)
+    assert any("no DNS name" in s for s in skipped)
+    assert any("no subnet contains it" in s for s in skipped)
+    assert "row 8: status deprecated" in skipped
+    assert any("nas2" in s and "already belongs to nas" in s for s in skipped)
+
+
+def test_dry_run_saves_nothing(con):
+    rep = netbox.run(con, dry_run=True, **files())
+    assert len(rep["addresses"].created) == 3
+    assert Inventory(con).subnets() == [] and Inventory(con).hosts() == []
+
+
+def test_table_export_headers_work(con):
+    netbox.run(con, prefixes="Prefix,VLAN,Description\n10.1.0.0/24,VLAN 5,Lab\n")
+    netbox.run(con, addresses="IP Address,DNS Name,MAC Address\n10.1.0.9/24,printer.lan,00:11:22:33:44:55\n")
+    (h,) = Inventory(con).hosts()
+    assert (h["hostname"], h["mac"], h["type"]) == ("printer", "00:11:22:33:44:55", "reservation")

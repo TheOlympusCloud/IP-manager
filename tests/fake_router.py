@@ -1,0 +1,106 @@
+"""An in-memory OpenWrt that understands the few commands the OpenWrt adapter sends.
+
+It keeps /etc/config/dhcp as UCI sections, stages ``uci batch`` edits until
+``commit dhcp`` (or ``uci revert dhcp``), and counts dnsmasq reloads.
+"""
+
+from __future__ import annotations
+
+import copy
+import shlex
+
+from ip_manager.sync import AdapterError
+from ip_manager.sync import openwrt as ow
+
+
+class FakeRouter:
+    def __init__(self, sections: dict | None = None):
+        # {sid: {".type": "host", "name": "x", ...}}, in file order
+        self.sections: dict[str, dict] = copy.deepcopy(sections or {})
+        self.staged: dict[str, dict] | None = None
+        self.reloads = 0
+        self.commands: list[str] = []
+        self.fail_on: str | None = None  # command that raises, to simulate errors
+        self.ignore_batch = False  # accept a batch but change nothing
+
+    @classmethod
+    def from_uci(cls, text: str) -> FakeRouter:
+        """Build from ``uci -X show dhcp`` output."""
+        return cls(ow.parse_show(text))
+
+    # ------------------------------------------------------------ rendering
+    def show(self) -> str:
+        out = []
+        for sid, sec in self.sections.items():
+            out.append(f"dhcp.{sid}={sec['.type']}")
+            for k, v in sec.items():
+                if k == ".type":
+                    continue
+                vals = v if isinstance(v, list) else [v]
+                out.append(f"dhcp.{sid}.{k}=" + " ".join("'" + x.replace("'", "'\\''") + "'" for x in vals))
+        return "\n".join(out) + "\n"
+
+    def config_file(self) -> str:
+        out = []
+        for sid, sec in self.sections.items():
+            name = "" if sid.startswith("cfg") else f" '{sid}'"
+            out.append(f"config {sec['.type']}{name}")
+            out += [f"\toption {k} '{v}'" for k, v in sec.items() if k != ".type" and not isinstance(v, list)]
+            out.append("")
+        return "\n".join(out)
+
+    # ------------------------------------------------------------ transport API
+    def run(self, command: str, stdin: str = "") -> str:
+        self.commands.append(command)
+        if self.fail_on and command == self.fail_on:
+            raise AdapterError(f"fake failure on {command}")
+        if command == ow.READ_CMD:
+            pending = "dhcp.x.y='1'\n" if self.staged is not None else ""
+            return f"{pending}{ow.SPLIT}\n{self.show()}{ow.SPLIT}\n{self.config_file()}"
+        if command == ow.TEST_CMD:
+            return "OpenWrt 24.10.0 r28427\n"
+        if command == ow.BATCH_CMD:
+            if self.ignore_batch:
+                return ""
+            self._batch(stdin)
+            return ""
+        if command == ow.CHANGES_CMD:
+            if self.staged is None:
+                return ""
+            changed = {
+                k for k in self.staged.keys() | self.sections.keys() if self.staged.get(k) != self.sections.get(k)
+            }
+            return "".join(f"dhcp.{k}\n" for k in sorted(changed))
+        if command == ow.REVERT_CMD:
+            self.staged = None
+            return ""
+        if command == ow.RELOAD_CMD:
+            self.reloads += 1
+            return ""
+        raise AdapterError(f"fake router: unknown command {command!r}")
+
+    def _batch(self, script: str) -> None:
+        work = copy.deepcopy(self.staged if self.staged is not None else self.sections)
+        for line in script.splitlines():
+            if not line.strip():
+                continue
+            verb, _, arg = line.partition(" ")
+            if verb == "delete":
+                sid = arg.split(".", 1)[1]
+                if sid not in work:
+                    raise AdapterError(f"uci: Entry not found ({arg})")
+                del work[sid]
+            elif verb == "set":
+                path, _, value = arg.partition("=")
+                parts = path.split(".")
+                if len(parts) == 2:
+                    work[parts[1]] = {".type": value}
+                else:
+                    work[parts[1]][parts[2]] = shlex.split(value)[0]
+            elif verb == "commit":
+                self.sections, work = work, None
+                self.staged = None
+                return
+            else:
+                raise AdapterError(f"uci: unknown batch command {verb}")
+        self.staged = work

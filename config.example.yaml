@@ -1,0 +1,60 @@
+# IP Manager configuration. Copy to /etc/ip-manager/config.yaml (the install script does this).
+#
+# Every key is optional. Each one can also be set in the environment as IPM_ plus the key in
+# capitals with dots as underscores: router.host -> IPM_ROUTER_HOST.
+# Precedence: environment > this file > the Settings page > built-in default.
+# Keys marked [ui] can be changed on the Settings page; setting them here locks them there.
+# Never put secrets in this file: the session key and the router's SSH key are read from files
+# (or IPM_SECRET_KEY) whose paths are given below.
+
+# --- Server ---------------------------------------------------------------
+# Where to listen. Keep 127.0.0.1 when the reverse proxy runs on this machine;
+# use 0.0.0.0:8080 when it runs elsewhere, and firewall the port to the proxy.
+listen: 127.0.0.1:8080
+
+# Database, backups of the router config, SSH key and known_hosts, session key.
+data_dir: /var/lib/ip-manager
+
+# Reverse proxies whose X-Forwarded-For / -Proto / -Host / -Prefix headers are trusted.
+# Requests from any other address are taken at face value.
+trusted_proxies:
+  - 127.0.0.1
+#  - 10.0.10.5
+
+# The session cookie is only sent over HTTPS. Set to false only to try the app over
+# plain HTTP on a trusted LAN.
+cookie_secure: true
+
+# Sign users out after this many hours.
+session_hours: 12
+
+# Session signing key. Default: generated on first start in <data_dir>/secret_key.
+# secret_key_file: /etc/ip-manager/secret_key
+
+# --- Inventory [ui] ------------------------------------------------------------
+# The home domain appended to every hostname: nas -> nas.home.arpa.
+# Use the same value as the router's local domain (LuCI > Network > DHCP and DNS).
+# domain: home.arpa
+# instance_name: Home network
+
+# --- Router [ui] ---------------------------------------------------------------
+# router:
+#   adapter: openwrt
+#   name: openwrt-main
+#   host: 192.168.1.1
+#   port: 22
+#   user: root
+#   # Not editable on the Settings page:
+#   key_file: /var/lib/ip-manager/ssh/id_ed25519
+#   known_hosts: /var/lib/ip-manager/ssh/known_hosts
+#   timeout: 10
+
+# --- Git export [ui] -----------------------------------------------------------
+# git_export:
+#   enabled: true
+#   path: /var/lib/ip-manager/export
+#   branch: main
+#   # Optional: push after each commit. Credentials come from the service user's
+#   # SSH key or git credential helper, never from this file.
+#   remote: git@example.org:me/home-network.git
+#   author: IP Manager <ip-manager@localhost>

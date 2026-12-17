@@ -1,0 +1,164 @@
+"""OpenWrt adapter: DHCP reservations and DNS records in /etc/config/dhcp, written with UCI over SSH.
+
+- A reservation becomes ``config host`` (name, mac, ip, dns '1'): dnsmasq gives the
+  IP to the MAC and resolves the name.
+- A static host becomes ``config domain`` (name, ip): a DNS record only.
+- IP Manager owns the named sections whose id starts with ``ipm_`` and replaces
+  them as a set. Every other section is left alone.
+"""
+
+from __future__ import annotations
+
+import re
+import shlex
+
+from . import AdapterError, Entry, RouterAdapter, RouterState
+
+PREFIX = "ipm_"
+SPLIT = "----ip-manager----"
+READ_CMD = f"uci -q changes dhcp; echo {SPLIT}; uci -X show dhcp; echo {SPLIT}; cat /etc/config/dhcp"
+TEST_CMD = '. /etc/openwrt_release && echo "$DISTRIB_DESCRIPTION" && uci -q show dhcp >/dev/null'
+BATCH_CMD = "uci batch"
+CHANGES_CMD = "uci changes dhcp"
+REVERT_CMD = "uci revert dhcp"
+RELOAD_CMD = "/etc/init.d/dnsmasq reload"
+
+_LINE = re.compile(r"^dhcp\.([A-Za-z0-9_]+)(?:\.([A-Za-z0-9_]+))?=(.*)$")
+_SAFE = re.compile(r"^[A-Za-z0-9_.:-]*$")
+
+
+def section_id(entry: Entry) -> str:
+    return PREFIX + entry.name.split(".")[0].replace("-", "_")
+
+
+def parse_show(text: str) -> dict[str, dict]:
+    """Parse ``uci -X show dhcp`` into {section id: {'.type': type, option: value or [values]}}."""
+    sections: dict[str, dict] = {}
+    for line in text.splitlines():
+        m = _LINE.match(line.strip())
+        if not m:
+            continue
+        sid, opt, raw = m.groups()
+        if opt is None:
+            sections[sid] = {".type": raw}
+            continue
+        values = shlex.split(raw)
+        sections.setdefault(sid, {})[opt] = values[0] if len(values) == 1 else values
+    return sections
+
+
+def _first(value) -> str:
+    if isinstance(value, list):
+        return value[0] if value else ""
+    return (value or "").split()[0] if value else ""
+
+
+def to_entry(section: dict) -> Entry | None:
+    kind = {"host": "reservation", "domain": "dns"}.get(section.get(".type"))
+    if not kind:
+        return None
+    return Entry(kind, _first(section.get("name")), _first(section.get("ip")), _first(section.get("mac")).lower())
+
+
+def _q(value: str) -> str:
+    if not _SAFE.match(value):
+        raise AdapterError(f"Refusing to write unexpected characters to the router: {value!r}")
+    return f"'{value}'"
+
+
+def _options(e: Entry) -> list[tuple[str, str]]:
+    if e.kind == "reservation":
+        return [("name", e.name), ("mac", e.mac), ("ip", e.ip), ("dns", "1")]
+    return [("name", e.name), ("ip", e.ip)]
+
+
+def _type(e: Entry) -> str:
+    return "host" if e.kind == "reservation" else "domain"
+
+
+def batch(state: RouterState, desired: list[Entry], remove: list[str], commit: bool) -> str:
+    cur = {section_id(e): e for e in state.entries}
+    want = {section_id(e): e for e in desired}
+    lines = [f"delete dhcp.{sid}" for sid, e in sorted(cur.items()) if want.get(sid) != e]
+    lines += [f"delete dhcp.{rid}" for rid in remove]
+    for sid, e in sorted(want.items()):
+        if cur.get(sid) == e:
+            continue
+        lines.append(f"set dhcp.{sid}={_type(e)}")
+        lines += [f"set dhcp.{sid}.{k}={_q(v)}" for k, v in _options(e)]
+    if commit:
+        lines.append("commit dhcp")
+    return "\n".join(lines) + "\n"
+
+
+class OpenWrtAdapter(RouterAdapter):
+    label = "OpenWrt (SSH + UCI)"
+    config_path = "/etc/config/dhcp"
+
+    def __init__(self, transport):
+        self.t = transport
+
+    def test(self) -> str:
+        return self.t.run(TEST_CMD).strip().splitlines()[0]
+
+    def read(self) -> RouterState:
+        out = self.t.run(READ_CMD)
+        parts = out.split(SPLIT + "\n")
+        if len(parts) != 3:
+            raise AdapterError("Unexpected answer from the router while reading /etc/config/dhcp")
+        pending, show, raw = parts
+        managed, foreign = [], []
+        for sid, section in parse_show(show).items():
+            e = to_entry(section)
+            if e is None:
+                continue
+            if sid.startswith(PREFIX):
+                managed.append(e)
+            else:
+                foreign.append((sid, e))
+        return RouterState(sorted(managed), foreign, raw, bool(pending.strip()))
+
+    def render(self, entries: list[Entry]) -> str:
+        blocks = []
+        for e in sorted(entries, key=section_id):
+            opts = "".join(f"\toption {k} '{v}'\n" for k, v in _options(e))
+            blocks.append(f"config {_type(e)} '{section_id(e)}'\n{opts}")
+        return "\n".join(blocks)
+
+    def apply(self, state: RouterState, desired: list[Entry], remove: list[str], dry_run: bool) -> list[str]:
+        if state.uncommitted:
+            raise AdapterError(
+                "The router has unsaved DHCP changes, probably from LuCI. Save & Apply or Revert them there first."
+            )
+        script = batch(state, desired, remove, commit=not dry_run)
+        cur = {section_id(e): e for e in state.entries}
+        want = {section_id(e): e for e in desired}
+        n = len(remove) + sum(cur.get(s) != want.get(s) for s in cur.keys() | want.keys())
+        if dry_run:
+            try:
+                self.t.run(BATCH_CMD, script)
+                staged = [x for x in self.t.run(CHANGES_CMD).splitlines() if x.strip()]
+            finally:
+                self.t.run(REVERT_CMD)
+            if not staged:
+                raise AdapterError("The router did not stage any of the changes; see the router's log")
+            return [f"The router accepted {n} section changes and discarded them; dnsmasq would be reloaded once"]
+        try:
+            self.t.run(BATCH_CMD, script)
+        except AdapterError as e:
+            try:
+                self.t.run(REVERT_CMD)
+            except AdapterError:
+                pass
+            raise AdapterError(f"Writing the changes failed: {e}", changed=True) from e
+        steps = [f"Wrote {n} section changes and committed /etc/config/dhcp"]
+        try:
+            self.t.run(RELOAD_CMD)
+        except AdapterError as e:
+            raise AdapterError(f"The config was saved but reloading dnsmasq failed: {e}", changed=True) from e
+        steps.append("Reloaded dnsmasq")
+        after = self.read()
+        if after.entries != sorted(desired):
+            raise AdapterError("After the apply, the router's entries do not match the inventory", changed=True)
+        steps.append("Checked the router matches the inventory")
+        return steps

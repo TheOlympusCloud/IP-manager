@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, badge, usage_bar %}
+{% set active = "overview" %}
+{% block title %}Overview{% endblock %}
+{% block main %}
+<main class="page">
+<div class="page-head">
+  <div><h1>Overview</h1>
+  {% if rows %}<p>{% if domain %}<span class="mono">{{ domain }}</span> · {% endif %}{{ rows|length }} subnet{{ "s" if rows|length != 1 }} · {{ used }} of {{ "{:,}".format(total) }} addresses in use</p>
+  {% else %}<p>Nothing here yet. Three steps get you to a working source of truth.</p>{% endif %}</div>
+  {% if rows and can_edit %}<div class="row"><a class="btn btn-primary" href="{{ url_for('host_new') }}">{{ icon('plus') }}Add host</a></div>{% endif %}
+</div>
+
+{% if last and last.result == "failed" %}
+<div class="banner banner-danger" role="alert" style="margin-bottom:var(--space-5)">{{ icon('alert') }}
+  <div class="banner-body"><b>The last apply to {{ last.router }} failed.</b><pre>{{ last.error }}</pre></div>
+  <a class="btn btn-sm" href="{{ url_for('sync_page') }}">Open sync</a></div>
+{% endif %}
+
+{% if rows %}
+<div class="facts">
+  <a class="fact" href="{{ url_for('sync_page') }}">
+    <div class="fact-label"><i class="dot dot-{{ pill.kind }}"></i>Router sync</div>
+    <div class="fact-value">{% if not router %}No router{% elif last and last.result == "failed" %}Apply failed{% elif pending %}{{ pending }} change{{ "s" if pending != 1 }} to apply{% else %}In sync{% endif %}</div>
+    <div class="fact-note">{% if not router %}Connect one in Settings{% elif last and last.result == "failed" %}Tried {{ last.started_at|ago }}{% elif last_ok %}Last applied {{ last_ok.started_at|ago }}{% else %}Never applied{% endif %}</div></a>
+  <a class="fact" href="{{ url_for('hosts') }}">
+    <div class="fact-label">Hosts</div><div class="fact-value num">{{ hosts|length }}</div>
+    <div class="fact-note">{{ hosts|selectattr("type", "equalto", "reservation")|list|length }} reservations · {{ hosts|selectattr("type", "equalto", "static")|list|length }} static</div></a>
+  <a class="fact" href="{{ url_for('subnets') }}">
+    <div class="fact-label">Subnets</div><div class="fact-value num">{{ rows|length }}</div>
+    <div class="fact-note">{{ "{:,}".format(total - used) }} addresses free</div></a>
+  <div class="fact">
+    <div class="fact-label">Home domain</div><div class="fact-value mono" style="font-size:var(--text-lg)">{{ domain or "Not set" }}</div>
+    <div class="fact-note">{% if domain %}e.g. <span class="mono">nas.{{ domain }}</span>{% else %}<a href="{{ url_for('settings_page') }}#general">Set it in Settings</a>{% endif %}</div></div>
+</div>
+
+<section class="section" style="margin-top:var(--space-8)">
+  <div class="section-head"><h2>Subnets</h2>
+    <div class="legend">{{ badge('static') }}{{ badge('reserved') }}</div></div>
+  <div class="subnet-list">
+  {% for s, u in rows %}
+    <a class="subnet-row" href="{{ url_for('subnet_detail', subnet_id=s.id) }}">
+      <div><div class="subnet-name">{{ s.name }}</div><div class="mono muted">{{ s.cidr }}{% if s.vlan %} · VLAN {{ s.vlan }}{% endif %}</div></div>
+      <div class="usage-cell">{{ usage_bar(u) }}</div>
+      <div class="subnet-free"><b>{{ u.free }}</b> <span class="muted">free</span></div>
+      <div class="subnet-pool">{% if u.pool %}<span class="spread"><span class="mono">{{ s|pool_label }}</span><span class="num">{{ u.pool }} in pool</span></span>{% else %}<span class="subtle">No DHCP pool</span>{% endif %}</div>
+      {{ icon('chev') }}</a>
+  {% endfor %}
+  </div>
+</section>
+{% else %}
+<div class="panel" style="max-width:720px">
+  <div class="conn"><div><div class="conn-title">1 · Add your first subnet</div><div class="muted">CIDR, gateway and the DHCP pool range.</div></div>
+    {% if can_edit %}<a class="btn btn-primary" href="{{ url_for('subnet_new') }}">Add subnet</a>{% endif %}</div>
+  <div class="conn"><div><div class="conn-title">2 · Connect your router</div><div class="muted">IP Manager writes DHCP reservations and DNS names to it.</div></div>
+    <a class="btn" href="{{ url_for('settings_page') }}#routers">Connect</a></div>
+  <div class="conn"><div><div class="conn-title">3 · Bring in your devices</div><div class="muted">Add them by hand, or import a NetBox CSV export.</div></div>
+    {% if can_edit %}<a class="btn" href="{{ url_for('hosts_import') }}">Import</a>{% endif %}</div>
+</div>
+{% endif %}
+</main>
+{% endblock %}

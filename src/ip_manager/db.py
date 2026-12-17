@@ -1,0 +1,132 @@
+"""SQLite storage. Migrations are applied in order and tracked with PRAGMA user_version."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from .config import FIELDS, Config
+
+MIGRATIONS = [
+    """
+    CREATE TABLE subnets (
+        id INTEGER PRIMARY KEY,
+        name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        cidr TEXT NOT NULL UNIQUE,
+        vlan INTEGER,
+        gateway TEXT NOT NULL DEFAULT '',
+        dhcp_start TEXT NOT NULL DEFAULT '',
+        dhcp_end TEXT NOT NULL DEFAULT '',
+        notes TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+    CREATE TABLE hosts (
+        id INTEGER PRIMARY KEY,
+        hostname TEXT NOT NULL UNIQUE,
+        subnet_id INTEGER NOT NULL REFERENCES subnets(id) ON DELETE RESTRICT,
+        ip TEXT NOT NULL UNIQUE,
+        mac TEXT UNIQUE,
+        type TEXT NOT NULL CHECK (type IN ('static', 'reservation')),
+        tags TEXT NOT NULL DEFAULT '',
+        notes TEXT NOT NULL DEFAULT '',
+        source TEXT NOT NULL DEFAULT 'manual',
+        source_ref TEXT NOT NULL DEFAULT '',
+        last_seen TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+    CREATE INDEX hosts_subnet ON hosts(subnet_id);
+    CREATE TABLE users (
+        id INTEGER PRIMARY KEY,
+        username TEXT NOT NULL UNIQUE,
+        password_hash TEXT NOT NULL,
+        role TEXT NOT NULL CHECK (role IN ('admin', 'viewer')),
+        session_version INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL,
+        last_active TEXT
+    );
+    CREATE TABLE settings (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+    );
+    CREATE TABLE sync_runs (
+        id INTEGER PRIMARY KEY,
+        router TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('apply', 'dry_run')),
+        result TEXT NOT NULL CHECK (result IN ('applied', 'no_changes', 'dry_run', 'failed')),
+        actor TEXT NOT NULL,
+        started_at TEXT NOT NULL,
+        duration REAL NOT NULL,
+        changes INTEGER NOT NULL,
+        summary TEXT NOT NULL,
+        diff TEXT NOT NULL DEFAULT '',
+        steps TEXT NOT NULL DEFAULT '[]',
+        entries TEXT,
+        backup TEXT NOT NULL DEFAULT '',
+        error TEXT NOT NULL DEFAULT ''
+    );
+    """,
+]
+
+
+def now() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def connect(path: Path | str) -> sqlite3.Connection:
+    if str(path) != ":memory:":
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+    con = sqlite3.connect(path, timeout=10, check_same_thread=False)
+    con.row_factory = sqlite3.Row
+    con.execute("PRAGMA foreign_keys = ON")
+    con.execute("PRAGMA journal_mode = WAL")
+    migrate(con)
+    return con
+
+
+def migrate(con: sqlite3.Connection) -> None:
+    version = con.execute("PRAGMA user_version").fetchone()[0]
+    for i, sql in enumerate(MIGRATIONS[version:], start=version + 1):
+        con.executescript(f"BEGIN; {sql}; PRAGMA user_version = {i}; COMMIT;")
+
+
+class Settings:
+    """Effective settings: config file or environment (locked) > database > default."""
+
+    def __init__(self, con: sqlite3.Connection, config: Config):
+        self.con = con
+        self.config = config
+
+    def locked(self, key: str) -> bool:
+        return key in self.config.locked
+
+    def get(self, key: str) -> Any:
+        if self.locked(key) or not FIELDS[key].ui:
+            return self.config.get(key)
+        row = self.con.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+        return json.loads(row["value"]) if row else FIELDS[key].default
+
+    def set(self, key: str, value: Any) -> None:
+        if not FIELDS[key].ui or self.locked(key):
+            raise PermissionError(f"{key} is set in the config file")
+        with self.con:
+            self.con.execute(
+                "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (key, json.dumps(value)),
+            )
+
+    def state(self, key: str, default: Any = None) -> Any:
+        """Internal app state kept in the settings table (keys starting with '_')."""
+        row = self.con.execute("SELECT value FROM settings WHERE key = ?", ("_" + key,)).fetchone()
+        return json.loads(row["value"]) if row else default
+
+    def set_state(self, key: str, value: Any) -> None:
+        with self.con:
+            self.con.execute(
+                "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                ("_" + key, json.dumps(value)),
+            )

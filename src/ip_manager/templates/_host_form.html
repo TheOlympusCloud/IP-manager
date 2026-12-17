@@ -1,0 +1,46 @@
+{% from "_macros.html" import icon, csrf, problems_for, invalid, source %}
+{% set close = url_for('hosts', **request.args) %}
+<a class="scrim" href="{{ close }}" aria-label="Close"></a>
+<aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="dt">
+<form method="post" action="{{ url_for('host_edit', host_id=host.id) if host else url_for('host_new') }}" novalidate data-host-form
+      data-check="{{ url_for('api_host_check') }}" data-next="{{ url_for('api_next_free', subnet_id=0) }}">
+  {{ csrf() }}
+  {% if host %}<input type="hidden" name="id" value="{{ host.id }}">{% endif %}
+  <div class="drawer-head"><div><h2 id="dt">{{ "Edit " ~ host.hostname if host else "Add host" }}</h2>
+    {% if host %}<p class="muted row">{{ source(host.source) }}<span>· added {{ host.created_at|when }}</span></p>{% endif %}</div>
+    <a class="btn btn-ghost btn-icon" href="{{ close }}" aria-label="Close">{{ icon('x') }}</a></div>
+  <div class="drawer-body">
+    <div class="field" data-field="hostname"><label for="h">Hostname</label>
+      <div class="input-group"><input class="input" id="h" name="hostname" value="{{ form.hostname or '' }}" placeholder="e.g. nas" autocomplete="off" required autofocus{{ invalid(problems, 'hostname') }}>{% if domain %}<span class="addon mono">.{{ domain }}</span>{% endif %}</div>
+      {{ problems_for(problems, 'hostname') }}</div>
+    <div class="field" data-field="subnet_id"><label for="s">Subnet</label>
+      <select class="select" id="s" name="subnet_id"{{ invalid(problems, 'subnet_id') }}>
+        <option value="">Choose a subnet</option>
+        {% for sn in subnets %}<option value="{{ sn.id }}"{% if form.subnet_id|string == sn.id|string %} selected{% endif %}>{{ sn.name }} · {{ sn.cidr }}</option>{% endfor %}
+      </select>
+      <span class="hint">Choosing a subnet fills in the next free IP.</span>{{ problems_for(problems, 'subnet_id') }}</div>
+    <div class="field" data-field="type"><span class="label">Address type</span>
+      <div class="segmented" role="radiogroup" aria-label="Address type">
+        <label>Static<small>Set on the device. DNS name only.</small><input type="radio" name="type" value="static"{% if (form.type or 'static') == 'static' %} checked{% endif %}></label>
+        <label>DHCP reservation<small>Router gives this IP to the MAC.</small><input type="radio" name="type" value="reservation"{% if form.type == 'reservation' %} checked{% endif %}></label>
+      </div>{{ problems_for(problems, 'type') }}</div>
+    <div class="field" data-field="ip"><label for="ip">IP address</label>
+      <div class="input-group"><input class="input mono" id="ip" name="ip" value="{{ form.ip or '' }}" autocomplete="off" inputmode="decimal"{{ invalid(problems, 'ip') }}><button type="button" class="btn" data-next-free>{{ icon('wand') }}Next free</button></div>
+      {{ problems_for(problems, 'ip') }}</div>
+    <div class="field" data-field="mac"><label for="m">MAC address <span class="opt" data-mac-opt>optional for static</span></label>
+      <input class="input mono" id="m" name="mac" value="{{ form.mac or '' }}" placeholder="aa:bb:cc:dd:ee:ff" autocomplete="off"{{ invalid(problems, 'mac') }}>
+      {{ problems_for(problems, 'mac') }}</div>
+    <div class="field" data-field="tags"><label for="t">Tags <span class="opt">optional, comma separated</span></label>
+      <input class="input" id="t" name="tags" value="{{ (form.tags or '')|replace(',', ', ') }}" placeholder="media, proxmox" autocomplete="off"></div>
+    <div class="field" data-field="notes"><label for="n">Notes <span class="opt">optional</span></label>
+      <textarea class="textarea" id="n" name="notes" placeholder="Where it is, who owns it, anything worth remembering">{{ form.notes or '' }}</textarea>{{ problems_for(problems, 'notes') }}</div>
+  </div>
+  <div class="drawer-foot">
+    {% if host %}<button class="btn btn-danger" type="submit" form="delete-host" data-confirm="Delete {{ host.hostname }}? Its reservation or DNS name is removed from the router at the next apply.">{{ icon('trash') }}Delete</button>{% endif %}
+    <span class="grow"></span>
+    <a class="btn" href="{{ close }}">Cancel</a>
+    <button class="btn btn-primary" type="submit" data-submit-label="{{ 'Save changes' if host else 'Add host' }}">{{ "Save changes" if host else "Add host" }}</button>
+  </div>
+</form>
+{% if host %}<form id="delete-host" method="post" action="{{ url_for('host_delete', host_id=host.id) }}">{{ csrf() }}</form>{% endif %}
+</aside>
