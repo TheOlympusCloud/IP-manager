@@ -11,7 +11,6 @@ from flask import Blueprint, Response, abort, flash, jsonify, redirect, render_t
 from .. import netbox, sources
 from .. import validation as val
 from ..inbox import Inbox
-from ..inventory import SOURCES
 from .common import by_field, changed, con, inv, mark_online, settings, syncer
 
 bp = Blueprint("inventory", __name__)
@@ -166,7 +165,7 @@ def _render_hosts(drawer=None, form=None, problems=(), host=None):
         q=q,
         f=f,
         sort=request.args.get("sort", "hostname"),
-        sources=SOURCES,
+        sources=("manual", "import", *sources.SOURCES),
         drawer=drawer,
         form=form or {},
         host=host,

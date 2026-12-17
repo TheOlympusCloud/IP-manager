@@ -9,8 +9,6 @@ from collections.abc import Iterable, Mapping
 from . import validation as val
 from .db import now
 
-SOURCES = ("manual", "import", "proxmox", "lease")
-
 
 class Inventory:
     def __init__(self, con: sqlite3.Connection):
