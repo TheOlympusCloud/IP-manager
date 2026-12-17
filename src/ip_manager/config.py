@@ -166,6 +166,15 @@ class Config:
     def database(self) -> Path:
         return self.data_path("database", "ip-manager.db")
 
+    def api_token(self, env: dict[str, str] | None = None) -> str:
+        """IPM_API_TOKEN, else the contents of api_token_file; "" turns token access to the traffic API off."""
+        env = os.environ if env is None else env
+        path = self.get("api_token_file")
+        token = env.get("IPM_API_TOKEN") or (Path(path).read_text().strip() if path else "")
+        if token and len(token) < 16:
+            raise ValueError("The API token must be at least 16 characters long")
+        return token
+
     def secret_key(self, env: dict[str, str] | None = None) -> str:
         """IPM_SECRET_KEY, else the key file, created with a random key on first start."""
         env = os.environ if env is None else env

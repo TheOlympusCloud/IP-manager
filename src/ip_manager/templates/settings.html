@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import icon, csrf %}
+{% from "_macros.html" import icon, csrf, traffic_note %}
 {% set active = "settings" %}
 {% block title %}Settings{% endblock %}
 {% macro lock(key) %}{% if s.locked(key) %} <span class="locked">{{ icon('lock', 'icon-sm') }}set in config file</span>{% endif %}{% endmacro %}
@@ -9,7 +9,7 @@
 <main class="page">
 <div class="page-head"><div><h1>Settings</h1><p>Everything here can also be set in the config file{% if config_source %} (<span class="mono">{{ config_source }}</span>){% endif %} or the environment. Values set there are locked here.</p></div></div>
 <div class="settings">
-<nav class="settings-nav" aria-label="Settings sections"><a href="#general" aria-current="true">General</a><a href="#routers">Router</a><a href="#import">Import sources</a><a href="#git">Git export</a><a href="#users">Users &amp; sign-in</a></nav>
+<nav class="settings-nav" aria-label="Settings sections"><a href="#general" aria-current="true">General</a><a href="#routers">Router</a><a href="#import">Import sources</a><a href="#telemetry">Telemetry</a><a href="#git">Git export</a><a href="#users">Users &amp; sign-in</a></nav>
 <div>
 
 <section class="settings-section" id="general"><header><h2>General</h2><p>The home domain is appended to every hostname to build its DNS name. Use the same domain as the router's local domain.</p></header>
@@ -83,6 +83,35 @@
   </div>
   {% if can_edit %}<div><button class="btn btn-primary" type="submit">Save</button></div>{% endif %}
   </form>
+</section>
+
+{% set st = telemetry_status %}
+<section class="settings-section" id="telemetry"><header><h2>Telemetry</h2><p>Per-host traffic, read straight from the router and stored by IP Manager; no other monitoring software is needed. The router needs nlbwmon (see the telemetry docs). When this is off, traffic columns and charts are hidden.</p></header>
+  {% if st and st.unsupported %}<div class="banner banner-warn">{{ icon('info') }}<div class="banner-body"><b>{{ s.get('router.name') }} cannot report traffic per host.</b> {{ st.error }} Nothing else in IP Manager depends on it.</div></div>{% endif %}
+  <form method="post" action="{{ url_for('settings.telemetry_settings') }}" class="stack">{{ csrf() }}
+  <div class="row row-wrap"><input class="switch" type="checkbox" id="te" name="telemetry.enabled" value="1"{% if s.get('telemetry.enabled') %} checked{% endif %}{{ dis('telemetry.enabled') }}><label for="te" class="label">Collect traffic per host{{ lock('telemetry.enabled') }}</label>
+    {% if not s.get('router.host') %}<span class="badge-soft badge badge-neutral">Needs a router</span>
+    {%- elif st and st.unsupported %}<span class="badge-soft badge badge-neutral">Not available</span>
+    {%- elif st and not st.ok %}<span class="badge-soft badge badge-danger">Failed {{ st.at|ago }}</span>
+    {%- elif s.get('telemetry.enabled') and st %}<span class="badge-soft badge badge-ok">Collecting · last reading {{ st.at|ago }}</span>
+    {%- elif s.get('telemetry.enabled') %}<span class="badge-soft badge badge-neutral">No reading yet</span>
+    {%- else %}<span class="badge-soft badge badge-neutral">Off</span>{% endif %}</div>
+  {% if st and not st.ok and not st.unsupported %}<div class="error-text">{{ icon('alert', 'icon-sm') }}<span class="mono">{{ st.error }}</span></div>{% endif %}
+  <div class="form-grid">
+    <div class="field"><span class="label">Read from</span><input class="input" value="{{ s.get('router.name') if s.get('router.host') else 'No router' }}" readonly aria-label="Router"><span class="hint">The router set up above.</span></div>
+    <div class="field"><label for="t1">Read every{{ lock('telemetry.interval') }}</label><select class="select" id="t1" name="telemetry.interval"{{ dis('telemetry.interval') }}>{% for sec, label in intervals %}<option value="{{ sec }}"{% if s.get('telemetry.interval') == sec %} selected{% endif %}>{{ label }}</option>{% endfor %}</select><span class="hint">Shorter intervals give finer charts and ask more of the router.</span></div>
+    <div class="field"><label for="t2">Internet interface{{ lock('telemetry.wan_interface') }}</label><input class="input mono" id="t2" name="telemetry.wan_interface" value="{{ s.get('telemetry.wan_interface') }}"{{ ro('telemetry.wan_interface') }}><span class="hint">Its name under Network › Interfaces on the router, usually <span class="mono">wan</span>. Gives the internet totals.</span></div>
+    <div class="field"><label for="t3">Keep per-minute samples for{{ lock('telemetry.minute_days') }}</label><div class="input-group"><input class="input num" id="t3" name="telemetry.minute_days" value="{{ s.get('telemetry.minute_days') }}" inputmode="numeric"{{ ro('telemetry.minute_days') }}><span class="addon">days</span></div><span class="hint">Used by the 1 h and 24 h charts.</span></div>
+    <div class="field"><label for="t4">Keep hourly totals for{{ lock('telemetry.hourly_days') }}</label><div class="input-group"><input class="input num" id="t4" name="telemetry.hourly_days" value="{{ s.get('telemetry.hourly_days') }}" inputmode="numeric"{{ ro('telemetry.hourly_days') }}><span class="addon">days</span></div><span class="hint">Used by the 7 d and 30 d charts.</span></div>
+    <div class="field"><label for="t5">Keep daily totals for{{ lock('telemetry.daily_days') }}</label><div class="input-group"><input class="input num" id="t5" name="telemetry.daily_days" value="{{ s.get('telemetry.daily_days') }}" inputmode="numeric"{{ ro('telemetry.daily_days') }}><span class="addon">days</span></div><span class="hint">For long-term totals through the API. Older data is deleted.</span></div>
+    <div class="field full"><span class="label">Storage</span><div class="row row-wrap"><span class="num">{{ "{:,}".format(traffic_rows) }}</span><span class="muted">stored rows · database {{ db_size|bytes }} in all</span></div></div>
+  </div>
+  {% if can_edit %}<div><button class="btn btn-primary" type="submit">Save</button></div>{% endif %}
+  </form>
+  {% if can_edit %}<div class="row row-wrap">
+    {% if s.get('router.host') %}<form method="post" action="{{ url_for('settings.telemetry_check') }}">{{ csrf() }}<button class="btn btn-sm" type="submit">Check the router now</button></form>{% endif %}
+    <form method="post" action="{{ url_for('settings.telemetry_delete') }}">{{ csrf() }}<button class="btn btn-sm btn-danger" type="submit" data-confirm="Delete all collected traffic? Charts start again from the next reading.">Delete collected data</button></form></div>{% endif %}
+  {{ traffic_note() }}
 </section>
 
 <section class="settings-section" id="git"><header><h2>Git export</h2><p>Commits a YAML copy of the inventory after every change, for history and backup.</p></header>

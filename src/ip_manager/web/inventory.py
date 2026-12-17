@@ -5,13 +5,17 @@ from __future__ import annotations
 import csv
 import io
 import ipaddress
+import time
 
 from flask import Blueprint, Response, abort, flash, jsonify, redirect, render_template, request, url_for
 
 from .. import netbox, sources
+from .. import telemetry as tm
 from .. import validation as val
 from ..inbox import Inbox
 from .common import by_field, changed, con, inv, mark_online, settings, syncer
+from .traffic import RANGE_LABELS, chart_view, range_arg
+from .traffic import enabled as telemetry_on
 
 bp = Blueprint("inventory", __name__)
 
@@ -26,6 +30,13 @@ def overview():
     hosts = mark_online(i.hosts())
     rows = _rows(i, i.subnets(), hosts)
     sy = syncer()
+    traffic = None
+    if telemetry_on():
+        now = time.time()
+        traffic = tm.summary(con(), hosts, i.subnets(), "24h", now)
+        traffic["top"] = traffic["top"][:6]
+        traffic["chart"] = chart_view(tm.series(con(), "24h", now))
+        traffic["status"] = settings().state("telemetry.status")
     found = [d["source"] for d in Inbox(con()).grouped("pending")]
     labels = {n: k.label for n, k in sources.SOURCES.items()}
     return render_template(
@@ -41,6 +52,7 @@ def overview():
         router=settings().get("router.host"),
         total=sum(u["size"] for _, u in rows),
         used=sum(u["used"] for _, u in rows),
+        traffic=traffic,
     )
 
 
@@ -157,6 +169,12 @@ def _filtered_hosts():
 def _render_hosts(drawer=None, form=None, problems=(), host=None):
     hosts, q, f = _filtered_hosts()
     i = inv()
+    traffic = None  # host id: bytes down plus up in the last 24 hours, while telemetry is on
+    if telemetry_on():
+        totals = tm.summary(con(), i.hosts(), i.subnets(), "24h", time.time())["hosts"]
+        traffic = {host_id: rx + tx for host_id, (rx, tx) in totals.items()}
+        if request.args.get("sort") == "traffic":
+            hosts.sort(key=lambda h: traffic.get(h["id"], 0), reverse=True)
     page = render_template(
         "hosts.html",
         hosts=hosts,
@@ -170,6 +188,8 @@ def _render_hosts(drawer=None, form=None, problems=(), host=None):
         form=form or {},
         host=host,
         problems=by_field(problems),
+        traffic=traffic,
+        traffic_max=max((traffic or {}).values(), default=0) or 1,
     )
     return page, 422 if val.errors(problems) else 200
 
@@ -177,6 +197,22 @@ def _render_hosts(drawer=None, form=None, problems=(), host=None):
 @bp.get("/hosts")
 def hosts():
     return _render_hosts()
+
+
+@bp.get("/hosts/<int:host_id>")
+def host_detail(host_id: int):
+    i = inv()
+    host = i.host(host_id) or abort(404)
+    range_ = range_arg()
+    view = chart_view(tm.series(con(), range_, time.time(), host, i.hosts())) if telemetry_on() else None
+    return render_template(
+        "host.html",
+        host=mark_online([host])[0],
+        view=view,
+        range=range_,
+        ranges=RANGE_LABELS,
+        status=settings().state("telemetry.status"),
+    )
 
 
 @bp.route("/hosts/new", methods=["GET", "POST"])

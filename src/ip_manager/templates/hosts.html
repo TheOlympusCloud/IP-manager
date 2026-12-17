@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import icon, type_badge, source, empty_art, csrf %}
+{% from "_macros.html" import icon, type_badge, source, empty_art, csrf, traffic_note %}
 {% set active = "hosts" %}
 {% block title %}Hosts{% endblock %}
 {% block main %}
@@ -38,11 +38,12 @@
   <th{% if sort == "hostname" %} aria-sort="ascending"{% endif %}><a href="{{ url_for('inventory.hosts', **dict(args, sort='hostname')) }}" style="color:inherit">Hostname</a></th>
   <th>FQDN</th>
   <th{% if sort == "ip" %} aria-sort="ascending"{% endif %}><a href="{{ url_for('inventory.hosts', **dict(args, sort='ip')) }}" style="color:inherit">IP</a></th>
-  <th>MAC</th><th>Subnet</th><th>Type</th><th>Source</th><th>Last seen</th><th>Tags</th></tr></thead>
+  <th>MAC</th><th>Subnet</th><th>Type</th><th>Source</th><th>Last seen</th><th>Tags</th>
+  {% if traffic is not none %}<th class="col-num"{% if sort == "traffic" %} aria-sort="descending"{% endif %}><a href="{{ url_for('inventory.hosts', **dict(args, sort='traffic')) }}" style="color:inherit" title="Download plus upload through the router, last 24 hours">24 h traffic</a></th>{% endif %}</tr></thead>
 <tbody>
 {% for h in hosts %}<tr>
 {% if can_edit %}<td class="col-check"><input class="check" type="checkbox" name="ids" value="{{ h.id }}" aria-label="Select {{ h.hostname }}"></td>{% endif %}
-<td data-m="title">{% if can_edit %}<a class="host" href="{{ url_for('inventory.host_edit', host_id=h.id, **request.args) }}">{{ h.hostname }}</a>{% else %}<b>{{ h.hostname }}</b>{% endif %}</td>
+<td data-m="title"><a class="host" href="{{ url_for('inventory.host_detail', host_id=h.id) }}">{{ h.hostname }}</a></td>
 <td class="mono muted">{% if domain %}{{ h.hostname }}.{{ domain }}{% else %}—{% endif %}</td>
 <td class="mono" data-m="end">{{ h.ip }}</td>
 <td class="mono muted">{{ h.mac or "—" }}</td>
@@ -50,11 +51,13 @@
 <td data-m="meta">{{ type_badge(h.type) }}<span class="subtle m-only"> · {{ h.subnet_name }}</span></td>
 <td>{{ source(h.source) }}{% if h.missing_since %} <span class="badge-soft badge badge-warn" title="Its import source stopped reporting it {{ h.missing_since|ago }}. Delete the host if it is gone for good.">Missing</span>{% endif %}</td>
 <td data-m="end2">{% if h.online %}<span class="online"><i class="dot dot-ok"></i>Online</span>{% elif h.last_seen %}<span class="online muted"><i class="dot dot-off"></i>{{ h.last_seen|ago }}</span>{% else %}<span class="subtle">—</span>{% endif %}</td>
-<td>{% for t in h.tags.split(',') if t %}<span class="tag">{{ t }}</span> {% endfor %}</td></tr>
+<td>{% for t in h.tags.split(',') if t %}<span class="tag">{{ t }}</span> {% endfor %}</td>
+{% if traffic is not none %}{% set n = traffic.get(h.id, 0) %}<td class="col-num">{% if n %}<span class="bw"><span class="num">{{ n|bytes }}</span><span class="bw-bar"><i style="width:{{ (n / traffic_max * 100)|round|int }}%"></i></span></span>{% else %}<span class="subtle">—</span>{% endif %}</td>{% endif %}</tr>
 {% endfor %}
 </tbody></table></div>
 <div class="table-foot"><span>{{ hosts|length }} of {{ total }}{% if hosts|length != total %} · filtered{% endif %}</span></div></div>
 </form>
+{% if traffic is not none %}<div style="margin-top:var(--space-3)">{{ traffic_note("24 h traffic is download plus upload, measured at the router") }}</div>{% endif %}
 {% else %}
 <div class="empty"><h2>No host matches{% if q %} “{{ q }}”{% endif %}</h2><p>Search looks at hostname, IP, MAC, tags and notes, within the filters above.</p>
   <div class="row"><a class="btn" href="{{ url_for('inventory.hosts') }}">Clear search and filters</a></div></div>

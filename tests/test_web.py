@@ -163,7 +163,7 @@ def test_subnet_and_host_flow(client, router):
     assert "nas.home.arpa" in hosts and "1 change" in hosts
     assert "nas" not in text(client.get("/hosts?type=reservation")).split("<tbody>")[-1]
 
-    hid = int(re.search(r"/hosts/(\d+)/edit", hosts).group(1))
+    hid = int(re.search(r'href="/hosts/(\d+)"', hosts).group(1))  # the hostname opens the host page
     assert (
         client.post(
             f"/hosts/{hid}/edit", {"hostname": "nas", "subnet_id": sid, "ip": "10.0.10.11", "type": "static"}

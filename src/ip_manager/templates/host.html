@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, type_badge, source, chart, traffic_note, amount %}
+{% set active = "hosts" %}
+{% block title %}{{ host.hostname }}{% endblock %}
+{% block main %}
+<main class="page page-narrow">
+<nav class="crumb" aria-label="Breadcrumb"><a href="{{ url_for('inventory.hosts') }}">Hosts</a>{{ icon('chev', 'icon-sm') }}<span>{{ host.hostname }}</span></nav>
+<div class="page-head"><div><h1>{{ host.hostname }}</h1>{% if domain %}<p class="mono">{{ host.hostname }}.{{ domain }}</p>{% endif %}</div>
+  {% if can_edit %}<div class="row"><a class="btn" href="{{ url_for('inventory.host_edit', host_id=host.id) }}">{{ icon('edit') }}Edit</a></div>{% endif %}</div>
+<dl class="kv-inline">
+  <div><dt>IP</dt><dd class="mono">{{ host.ip }}</dd></div><div><dt>MAC</dt><dd class="mono">{{ host.mac or "—" }}</dd></div>
+  <div><dt>Type</dt><dd>{{ type_badge(host.type) }}</dd></div>
+  <div><dt>Subnet</dt><dd><a href="{{ url_for('inventory.subnet_detail', subnet_id=host.subnet_id) }}">{{ host.subnet_name }}</a></dd></div>
+  <div><dt>Source</dt><dd>{{ source(host.source) }}</dd></div>
+  <div><dt>Last seen</dt><dd>{% if host.online %}<span class="online"><i class="dot dot-ok"></i>Online</span>{% elif host.last_seen %}<span class="online muted"><i class="dot dot-off"></i>{{ host.last_seen|ago }}</span>{% else %}<span class="subtle">—</span>{% endif %}</dd></div>
+</dl>
+
+<section class="section" style="margin-top:var(--space-8)">
+  <div class="section-head"><h2>Traffic</h2>
+  {% if view %}<nav class="segmented" aria-label="Time range">{% for r, label in ranges %}<a href="{{ url_for('inventory.host_detail', host_id=host.id, range=r) }}" aria-pressed="{{ 'true' if r == range else 'false' }}">{{ label }}</a>{% endfor %}</nav>{% endif %}</div>
+{% if not view %}
+  <div class="panel panel-pad"><div class="spread row-wrap"><span class="muted">Traffic per host is off. It can be turned on in Settings once the router can count it.</span>
+    <a class="btn btn-sm" href="{{ url_for('settings.page') }}#telemetry">Open Settings</a></div></div>
+{% else %}
+  {% if status and not status.ok %}<div class="banner banner-warn" style="margin-bottom:var(--space-3)">{{ icon('alert') }}<div class="banner-body"><b>The last reading from the router failed {{ status.at|ago }}.</b> <span class="mono">{{ status.error }}</span></div></div>{% endif %}
+  {% if view.rx or view.tx %}
+  <div class="panel panel-pad stack" style="gap:var(--space-5)">
+    <div class="traffic-stats">
+      <div class="traffic-stat"><div class="fact-label"><i class="key key-down"></i>Download</div><b>{{ amount(view.rx) }}</b></div>
+      <div class="traffic-stat"><div class="fact-label"><i class="key key-up"></i>Upload</div><b>{{ amount(view.tx) }}</b></div>
+      {% set peak = view.peak.split() %}<div class="traffic-stat"><div class="fact-label">Peak</div><b>{{ peak[0] }} <small>{{ peak[1] }} · {{ view.peak_at }}</small></b></div></div>
+    {{ chart(view, "Traffic for " ~ host.hostname) }}
+    <span class="subtle" style="font-size:var(--text-xs)">{{ view.unit }}, {{ view.averages }} averages</span>
+    <details class="chart-table"><summary>Show as a table</summary>
+      <div class="table-wrap"><div class="table-scroll"><table class="table"><thead><tr><th>From</th><th class="col-num">Download</th><th class="col-num">Upload</th></tr></thead><tbody>
+      {%- for p in view.points|reverse %}<tr><td>{{ p[0] }}</td><td class="col-num num">{{ p[1] }}</td><td class="col-num num">{{ p[2] }}</td></tr>{% endfor -%}
+      </tbody></table></div></div></details>
+  </div>
+  {% else %}
+  <div class="panel panel-pad"><span class="muted">No traffic recorded for {{ host.hostname }} in this period.{% if not status %} The first reading comes within a minute or two.{% endif %}</span></div>
+  {% endif %}
+  <div style="margin-top:var(--space-3)">{{ traffic_note() }}</div>
+{% endif %}
+</section>
+</main>
+{% endblock %}

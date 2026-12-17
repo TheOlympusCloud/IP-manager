@@ -115,6 +115,34 @@
     if (f && f.elements[a.dataset.fix]) f.elements[a.dataset.fix].value = a.dataset.value;
   });
 
+  // Traffic charts: a crosshair and one readout for the point under the pointer.
+  // data-points holds [time, download, upload, download y %, upload y %] per point.
+  $$(".chart[data-points]").forEach(function (fig) {
+    var pts = JSON.parse(fig.dataset.points), plot = $(".chart-plot", fig), last = pts.length - 1;
+    if (last < 1) return;
+    var cross = document.createElement("div"), down = document.createElement("i"), up = document.createElement("i");
+    cross.className = "chart-cross";
+    down.className = "chart-dot";
+    up.className = "chart-dot is-up";
+    cross.innerHTML = '<div class="chart-tip"><time></time><div><i class="key key-down"></i><b></b> down</div>' +
+      '<div><i class="key key-up"></i><b></b> up</div></div>';
+    var parts = [cross, down, up], b = $$("b", cross);
+    plot.addEventListener("pointermove", function (e) {
+      var r = plot.getBoundingClientRect();
+      var i = Math.max(0, Math.min(last, Math.round((e.clientX - r.left) / r.width * last)));
+      var p = pts[i], left = (i / last * 100) + "%";
+      cross.style.left = down.style.left = up.style.left = left;
+      down.style.top = p[3] + "%";
+      up.style.top = p[4] + "%";
+      $("time", cross).textContent = p[0];
+      b[0].textContent = p[1];
+      b[1].textContent = p[2];
+      $(".chart-tip", cross).classList.toggle("is-left", i > last / 2);
+      parts.forEach(function (el) { if (!el.parentNode) plot.appendChild(el); });
+    });
+    plot.addEventListener("pointerleave", function () { parts.forEach(function (el) { el.remove(); }); });
+  });
+
   // Host form: next free IP and inline validation
   var form = $("[data-host-form]");
   if (!form) return;

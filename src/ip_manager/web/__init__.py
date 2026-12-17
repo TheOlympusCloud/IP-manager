@@ -8,6 +8,7 @@ navigation also adds itself to ``NAV`` as (endpoint, label, icon).
 
 from __future__ import annotations
 
+import hmac
 import ipaddress
 import logging
 from datetime import UTC, datetime, timedelta
@@ -31,12 +32,12 @@ from .. import auth
 from .. import validation as val
 from ..config import Config
 from ..inbox import Inbox
-from . import account, inbox, inventory, settings, sync
-from .common import con, ensure_setup_code, syncer
+from . import account, inbox, inventory, settings, sync, traffic
+from .common import con, ensure_setup_code, ext, syncer
 from .common import settings as current_settings
 
 log = logging.getLogger(__name__)
-BLUEPRINTS: list[Blueprint] = [account.bp, inventory.bp, inbox.bp, sync.bp, settings.bp]
+BLUEPRINTS: list[Blueprint] = [account.bp, inventory.bp, inbox.bp, sync.bp, settings.bp, traffic.bp]
 NAV: list[tuple[str, str, str]] = [
     ("inventory.overview", "Overview", "overview"),
     ("inventory.subnets", "Subnets", "subnets"),
@@ -95,11 +96,13 @@ def create_app(
         "adapter": adapter,
         "background": background,
         "throttle": auth.Throttle(),
+        "api_token": config.api_token(),
     }
     app.jinja_env.globals["csrf_token"] = auth.csrf_token  # global so imported macros see it
     app.add_template_filter(val.pool_label, "pool_label")
     app.add_template_filter(_ago, "ago")
     app.add_template_filter(_when, "when")
+    app.add_template_filter(traffic.fmt_bytes, "bytes")
     for bp in [*BLUEPRINTS, *blueprints]:
         app.register_blueprint(bp)
 
@@ -155,6 +158,8 @@ def _gate():
         return None
     if g.user is None:
         if request.path.startswith("/api/"):
+            if request.method == "GET" and request.endpoint in traffic.TOKEN_ENDPOINTS and _token_ok():
+                return None
             abort(401)
         return redirect(url_for("account.login", next=request.full_path if request.method == "GET" else None))
     if (
@@ -164,6 +169,12 @@ def _gate():
     ):
         abort(403, "Your account is read only.")
     return None
+
+
+def _token_ok() -> bool:
+    token = ext()["api_token"]
+    given = request.headers.get("Authorization", "")
+    return bool(token) and hmac.compare_digest(given.encode(), f"Bearer {token}".encode())
 
 
 def _headers(resp: Response):

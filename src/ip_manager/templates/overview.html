@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import icon, badge, usage_bar %}
+{% from "_macros.html" import icon, badge, usage_bar, amount, chart, traffic_note %}
 {% set active = "overview" %}
 {% block title %}Overview{% endblock %}
 {% block main %}
@@ -48,6 +48,37 @@
   {% endfor %}
   </div>
 </section>
+{% if traffic %}
+<section class="section" style="margin-top:var(--space-8)">
+  <div class="section-head"><h2>Traffic</h2><span class="subtle" style="font-size:var(--text-sm)">last 24 hours</span></div>
+  {% if traffic.status and not traffic.status.ok %}<p class="error-text" style="margin-bottom:var(--space-3)">{{ icon('alert', 'icon-sm') }}<span>The last reading from the router failed {{ traffic.status.at|ago }}: <span class="mono">{{ traffic.status.error }}</span> <a href="{{ url_for('settings.page') }}#telemetry">Settings</a></span></p>{% endif %}
+  <div class="traffic-grid">
+    <div class="stack">
+      <h3>Internet (WAN)</h3>
+      {% if traffic.wan %}
+      <div class="traffic-stats"><div class="traffic-stat"><div class="fact-label"><i class="key key-down"></i>Download</div><b>{{ amount(traffic.wan[0]) }}</b></div>
+        <div class="traffic-stat"><div class="fact-label"><i class="key key-up"></i>Upload</div><b>{{ amount(traffic.wan[1]) }}</b></div></div>
+      {{ chart(traffic.chart, "Internet traffic", small=true) }}
+      <span class="subtle" style="font-size:var(--text-xs)">{{ traffic.chart.unit }}, {{ traffic.chart.averages }} averages</span>
+      {% else %}<p class="muted">No internet totals yet. If this stays empty, check the internet interface name in <a href="{{ url_for('settings.page') }}#telemetry">Settings</a>.</p>{% endif %}
+    </div>
+    <div><h3>Top hosts<span>down + up</span></h3>
+      {% if traffic.top %}{% set most = traffic.top[0].rx + traffic.top[0].tx %}<ol>
+      {%- for e in traffic.top %}{% set n = e.rx + e.tx %}<li class="rank"><span class="n">{{ loop.index }}</span>
+        <span class="truncate">{% if e.host %}<a href="{{ url_for('inventory.host_detail', host_id=e.host.id) }}" style="color:inherit;font-weight:500">{{ e.host.hostname }}</a> <span class="subtle mono">{{ e.host.ip }}</span>
+        {%- else %}<span class="muted">Unknown</span> {% if e.discovery %}<a class="mono" href="{{ url_for('inbox.page') }}#d{{ e.discovery }}" title="Waiting in the inbox">{{ e.dev }}</a>{% else %}<span class="subtle mono">{{ e.dev }}</span>{% endif %}{% endif %}</span>
+        <span class="num">{{ n|bytes }}</span><span class="bar"><i style="width:{{ (n / most * 100)|round|int }}%"></i></span></li>{% endfor -%}
+      </ol>{% else %}<p class="muted">Nothing counted yet.</p>{% endif %}</div>
+    <div><h3>By subnet<span>down / up</span></h3>
+      {% if traffic.subnets %}{% set most = traffic.subnets[0].rx + traffic.subnets[0].tx %}<ol>
+      {%- for x in traffic.subnets %}<li class="rank"><span class="n">{{ x.subnet.vlan if x.subnet.vlan is not none else "" }}</span>
+        <span class="truncate"><a href="{{ url_for('inventory.subnet_detail', subnet_id=x.subnet.id) }}" style="color:inherit;font-weight:500">{{ x.subnet.name }}</a></span>
+        <span class="num">{{ x.rx|bytes }} <span class="subtle">/</span> {{ x.tx|bytes }}</span><span class="bar"><i style="width:{{ ((x.rx + x.tx) / most * 100)|round|int }}%"></i></span></li>{% endfor -%}
+      </ol>{% else %}<p class="muted">Nothing counted yet.</p>{% endif %}</div>
+  </div>
+  <div style="margin-top:var(--space-5)">{{ traffic_note() }}</div>
+</section>
+{% endif %}
 {% else %}
 <div class="panel" style="max-width:720px">
   <div class="conn"><div><div class="conn-title">1 · Add your first subnet</div><div class="muted">CIDR, gateway and the DHCP pool range.</div></div>

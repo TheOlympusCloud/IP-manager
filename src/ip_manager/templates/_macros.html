@@ -68,3 +68,18 @@
 {%- for c in ["on", "on", "", "on", "hot", "", "", "on", "on"] %}<rect class="{{ c }}" x="{{ 1 + 7 * (loop.index0 % 3) }}" y="{{ 1 + 7 * (loop.index0 // 3) }}" width="6" height="6" rx="1.5"/>{% endfor -%}
 </svg>
 {%- endmacro %}
+
+{% macro amount(n) %}{% set v = (n|bytes).split() %}{{ v[0] }} <small>{{ v[1] }}</small>{% endmacro %}
+
+{% macro traffic_note(lead="Measured at the router") -%}
+<p class="note">{{ icon("info", "icon-sm") }}<span>{{ lead }}: only traffic to and from the internet is counted. Traffic between your own subnets, or between two devices in one subnet, is not.</span></p>
+{%- endmacro %}
+
+{# A rate chart from web.traffic.chart_view. data-points feeds the hover readout in app.js. #}
+{% macro chart(v, label, small=false) -%}
+<figure class="chart{{ ' chart-sm' if small }}" role="img" aria-label="{{ label }}: download and upload over time, in {{ v.unit }}" data-points='{{ v.points|tojson }}'>
+  <div class="chart-y" aria-hidden="true">{% for t in v.y %}<span>{{ t }}</span>{% endfor %}</div>
+  <div class="chart-plot"><i class="chart-grid" style="top:0"></i><i class="chart-grid" style="top:50%"></i><i class="chart-grid is-base" style="top:100%"></i>
+    <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path class="area-down" d="{{ v.down }} L100 100 L0 100 Z"/><path class="line-up" d="{{ v.up }}"/><path class="line-down" d="{{ v.down }}"/></svg></div>
+  <div class="chart-x" aria-hidden="true">{% for t in v.x %}<span>{{ t }}</span>{% endfor %}</div></figure>
+{%- endmacro %}

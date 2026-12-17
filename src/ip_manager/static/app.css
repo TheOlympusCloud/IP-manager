@@ -188,7 +188,7 @@ a.fact:hover .fact-value { color: var(--color-accent); }
 kbd { font: var(--weight-medium) 11px/1 var(--font-mono); padding: 4px 6px; border: 1px solid var(--color-border); border-radius: var(--radius-sm); color: var(--color-text-subtle); background: var(--color-bg); }
 
 .segmented { display: inline-grid; grid-auto-flow: column; grid-auto-columns: 1fr; padding: 3px; gap: 2px; border-radius: var(--radius-md); background: var(--color-sunken); }
-.segmented label, .segmented button { display: flex; flex-direction: column; padding: 6px var(--space-4); border: 0; border-radius: 6px; background: none; color: var(--color-text-muted); font-weight: var(--weight-medium); cursor: pointer; text-align: left; }
+.segmented label, .segmented button, .segmented a { display: flex; flex-direction: column; padding: 6px var(--space-4); border: 0; border-radius: 6px; background: none; color: var(--color-text-muted); font-weight: var(--weight-medium); cursor: pointer; text-align: left; }
 .segmented small { font-weight: var(--weight-regular); font-size: var(--text-xs); color: var(--color-text-subtle); }
 .segmented [aria-checked="true"], .segmented [aria-pressed="true"] { background: var(--color-surface); color: var(--color-text); box-shadow: 0 0 0 1px var(--color-border), 0 1px 2px rgb(0 0 0 / 0.06); }
 
@@ -568,3 +568,6 @@ a.ipcell.is-system { pointer-events: none; }
 @media (max-width: 719px) { .tabbar { grid-template-columns: repeat(var(--tabs, 5), 1fr); } }
 [hidden] { display: none !important; }
 .section[id] { scroll-margin-top: calc(var(--topbar-height) + var(--space-4)); }
+.segmented a:hover { text-decoration: none; color: var(--color-text); }
+.chart-table summary { width: max-content; cursor: pointer; color: var(--color-accent); font-size: var(--text-sm); }
+.chart-table .table-wrap { margin-top: var(--space-3); max-height: 360px; overflow: auto; }

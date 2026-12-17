@@ -3,19 +3,28 @@
 from __future__ import annotations
 
 import re
+import sqlite3
 from pathlib import Path
 
 from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
 
 from .. import auth, db, export, sources
+from .. import telemetry as tm
 from ..config import FIELDS, coerce
 from ..sources.proxmox import check_settings
 from ..sync import ADAPTERS, AdapterError
+from ..sync.openwrt import WAN_NAME
 from ..sync.ssh import check_target
-from .common import changed, con, config, settings, syncer
+from .common import changed, con, config, ext, settings, syncer
 from .inbox import set_up
 
 bp = Blueprint("settings", __name__)
+INTERVALS = [(30, "30 seconds"), (60, "1 minute"), (120, "2 minutes"), (300, "5 minutes"), (600, "10 minutes")]
+TELEMETRY_DAYS = {
+    "telemetry.minute_days": "Keep per-minute samples for",
+    "telemetry.hourly_days": "Keep hourly totals for",
+    "telemetry.daily_days": "Keep daily totals for",
+}
 DOMAIN_RE = re.compile(r"(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*")
 
 
@@ -42,7 +51,7 @@ def _whole_numbers(form, fields: dict[str, str], least: int) -> str | None:
     for key, label in fields.items():
         v = form.get(key, "").strip()
         if not settings().locked(key) and not (v.isdigit() and int(v) >= least):
-            return f"{label}: enter a whole number{', 1 or more' if least else ''}."
+            return f"{label}: enter a whole number{f', {least} or more' if least else ''}."
     return None
 
 
@@ -66,7 +75,16 @@ def page():
         git_last=s.state("git_export.last"),
         key_path=s.get("router.key_file") or str(Path(s.get("data_dir")) / "ssh" / "id_ed25519"),
         config_source=config().source,
+        intervals=_intervals(s.get("telemetry.interval")),
+        telemetry_status=s.state("telemetry.status"),
+        traffic_rows=con().execute("SELECT COUNT(*) FROM traffic").fetchone()[0],
+        db_size=sum(p.stat().st_size for p in config().database.parent.glob(config().database.name + "*")),
     )
+
+
+def _intervals(current: int) -> list[tuple[int, str]]:
+    known = dict(INTERVALS)
+    return INTERVALS if current in known else sorted([*INTERVALS, (current, f"{current} seconds")])
 
 
 @bp.post("/settings/general")
@@ -136,6 +154,44 @@ def import_sources():
     keys = ["proxmox.url", "proxmox.token_id", "proxmox.verify_tls", "proxmox.interval"]
     _flash_saved(_save([*keys, "leases.enabled", "leases.interval"], form))
     return _back("import")
+
+
+@bp.post("/settings/telemetry")
+def telemetry_settings():
+    form, s = request.form, settings()
+    problem = _whole_numbers(form, {"telemetry.interval": "Read every"}, tm.MIN_INTERVAL)
+    problem = problem or _whole_numbers(form, TELEMETRY_DAYS, 1)
+    wan = form.get("telemetry.wan_interface", "").strip()
+    if not problem and not s.locked("telemetry.wan_interface") and not WAN_NAME.fullmatch(wan):
+        problem = "Internet interface: use its name under Network › Interfaces on the router, such as wan."
+    if problem:
+        flash(problem, "error")
+        return _back("telemetry")
+    _flash_saved(_save(["telemetry.enabled", "telemetry.interval", "telemetry.wan_interface", *TELEMETRY_DAYS], form))
+    return _back("telemetry")
+
+
+@bp.post("/settings/telemetry/check")
+def telemetry_check():
+    try:
+        status = tm.poll(con(), settings(), ext()["adapter"])
+    except AdapterError as e:
+        flash(str(e), "error")
+    else:
+        if status["ok"]:
+            flash(f"The router reported traffic for {status['devices']} addresses.")
+    return _back("telemetry")  # a failed reading is shown in the section
+
+
+@bp.post("/settings/telemetry/delete")
+def telemetry_delete():
+    tm.delete_all(con(), settings())
+    try:
+        con().execute("VACUUM")
+    except sqlite3.OperationalError:
+        pass  # busy: the freed space is reused by new rows anyway
+    flash("Deleted the collected traffic.")
+    return _back("telemetry")
 
 
 @bp.post("/settings/git")
