@@ -25,6 +25,7 @@ import threading
 import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import NamedTuple
 
 from . import db
 from .config import Config
@@ -36,8 +37,22 @@ log = logging.getLogger(__name__)
 STEPS = {60: "telemetry.minute_days", 3600: "telemetry.hourly_days", 86400: "telemetry.daily_days"}
 WAN = "wan"
 MIN_INTERVAL = 10
-# Chart ranges: (seconds shown, seconds per point). Up to a day reads per-minute rows, longer ranges hourly ones.
-RANGES = {"1h": (3600, 60), "24h": (86400, 900), "7d": (7 * 86400, 3600), "30d": (30 * 86400, 3600)}
+
+
+class Range(NamedTuple):
+    span: int  # seconds shown
+    point: int  # seconds per chart point
+    chart_step: int  # the rows the chart reads
+    totals_step: int  # the rows totals read: hourly for a day, as the hosts page totals a day on every load
+
+
+RANGES = {
+    "1h": Range(3600, 60, 60, 60),
+    "24h": Range(86400, 900, 60, 3600),
+    "7d": Range(7 * 86400, 3600, 3600, 3600),
+    "30d": Range(30 * 86400, 3600, 3600, 3600),
+    "1y": Range(365 * 86400, 86400, 86400, 86400),
+}
 _lock = threading.Lock()
 UPSERT = (
     "INSERT INTO traffic (step, at, dev, ip, rx, tx) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (step, at, dev) DO UPDATE"
@@ -147,10 +162,6 @@ def delete_all(con: sqlite3.Connection, settings: Settings) -> None:
     settings.set_state("telemetry.baseline", None)
 
 
-def _step(span: int) -> int:
-    return 60 if span <= 86400 else 3600
-
-
 class Owners:
     """Whose traffic a device's is: the host with its MAC, else the host with its address."""
 
@@ -166,8 +177,7 @@ def summary(con: sqlite3.Connection, hosts: list[dict], subnets: list[dict], ran
     """Totals over ``range_`` (a key of RANGES), from the buckets that overlap it: per host id, the busiest
     devices (hosts and unknown ones, unknown ones linked to their pending row in the inbox), per subnet, and
     the internet link."""
-    span, _ = RANGES[range_]
-    step = 60 if span < 86400 else 3600  # a day or more: hourly rows, 1/60 of the rows to read
+    span, step = RANGES[range_].span, RANGES[range_].totals_step
     rows = con.execute(
         "SELECT dev, ip, MAX(at), SUM(rx), SUM(tx) FROM traffic WHERE step = ? AND at > ? GROUP BY dev",
         (step, now - span - step),
@@ -235,7 +245,7 @@ class Chart:
 def series(con: sqlite3.Connection, range_: str, now: float, host: dict | None = None, hosts=()) -> Chart:
     """Traffic over ``range_`` for ``host`` (matched as in ``summary``, so ``hosts`` is every host), or for
     the internet link when ``host`` is None."""
-    span, bucket = RANGES[range_]
+    span, bucket, step, _ = RANGES[range_]
     last = int(now) - int(now) % bucket
     start = last - (span // bucket - 1) * bucket
     sql = "SELECT at, dev, ip, rx, tx FROM traffic WHERE step = ? AND at >= ? AND "
@@ -247,7 +257,7 @@ def series(con: sqlite3.Connection, range_: str, now: float, host: dict | None =
         args = (WAN,)
     owner = Owners(list(hosts))
     sums = [[0, 0] for _ in range(span // bucket)]
-    for at, dev, ip, rx, tx in con.execute(sql, (_step(span), start, *args)):
+    for at, dev, ip, rx, tx in con.execute(sql, (step, start, *args)):
         if host and (owner(dev, ip) or {}).get("id") != host["id"]:
             continue
         i = (at - start) // bucket

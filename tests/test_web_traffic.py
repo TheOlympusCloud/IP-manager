@@ -1,3 +1,4 @@
+import re
 import time
 
 import pytest
@@ -65,6 +66,9 @@ def test_host_page_shows_totals_and_a_chart_for_each_range(client, lab):
     assert "Show as a table" in page and "data-points=" in page
     week = text(client.get(f"/hosts/{lab['id']}?range=7d"))
     assert 'aria-pressed="true">7 d<' in week and "hourly averages" in week
+    year = text(client.get(f"/hosts/{lab['id']}?range=1y"))
+    assert 'aria-pressed="true">1 y<' in year and "daily averages" in year
+    assert re.search(r"data-points='\[\[\"\d\d \w{3}\", ", year)  # a daily point names its (UTC) day, no hour
     assert 'aria-pressed="true">24 h<' in text(client.get(f"/hosts/{lab['id']}?range=nonsense"))
     assert client.get("/hosts/9999").status_code == 404
 
@@ -138,6 +142,7 @@ def test_api_gives_totals_and_series(client, lab):
     assert sum(p["rx"] for p in series["points"]) == 2_000_000_000
     assert {"t", "rx", "tx", "rx_bps", "tx_bps"} <= set(series["points"][0])
     assert sum(p["tx"] for p in client.get("/api/traffic/wan").get_json()["points"]) == 1_000_000_000
+    assert client.get("/api/traffic?range=1y").get_json()["hosts"][0]["rx"] == 2_000_000_000
     assert client.get("/api/traffic/hosts/9999").status_code == 404
 
 

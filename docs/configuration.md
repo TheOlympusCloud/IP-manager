@@ -45,7 +45,7 @@ IP Manager reads its settings from four places. The first one that has a value w
 | `telemetry.wan_interface` | `IPM_TELEMETRY_WAN_INTERFACE` | `wan` | yes | The router's name for its internet interface (OpenWrt: Network › Interfaces) |
 | `telemetry.minute_days` | `IPM_TELEMETRY_MINUTE_DAYS` | `2` | yes | Days to keep per-minute traffic (1 h and 24 h charts) |
 | `telemetry.hourly_days` | `IPM_TELEMETRY_HOURLY_DAYS` | `30` | yes | Days to keep hourly traffic (7 d and 30 d charts, 24 h totals) |
-| `telemetry.daily_days` | `IPM_TELEMETRY_DAILY_DAYS` | `365` | yes | Days to keep daily traffic (API) |
+| `telemetry.daily_days` | `IPM_TELEMETRY_DAILY_DAYS` | `365` | yes | Days to keep daily traffic (1 y chart and totals) |
 | `api_token_file` | `IPM_API_TOKEN_FILE` | none | no | File with the bearer token for the read-only traffic API; or the token itself in `IPM_API_TOKEN` |
 | `git_export.enabled` | `IPM_GIT_EXPORT_ENABLED` | `false` | yes | Commit a YAML export after every change |
 | `git_export.path` | `IPM_GIT_EXPORT_PATH` | `<data_dir>/export` | yes | Local git repository; created if missing. Under the systemd unit only `data_dir` is writable: for a folder elsewhere, add it with `systemctl edit ip-manager` (`[Service]` then `ReadWritePaths=/that/folder`) |

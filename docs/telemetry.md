@@ -6,7 +6,7 @@ No Prometheus, Grafana or other monitoring software is involved.
 With telemetry on you get:
 
 - a **24 h traffic** column in the hosts table (download plus upload, sortable);
-- a **host page** (click a hostname) with download and upload over 1 h, 24 h, 7 d or 30 d;
+- a **host page** (click a hostname) with download and upload over 1 h, 24 h, 7 d, 30 d or 1 y;
 - on the **overview**: internet totals and a chart, the busiest hosts and totals per subnet, for the
   last 24 hours;
 - a read-only **JSON API** for your own scripts and tools.
@@ -26,7 +26,8 @@ between two devices in the same subnet is not counted. The UI repeats this under
 
 ## Router setup (in LuCI)
 
-Everything below is done in the router's web interface. Written for OpenWrt 23.05 and 24.10.
+Everything below is done in the router's web interface. The menu names are from current LuCI; older
+releases may name them slightly differently.
 
 1. **Install nlbwmon.** Go to **System › Software** and click **Update lists…**. In **Filter**, type
    `luci-app-nlbwmon`. On the **Available** tab, click **Install…** next to `luci-app-nlbwmon`, then
@@ -68,7 +69,7 @@ off by default, because it needs nlbwmon on the router.
 | Internet interface | `telemetry.wan_interface` | `wan` | The router's name for its internet interface; gives the internet totals |
 | Keep per-minute samples for | `telemetry.minute_days` | 2 | Days. Used by the 1 h and 24 h charts |
 | Keep hourly totals for | `telemetry.hourly_days` | 30 | Days. Used by the 7 d and 30 d charts and the 24 h totals |
-| Keep daily totals for | `telemetry.daily_days` | 365 | Days. For long-term totals through the API |
+| Keep daily totals for | `telemetry.daily_days` | 365 | Days. Used by the 1 y chart and totals |
 
 Each key can also be set in the config file or the environment
 ([configuration](configuration.md)); it is then locked on the Settings page.
@@ -117,7 +118,7 @@ empties the table and compacts the database.
 
 ## API
 
-Read only, JSON. `range` is `1h`, `24h` (default), `7d` or `30d`. Bytes are bytes; rates are bit/s.
+Read only, JSON. `range` is `1h`, `24h` (default), `7d`, `30d` or `1y`. Bytes are bytes; rates are bit/s.
 Times are UTC.
 
 | Endpoint | Returns |

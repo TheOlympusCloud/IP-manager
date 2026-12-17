@@ -18,7 +18,7 @@ subnets and hosts, and writes them to the router's DHCP and DNS.
   existing host or ignore them; nothing is added or deleted without you. Hosts show when the router
   last heard from them, and hosts whose Proxmox guest was deleted are flagged.
 - **Traffic per host**, read straight from the router (OpenWrt with nlbwmon) and kept in the app's own
-  database: a 24 h column in the hosts table, charts per host over 1 h to 30 d, internet totals, the
+  database: a 24 h column in the hosts table, charts per host over 1 h to 1 y, internet totals, the
   busiest hosts and totals per subnet, and a read-only JSON API. No monitoring stack needed.
 - **Git export** (optional): every change commits a YAML copy of the inventory to a git repository.
 - **NetBox import** from CSV exports, for migrating an existing inventory.

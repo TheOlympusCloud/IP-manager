@@ -18,8 +18,8 @@ from .common import con, inv, settings
 bp = Blueprint("traffic", __name__)
 TOKEN_ENDPOINTS = {"traffic.api_totals", "traffic.api_host", "traffic.api_wan"}
 _RATE_UNITS = ((1e9, "Gbit/s"), (1e6, "Mbit/s"), (1e3, "kbit/s"), (1, "bit/s"))
-_AVERAGES = {60: "1-minute", 900: "15-minute", 3600: "hourly"}
-RANGE_LABELS = [("1h", "1 h"), ("24h", "24 h"), ("7d", "7 d"), ("30d", "30 d")]
+_AVERAGES = {60: "1-minute", 900: "15-minute", 3600: "hourly", 86400: "daily"}
+RANGE_LABELS = [("1h", "1 h"), ("24h", "24 h"), ("7d", "7 d"), ("30d", "30 d"), ("1y", "1 y")]
 
 
 def enabled() -> bool:
@@ -65,8 +65,9 @@ def range_arg() -> str:
 def chart_view(chart: tm.Chart) -> dict:
     """What the chart macro draws: SVG paths in a 100 x 100 box, axis labels, and one readout per point."""
     rates = chart.rates()
-    size, unit = _rate_unit(max((max(rx, tx) for _, rx, tx in rates), default=0))
-    top = _nice(max((max(rx, tx) for _, rx, tx in rates), default=0) / size)
+    highest = max((max(rx, tx) for _, rx, tx in rates), default=0)
+    size, unit = _rate_unit(highest)
+    top = _nice(highest / size)
     last = max(len(rates) - 1, 1)
 
     def y(bps: float) -> float:
@@ -75,6 +76,11 @@ def chart_view(chart: tm.Chart) -> dict:
     def path(i: int) -> str:
         return " ".join(f"{'L' if k else 'M'}{k * 100 / last:.2f} {y(p[i]):.2f}" for k, p in enumerate(rates))
 
+    def when(t: float, fmt: str = "%d %b, %H:%M") -> str:
+        if chart.bucket >= 86400:  # daily rows are UTC days: name the day, not a local hour
+            return datetime.fromtimestamp(t, UTC).strftime("%d %b")
+        return _local(t, fmt)
+
     span = chart.now - chart.points[0][0]
     tick = "%H:%M" if span <= 86400 else "%a %H:%M" if span <= 8 * 86400 else "%d %b"
     peak, peak_at = chart.peak()
@@ -82,14 +88,14 @@ def chart_view(chart: tm.Chart) -> dict:
         "down": path(1),
         "up": path(2),
         "y": [f"{top:g}", f"{top / 2:g}", "0"],
-        "x": [_local(chart.points[round(last * k / 4)][0], tick) for k in range(4)] + ["Now"],
+        "x": [when(chart.points[round(last * k / 4)][0], tick) for k in range(4)] + ["Now"],
         "unit": unit,
         "averages": _AVERAGES.get(chart.bucket, f"{chart.bucket}-second"),
-        "points": [[_local(t, "%d %b, %H:%M"), fmt_rate(rx), fmt_rate(tx), y(rx), y(tx)] for t, rx, tx in rates],
+        "points": [[when(t), fmt_rate(rx), fmt_rate(tx), y(rx), y(tx)] for t, rx, tx in rates],
         "rx": chart.rx,
         "tx": chart.tx,
         "peak": fmt_rate(peak) if peak else "",
-        "peak_at": _local(peak_at, "%d %b, %H:%M") if peak else "",
+        "peak_at": when(peak_at) if peak else "",
     }
 
 
@@ -117,7 +123,7 @@ def api_totals():
     return jsonify(
         enabled=enabled(),
         range=range_,
-        since=_iso(now - tm.RANGES[range_][0]),
+        since=_iso(now - tm.RANGES[range_].span),
         until=_iso(now),
         wan={"rx": s["wan"][0], "tx": s["wan"][1]} if s["wan"] else None,
         hosts=[

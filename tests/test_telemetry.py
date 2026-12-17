@@ -252,6 +252,16 @@ def test_a_reading_is_due_when_turned_on_and_the_interval_has_passed(con, settin
     assert not tm.due(settings, T0 + 3600)
 
 
+def test_a_year_reads_the_daily_rows(con, lab):
+    tm.store(con, {NAS: ("10.0.10.10", 8000, 800)}, NOW - 200 * 86400, NOW - 200 * 86400 + 60)
+    with con:
+        con.execute("DELETE FROM traffic WHERE step != 86400")  # long gone at the default retention
+    c = tm.series(con, "1y", NOW, host=lab["nas"], hosts=lab["hosts"])
+    assert c.bucket == 86400 and len(c.points) == 365 and (c.rx, c.tx) == (8000, 800)
+    assert tm.summary(con, lab["hosts"], lab["subnets"], "1y", NOW)["hosts"] == {lab["nas"]["id"]: (8000, 800)}
+    assert tm.summary(con, lab["hosts"], lab["subnets"], "30d", NOW)["hosts"] == {}
+
+
 class Broken:
     def traffic(self):
         raise RuntimeError("boom")
