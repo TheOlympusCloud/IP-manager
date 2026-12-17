@@ -135,7 +135,7 @@ class Inbox:
                 self.con.execute("UPDATE discoveries SET last_seen = ? WHERE mac = ?", (ts, mac))
         return new
 
-    def _grouped(self, status: str) -> list[dict]:
+    def grouped(self, status: str) -> list[dict]:
         """Rows with ``status``, one per MAC: the row from the first source in SOURCES wins, and a
         missing address or DHCP hint is taken from the others."""
         order = list(sources.SOURCES)
@@ -156,7 +156,7 @@ class Inbox:
 
     def pending(self) -> list[dict]:
         """Pending devices, newest first, each with its ``suggestion``."""
-        rows = self._grouped("pending")
+        rows = self.grouped("pending")
         subnets, hosts = self.inv.subnets(), self.inv.hosts()
         for r in rows:
             r["subnet"] = _subnet_of(r["ip"], subnets)
@@ -165,13 +165,13 @@ class Inbox:
         return sorted(rows, key=lambda r: (r["first_seen"], r["id"]), reverse=True)
 
     def ignored(self) -> list[dict]:
-        return sorted(self._grouped("ignored"), key=lambda r: (r["ignored_at"] or "", r["id"]), reverse=True)
+        return sorted(self.grouped("ignored"), key=lambda r: (r["ignored_at"] or "", r["id"]), reverse=True)
 
     def pending_count(self) -> int:
-        return len(self._grouped("pending"))
+        return len(self.grouped("pending"))
 
     def counts(self) -> dict[str, int]:
-        return {"pending": self.pending_count(), "ignored": len(self._grouped("ignored"))}
+        return {"pending": self.pending_count(), "ignored": len(self.grouped("ignored"))}
 
     def get(self, discovery_id: int, status: str = "pending") -> dict | None:
         row = self.con.execute(

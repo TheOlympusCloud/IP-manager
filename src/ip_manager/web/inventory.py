@@ -26,7 +26,7 @@ def overview():
     hosts = mark_online(i.hosts())
     rows = _rows(i, i.subnets(), hosts)
     sy = syncer()
-    found = [d["source"] for d in Inbox(con()).pending()]
+    found = [d["source"] for d in Inbox(con()).grouped("pending")]
     labels = {n: k.label for n, k in sources.SOURCES.items()}
     return render_template(
         "overview.html",
