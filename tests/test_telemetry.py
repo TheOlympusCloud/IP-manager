@@ -5,7 +5,7 @@ from fake_router import FakeRouter
 
 from ip_manager import telemetry as tm
 from ip_manager.sync import Counter, Traffic
-from ip_manager.sync.openwrt import OpenWrtAdapter
+from ip_manager.sync.openwrt import WAN_NAME, OpenWrtAdapter
 
 NAS, CAM = "aa:bb:cc:00:00:10", "16:1f:0c:cf:5f:79"
 T0 = 1_765_998_000  # a whole hour, in UTC
@@ -162,7 +162,7 @@ def test_delete_drops_the_data_and_the_baseline(con, settings):
 
 @pytest.mark.parametrize("value", ["wan", "wan_6", "pppoe-wan"])
 def test_wan_interface_names_are_accepted(value):
-    OpenWrtAdapter(FakeRouter(), wan=value)
+    assert WAN_NAME.fullmatch(value)
 
 
 NOW = T0 + 86400 + 1830  # 30 s into a 15-minute bucket, a day after T0

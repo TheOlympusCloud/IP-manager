@@ -183,8 +183,6 @@ class OpenWrtAdapter(RouterAdapter):
     config_path = "/etc/config/dhcp"
 
     def __init__(self, transport, wan: str = "wan"):
-        if not WAN_NAME.fullmatch(wan):
-            raise AdapterError(f"{wan!r} is not an OpenWrt interface name")
         self.t = transport
         self.wan = wan
 
@@ -212,6 +210,8 @@ class OpenWrtAdapter(RouterAdapter):
         return Leases(parse_leases(parts[0]), parse_neighbours(parts[1]))
 
     def traffic(self) -> Traffic:
+        if not WAN_NAME.fullmatch(self.wan):  # checked here, so a bad name cannot stop the sync
+            raise AdapterError(f"{self.wan!r} is not an OpenWrt interface name. Check telemetry.wan_interface.")
         parts = self.t.run(traffic_cmd(self.wan)).split(SPLIT + "\n")
         if len(parts) != 3:
             raise AdapterError("Unexpected answer from the router while reading traffic counters")

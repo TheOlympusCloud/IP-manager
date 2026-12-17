@@ -235,6 +235,9 @@ def test_traffic_reports_what_nlbw_said_when_it_fails():
         ow.OpenWrtAdapter(router).traffic()
 
 
-def test_wan_interface_name_cannot_inject_commands():
-    with pytest.raises(AdapterError):
-        ow.OpenWrtAdapter(FakeRouter(), wan="wan; reboot")
+def test_a_bad_wan_interface_name_breaks_only_the_traffic_reading():
+    adapter = ow.OpenWrtAdapter(FakeRouter.from_uci(FIXTURE), wan="wan; reboot")  # e.g. from the config file
+    assert adapter.read().entries  # sync keeps working
+    with pytest.raises(AdapterError, match="not an OpenWrt interface name"):
+        adapter.traffic()
+    assert adapter.t.commands == [ow.READ_CMD]  # nothing was sent for the traffic reading
