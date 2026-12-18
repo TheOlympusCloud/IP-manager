@@ -84,18 +84,19 @@ Lists (`tags`, `aliases`) are JSON arrays; a comma-separated string works too. T
 | Method and path | Scope | Does |
 |---|---|---|
 | `GET /subnets` | read | Every subnet |
-| `POST /subnets` | write | Add one: `name`, `cidr`, `vlan`, `gateway`, `dhcp_start`, `dhcp_end`, `notes`, and its [IPv6](ipv6.md): `ipv6_mode` (`""`, `static`, `ula` or `tracked`), `ipv6_prefix` (the /64, for static and ULA) or `ipv6_iface` (the router interface, for tracked) |
+| `POST /subnets` | write | Add one: `name`, `cidr`, `vlan`, `gateway`, `dhcp_start`, `dhcp_end`, `notes`, its [IPv6](ipv6.md): `ipv6_mode` (`""`, `static`, `ula` or `tracked`), `ipv6_prefix` (the /64, for static and ULA) or `ipv6_iface` (the router interface, for tracked), and the [DHCP option](dhcp-options.md) defaults of its reservations, with the same `dhcp_` fields as a host |
 | `GET /subnets/<id>` | read | One subnet |
 | `PATCH /subnets/<id>` | write | Change the fields sent |
 | `DELETE /subnets/<id>` | write | Delete an empty subnet (`409` while it has hosts) |
 | `GET /subnets/<id>/next-free` | read | The first free address outside the DHCP pool: `{"ip": "10.0.10.12"}`, or `null` |
 | `GET /hosts` | read | Every host; filter with `?hostname=`, `?ip=`, `?mac=`, `?subnet_id=`, `?tag=` |
-| `POST /hosts` | write | Add one: `hostname`, `subnet_id`, `ip`, `ipv6` (an [IPv6](ipv6.md) interface ID such as `::10`, or a full address in the subnet's prefix), `mac`, `type` (`static` or `reservation`), `tags`, `aliases`, `notes`, and its [uptime check](uptime.md): `check_ping` (true or false), `check_ports` (a list of TCP ports) |
+| `POST /hosts` | write | Add one: `hostname`, `subnet_id`, `ip`, `ipv6` (an [IPv6](ipv6.md) interface ID such as `::10`, or a full address in the subnet's prefix), `mac`, `type` (`static` or `reservation`), `tags`, `aliases`, `notes`, its [uptime check](uptime.md): `check_ping` (true or false), `check_ports` (a list of TCP ports), and for a reservation its [DHCP options](dhcp-options.md): `dhcp_lease`, `dhcp_gateway`, `dhcp_dns` (a list), `dhcp_boot`, `dhcp_server`, `dhcp_options` (a list such as `["42,10.0.10.1"]`) |
 | `GET /hosts/<id>` | read | One host, with `ipv6_address` (its full IPv6 address, or `null` while unknown), `online`, `last_seen` and `up`: its [uptime check](uptime.md) answers (`true`) or not (`false`); `null` without a check, before its first result or while checks are off. `GET /hosts` has them too |
 | `PATCH /hosts/<id>` | write | Change the fields sent; `tags` and `aliases` replace the whole list |
 | `DELETE /hosts/<id>` | write | Delete it; the router keeps it until the next apply |
 | `POST /hosts/<id>/aliases` | write | Add one DNS alias: `{"name": "jellyfin"}`. One it already has changes nothing |
 | `DELETE /hosts/<id>/aliases/<name>` | write | Remove one alias |
+| `POST /hosts/<id>/wake` | sync | Send it a [Wake-on-LAN](wake-on-lan.md) magic packet: `{"sent": "Sent by the router on br-lan"}`, or `409` with why not |
 | `GET /inbox` | read | Pending devices, each with its vendor, a type guess, what it `announced` over mDNS or SSDP (`name`, `host`, `model`, `via`, or `null`) and a `suggestion`; `?status=ignored` for the ignored ones |
 | `POST /inbox/<id>/approve` | write | Save it as a host. Fields left out come from the suggestion, so no body approves it as suggested |
 | `POST /inbox/<id>/merge` | write | It is an existing host (say, with a new network card): `{"host_id": 4}` |

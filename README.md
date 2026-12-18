@@ -18,6 +18,12 @@ subnets and hosts, and writes them to the router's DHCP and DNS.
   to refresh it; a guess at the device type (phone, camera, IoT…) for new devices; and a warning, with
   the fix for iPhone and Android, when a device uses a private (randomised) MAC that would break its
   reservation.
+- **DHCP options per host** (reservations): lease time, gateway, DNS servers, network boot (PXE file and
+  server) and any other DHCP option, with defaults per subnet. They go in the host's own section on the
+  router and show in the diff like every other change.
+- **Wake-on-LAN** (optional): a Wake button on each host and for the hosts you select, and an API call.
+  The router sends the magic packet on the host's network with `etherwake`; when it cannot, the server
+  sends it itself if it is on that network.
 - **Checks before anything is saved**: no duplicate IPs, MACs or hostnames; every IP inside its subnet;
   static IPs and reservations outside the DHCP pool; valid hostnames. The add form suggests the next
   free address.
@@ -165,6 +171,10 @@ an older script or LuCI made the reservations.
 - [IPv6](docs/ipv6.md): choosing between a ULA, tracked or static prefix, host addresses, what is
   written to the router, and DHCPv6 leases.
 - [Wi-Fi](docs/wifi.md): the Wi-Fi client view, what each field means, and the router package it needs.
+- [DHCP options](docs/dhcp-options.md): lease time, gateway, DNS, network boot and other options per host
+  and per subnet, and what is written to the router.
+- [Wake-on-LAN](docs/wake-on-lan.md): waking hosts through the router, the package it needs, and the
+  fallback from the server.
 - [Uptime checks](docs/uptime.md): ping and TCP checks per host, ping without root in an LXC,
   the flap threshold, and what is kept.
 - [Notifications](docs/notifications.md): channels and their secrets, the events, the rules against

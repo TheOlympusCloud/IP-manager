@@ -90,6 +90,8 @@ this as `/usr/share/rpcd/acl.d/ip-manager.json` on the router:
   tokens, and a login that can list them can act as root.
 - `/tmp/dhcp.leases` is dnsmasq's lease file. If you moved it (`leasefile` under Network › DHCP and DNS),
   list that path instead.
+- `etherwake -i *` is only for [Wake-on-LAN](wake-on-lan.md): it lets the login run `etherwake` with any
+  interface and MAC. Leave it out if you do not use Wake-on-LAN.
 - `wg show all allowed-ips` is only for the [WireGuard peers](import-sources.md#wireguard-peers-wireguard)
   source and prints no keys but the public ones. Do not add `network` to the `uci` list for peer names:
   `/etc/config/network` holds the WireGuard private keys.
@@ -142,6 +144,7 @@ certificate check fails with it. You have two options:
 | Traffic | `file read /proc/sys/kernel/random/boot_id`, `file exec /usr/sbin/nlbw -c json -g mac,ip`, `network.interface dump` and `network.device status` of the internet interface |
 | Wi-Fi clients | `iwinfo devices`, then `iwinfo info` and `iwinfo assoclist` per interface |
 | WireGuard peers | `file exec /usr/bin/wg show all allowed-ips` |
+| Wake-on-LAN | `network.interface dump`, then `file exec /usr/bin/etherwake -i <device> <MAC>` |
 
 Changes are staged in the app's own rpcd session, so unsaved edits in LuCI or from the `uci` command
 are never committed with them. Edits staged with the `uci` command still stop the apply, as over SSH,
@@ -176,6 +179,9 @@ config domain 'ipm_nas_AAAA'        # the IPv6 address of nas
 ```
 
 A reservation with an IPv6 address also gets `option hostid`. See [IPv6](ipv6.md#what-is-written-to-the-router).
+A reservation with [DHCP options](dhcp-options.md#what-is-written-to-the-router) also gets `leasetime`,
+`networkid` and a `dhcp_option` list, and one that boots from the network a `config boot` section named
+after it (`ipm_<name>_PXE`), which is written and deleted with it.
 
 These sections belong to the app: an edit made to them in LuCI is overwritten at the next apply.
 Everything else in the file is left as it is: the dnsmasq options, the pools, and reservations made
@@ -256,6 +262,13 @@ With `wireguard.enabled` on, the WireGuard peers source reads `wg show all allow
 the private keys stay there, in one SSH call. It only reads. See
 [import sources](import-sources.md#wireguard-peers-wireguard).
 
+### Wake-on-LAN
+
+To [wake a host](wake-on-lan.md), the adapter reads `ubus call network.interface dump`, picks the
+interface whose IPv4 network has the host's address, and runs `etherwake -i <its device> <MAC>` on the
+router, in two SSH calls. Without the `etherwake` package it says so, and the app may send the packet
+itself.
+
 ### Limits
 
 - DHCPv6 reservations rely on odhcpd, OpenWrt's default; see [IPv6](ipv6.md#host-addresses) for when it matches a client.
@@ -271,15 +284,16 @@ An adapter is a class that implements `ip_manager.sync.RouterAdapter`:
 |---|---|
 | `test() -> str` | Connect and return a short description (shown in Settings) |
 | `read() -> RouterState` | Return the entries the app manages, the foreign entries (with a router-side ID each), a raw copy of the config for the backup, and whether the router has unsaved changes |
-| `render(entries) -> str` | The managed part of the config in the router's own syntax; the Sync page diffs two renders. Entries are `reservation`, `dns`, `dns6` and `cname` (an alias: `name` points to `target`, `ip` is empty) |
+| `render(entries) -> str` | The managed part of the config in the router's own syntax; the Sync page diffs two renders. Entries are `reservation`, `dns`, `dns6` and `cname` (an alias: `name` points to `target`, `ip` is empty). A reservation may have a `leasetime`, `options` (DHCP options as `code,value` items, separated by spaces, such as `3,10.0.10.254 42,10.0.10.1`) and `boot` (a boot file, then `,<next server>` when another server has it); see [DHCP options](dhcp-options.md) |
 | `apply(state, desired, remove, dry_run) -> list[str]` | Make the managed entries equal `desired`, delete the foreign IDs in `remove`, and return the steps for the history. Raise `AdapterError(message, changed=...)` on failure |
 | `leases() -> Leases` | The router's current DHCP leases (`Lease(mac, ip, hostname)`, IPv4 or IPv6) and the `(mac, ip)` pairs it heard from in the last few seconds, and optionally `prefixes` as above. Feeds the inbox and "last seen"; see [import sources](import-sources.md) |
 | `prefixes() -> dict` | The global IPv6 /64 each router interface has now, by interface name. Feeds subnets that track a prefix; called only when one does |
 | `wifi() -> list[Station]` | The devices on the router's access points now: MAC, interface, radio, SSID, band, channel, signal (dBm), the last download and upload link rates (kbit/s), seconds connected and milliseconds idle. Feeds the [Wi-Fi view](wifi.md) and "last seen" |
 | `wireguard() -> list[Peer]` | The WireGuard peers set up on the router: interface, public key, description if known, and the IPv4 and IPv6 tunnel addresses (the first single address among the allowed IPs). Feeds the WireGuard peers source |
+| `wake(mac, ip) -> str` | Send a Wake-on-LAN magic packet for `mac` on the router's network that `ip` is in, and say how it went out. See [Wake-on-LAN](wake-on-lan.md) |
 | `traffic() -> Traffic` | Byte counters per device (`Counter(mac, ip, rx, tx)`: received and sent since the counter started, `mac` empty when unknown), the internet interface's `(rx, tx)` or `None`, and a `boot` string that changes when the router restarts. Feeds the telemetry; counters may start over at any time. See [telemetry](telemetry.md) |
 
-`leases()`, `traffic()`, `prefixes()`, `wifi()` and `wireguard()` raise `Unsupported` in the base class, so an adapter that cannot do them
+`leases()`, `traffic()`, `prefixes()`, `wifi()`, `wireguard()` and `wake()` raise `Unsupported` in the base class, so an adapter that cannot do them
 leaves them out. The app then says the router cannot do it, and nothing else depends on it.
 
 Register it in `ADAPTERS` in `ip_manager/sync/__init__.py` with a label and a factory that builds it

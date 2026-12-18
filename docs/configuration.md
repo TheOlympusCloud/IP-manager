@@ -41,6 +41,8 @@ IP Manager reads its settings from four places. The first one that has a value w
 | `leases.interval` | `IPM_LEASES_INTERVAL` | `5` | yes | Minutes between router lease scans; `0` scans only on demand |
 | `leases.ipv6` | `IPM_LEASES_IPV6` | `false` | yes | Also read odhcpd's DHCPv6 leases, the IPv6 neighbour table and the router's IPv6 prefixes at each lease scan, see [IPv6](ipv6.md) |
 | `wifi.enabled` | `IPM_WIFI_ENABLED` | `false` | yes | Also read the devices on the router's Wi-Fi at each lease scan, for the [Wi-Fi view](wifi.md) and "last seen". Needs `leases.enabled` |
+| `wol.enabled` | `IPM_WOL_ENABLED` | `false` | yes | [Wake-on-LAN](wake-on-lan.md) buttons for hosts and the wake API call; the router sends the packet with `etherwake` |
+| `wol.local` | `IPM_WOL_LOCAL` | `true` | yes | When the router cannot send a magic packet, send it from this server if it has an address in the host's subnet |
 | `docker.url` | `IPM_DOCKER_URL` | none | yes | Docker, Podman or Portainer API: `unix:///var/run/docker.sock`, `http://<socket proxy>:2375` or `https://<portainer>:9443/api/endpoints/<id>/docker`. Empty means no Docker import, see [import sources](import-sources.md#docker-docker) |
 | `docker.token_file` | `IPM_DOCKER_TOKEN_FILE` | `<data_dir>/docker-token` | no | File with a Portainer access token, mode 0600; or the token itself in `IPM_DOCKER_TOKEN`. Optional; sent over `https://` only |
 | `docker.verify_tls` | `IPM_DOCKER_VERIFY_TLS` | `true` | yes | Check the API's TLS certificate (`https://` addresses) |
