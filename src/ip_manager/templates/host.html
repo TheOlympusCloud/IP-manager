@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import icon, type_badge, source, chart, traffic_note, amount, private_mac_note, uptime_dot %}
+{% from "_macros.html" import icon, type_badge, source, chart, traffic_note, amount, private_mac_note, uptime_dot, signal %}
 {% set active = "hosts" %}
 {% block title %}{{ host.hostname }}{% endblock %}
 {% block main %}
@@ -20,6 +20,32 @@
   {% if host.aliases %}<div><dt>DNS aliases</dt><dd class="mono">{% for a in host.aliases.split(",") %}{{ a }}{% if domain %}.{{ domain }}{% endif %}{{ ", " if not loop.last }}{% endfor %}</dd></div>{% endif %}
 </dl>
 {% if private %}<div style="margin-top:var(--space-5)">{{ private_mac_note("Then reconnect it: it shows up in the inbox with its real MAC. Merge it into " ~ host.hostname ~ " to move the reservation to that MAC.") }}</div>{% endif %}
+
+{% if wifi %}
+<section class="section" style="margin-top:var(--space-8)" id="wifi">
+  <div class="section-head"><h2>Wi-Fi</h2>{% if wifi.at %}<span class="subtle" style="font-size:var(--text-sm)">read {{ wifi.at|ago }} · <a href="{{ url_for('wifi.page') }}">every Wi-Fi device</a></span>{% endif %}</div>
+  {% if not wifi.ok %}<div class="banner banner-warn" style="margin-bottom:var(--space-3)">{{ icon('alert') }}<div class="banner-body"><b>The last Wi-Fi read failed {{ wifi.failed_at|ago }}.</b> <span class="mono">{{ wifi.error }}</span></div></div>{% endif %}
+  {% if station %}
+  {% macro rate(kbit) %}{% set r = (kbit|kbits).split() %}{% if r %}{{ r[0] }} <small>{{ r[1] }}</small>{% else %}<span class="subtle">—</span>{% endif %}{% endmacro %}
+  <div class="panel panel-pad stack" style="gap:var(--space-5)">
+    <div class="traffic-stats">
+      <div class="traffic-stat"><div class="fact-label">Signal</div><b>{% if station.signal is not none %}{{ station.signal }} <small>dBm, {{ wifi_level(station.signal) }}</small>{% else %}<span class="subtle">—</span>{% endif %}</b></div>
+      <div class="traffic-stat"><div class="fact-label">Link rate down</div><b>{{ rate(station.rx_rate) }}</b></div>
+      <div class="traffic-stat"><div class="fact-label">Link rate up</div><b>{{ rate(station.tx_rate) }}</b></div>
+      <div class="traffic-stat"><div class="fact-label">Connected for</div><b>{{ station.connected|duration or "—" }}</b></div>
+    </div>
+    <dl class="kv-inline">
+      <div><dt>Network</dt><dd>{{ station.ssid or "Hidden network" }}</dd></div>
+      <div><dt>Band</dt><dd>{{ station.band or "—" }}{% if station.channel %}, channel {{ station.channel }}{% endif %}</dd></div>
+      <div><dt>Access point</dt><dd>{{ router_name }} <span class="mono subtle">{{ station.radio ~ " · " if station.radio }}{{ station.ifname }}</span></dd></div>
+      {% if station.inactive is not none %}<div><dt>Idle</dt><dd>{{ (station.inactive // 1000)|duration }}</dd></div>{% endif %}
+    </dl>
+  </div>
+  {% else %}
+  <div class="panel panel-pad"><span class="muted">{% if not host.mac %}It has no MAC address, so no Wi-Fi device can be matched to it.{% elif wifi.at %}Not on the router's Wi-Fi at the last read: wired, offline, or on another access point.{% else %}The router's Wi-Fi has not been read yet. It is read with the leases.{% endif %}</span></div>
+  {% endif %}
+</section>
+{% endif %}
 
 <section class="section" style="margin-top:var(--space-8)" id="uptime">
   <div class="section-head"><h2>Uptime</h2>

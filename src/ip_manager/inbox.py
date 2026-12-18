@@ -23,7 +23,7 @@ from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from . import audit, db, devices, notify, sources
+from . import audit, db, devices, notify, sources, wifi
 from . import validation as val
 from .config import Config
 from .db import Settings, now
@@ -185,7 +185,8 @@ class Inbox:
                         )
             for mac, ip in report.seen:
                 self.con.execute("UPDATE hosts SET last_seen = ? WHERE mac = ?", (ts, mac))
-                self.con.execute("UPDATE hosts SET last_seen = ? WHERE mac IS NULL AND ip = ?", (ts, ip))
+                if ip:  # "" for a Wi-Fi client, known by its MAC only
+                    self.con.execute("UPDATE hosts SET last_seen = ? WHERE mac IS NULL AND ip = ?", (ts, ip))
                 self.con.execute("UPDATE discoveries SET last_seen = ? WHERE mac = ?", (ts, mac))
         return new
 
@@ -316,6 +317,8 @@ def scan(
             try:
                 report = kind.make(settings, adapter).scan()
                 new = Inbox(con).record(name, report)
+                if report.wifi is not None or report.wifi_error:
+                    wifi.save(settings, report.wifi, report.wifi_error)
                 result = {"ok": True, "found": len(report.devices), "new": len(new)}
                 notify_new(con, settings, kind.label, new)
                 if kind.reports_seen:

@@ -7,6 +7,7 @@ It keeps /etc/config/dhcp as UCI sections, stages ``uci batch`` edits until
 from __future__ import annotations
 
 import copy
+import json
 import shlex
 
 from ip_manager.sync import AdapterError
@@ -32,6 +33,7 @@ class FakeRouter:
         self.boot_id = "boot-1"
         self.nlbw: str | None = None  # what `nlbw -c json -g mac,ip` prints; None: nlbwmon is not installed
         self.wan_bytes: tuple[int, int] | None = None  # rx and tx of the internet interface; None: no such interface
+        self.wifi: dict | None = None  # {ifname: (iwinfo info, iwinfo assoclist)}; None: rpcd-mod-iwinfo missing
 
     @classmethod
     def from_uci(cls, text: str) -> FakeRouter:
@@ -79,6 +81,13 @@ class FakeRouter:
             nlbw = ow.NO_NLBW + "\n" if self.nlbw is None else self.nlbw
             wan = "".join(f"{n}\n" for n in self.wan_bytes or ())
             return f"{self.boot_id}\n{ow.SPLIT}\n{nlbw}\n{ow.SPLIT}\n{wan}"
+        if command == ow.WIFI_CMD:
+            if self.wifi is None:
+                return ow.NO_IWINFO + "\n"
+            return "".join(
+                f"{ow.SPLIT}\n{d}\n{json.dumps(info)}\n{ow.PART}\n{json.dumps(assoc)}\n"
+                for d, (info, assoc) in self.wifi.items()
+            )
         if command == ow.TEST_CMD:
             return "OpenWrt 24.10.0 r28427\n"
         if command == ow.BATCH_CMD:
@@ -126,3 +135,196 @@ class FakeRouter:
             else:
                 raise AdapterError(f"uci: unknown batch command {verb}")
         self.staged = work
+
+
+# Two access points and a client link (skipped): what rpcd-mod-iwinfo answers on a dual-band router.
+WIFI = {
+    "phy0-ap0": (
+        {"phy": "phy0", "ssid": "Home", "mode": "Master", "channel": 6, "frequency": 2437},
+        {
+            "results": [
+                {
+                    "mac": "AA:BB:CC:00:00:10",
+                    "signal": -48,
+                    "noise": -95,
+                    "inactive": 1200,
+                    "connected_time": 3725,
+                    "rx": {"rate": 144400, "mhz": 20},
+                    "tx": {"rate": 72200, "mhz": 20},
+                }
+            ]
+        },
+    ),
+    "phy1-ap0": (
+        {"phy": "phy1", "ssid": "Home", "mode": "Master", "channel": 36, "frequency": 5180},
+        {
+            "results": [
+                {
+                    "mac": "16:1F:0C:CF:5F:79",
+                    "signal": -75,
+                    "inactive": 40,
+                    "connected_time": 60,
+                    "rx": {"rate": 6000},
+                    "tx": {"rate": 866700},
+                }
+            ]
+        },
+    ),
+    "phy1-sta0": (
+        {"phy": "phy1", "ssid": "Upstream", "mode": "Client", "frequency": 5180},
+        {"results": [{"mac": "02:00:00:00:00:01", "signal": -60}]},
+    ),
+}
+
+
+class FakeUbus:
+    """rpcd behind uhttpd as the ubus adapter sees it, over a FakeRouter's state. Staged uci changes
+    belong to this session, as in rpcd; other sessions and the uci command are only file sizes."""
+
+    def __init__(self, router: FakeRouter | None = None):
+        self.router = router or FakeRouter()
+        self.session = "f" * 32
+        self.staged: dict | None = None
+        self.calls: list[tuple[str, str, dict]] = []
+        self.sessions: dict[str, int] = {}  # another session's dir under /var/run/rpcd: size of its dhcp changes
+        self.cli_staged: int | None = None  # size of /tmp/.uci/dhcp; None: no such folder
+        self.lease_path = "/tmp/dhcp.leases"
+        self.has_ip = True  # the `ip` command is installed
+        self.arp = ""  # /proc/net/arp
+        self.denied: set[tuple[str, str]] = set()  # calls the ACL refuses
+        self.fail_on: tuple[str, str] | None = None
+
+    def call(self, obj: str, method: str, params: dict | None = None) -> dict:
+        from ip_manager.sync.ubus import OBJECT_NOT_FOUND, PERMISSION_DENIED, UbusError
+
+        params = params or {}
+        self.calls.append((obj, method, params))
+        if (obj, method) in self.denied:
+            raise UbusError(f"ubus {obj} {method}: permission denied", PERMISSION_DENIED)
+        if (obj, method) == self.fail_on:
+            raise UbusError(f"ubus {obj} {method}: unknown error", 9)
+        handler = getattr(self, f"_{obj.replace('.', '_')}_{method}", None)
+        if handler is None:
+            raise UbusError(f"ubus {obj} {method}: Object not found", OBJECT_NOT_FOUND)
+        return handler(params)
+
+    def _missing(self, what: str):
+        from ip_manager.sync.ubus import NOT_FOUND, UbusError
+
+        return UbusError(f"{what}: not found", NOT_FOUND)
+
+    def _work(self) -> dict:
+        return copy.deepcopy(self.staged if self.staged is not None else self.router.sections)
+
+    def _system_board(self, p):
+        return {"model": "Xiaomi AX3600", "release": {"description": "OpenWrt 24.10.0 r28427"}}
+
+    def _uci_get(self, p):
+        assert p["config"] == "dhcp"
+        return {
+            "values": {
+                sid: {".anonymous": sid.startswith("cfg"), ".name": sid, ".index": i, **sec}
+                for i, (sid, sec) in enumerate(self._work().items())
+            }
+        }
+
+    def _uci_delete(self, p):
+        work = self._work()
+        if p["section"] not in work:
+            raise self._missing(f"uci delete {p['section']}")
+        del work[p["section"]]
+        self.staged = work
+
+    def _uci_add(self, p):
+        work = self._work()
+        work[p["name"]] = {".type": p["type"], **p["values"]}
+        self.staged = work
+        return {"section": p["name"]}
+
+    def _uci_changes(self, p):
+        if self.staged is None:
+            return {}
+        cur = self.router.sections
+        return {
+            "changes": [["set", k] for k in sorted(cur.keys() | self.staged.keys()) if cur.get(k) != self.staged.get(k)]
+        }
+
+    def _uci_revert(self, p):
+        self.staged = None
+
+    def _uci_commit(self, p):
+        if self.staged is not None:
+            self.router.sections, self.staged = self.staged, None
+
+    def _file_read(self, p):
+        files = {
+            "/etc/config/dhcp": self.router.config_file(),
+            self.lease_path: self.router.lease_file,
+            "/proc/sys/kernel/random/boot_id": self.router.boot_id + "\n",
+        }
+        if p["path"] not in files:
+            raise self._missing(p["path"])
+        return {"data": files[p["path"]]}
+
+    def _file_list(self, p):
+        path = p["path"]
+        if path == "/var/run/rpcd":
+            names = ["sessions", "uci-" + self.session, *self.sessions]
+            return {"entries": [{"name": n, "type": "directory", "size": 60} for n in names]}
+        if path == "/var/run/rpcd/uci-" + self.session:
+            return {"entries": [{"name": "dhcp", "type": "file", "size": 99 if self.staged else 0}]}
+        if path.startswith("/var/run/rpcd/") and path.rsplit("/", 1)[1] in self.sessions:
+            return {"entries": [{"name": "dhcp", "type": "file", "size": self.sessions[path.rsplit("/", 1)[1]]}]}
+        if path == "/tmp/.uci" and self.cli_staged is not None:
+            return {"entries": [{"name": "dhcp", "type": "file", "size": self.cli_staged}]}
+        raise self._missing(path)
+
+    def _file_exec(self, p):
+        from ip_manager.sync.ubus import PERMISSION_DENIED, UbusError
+
+        cmd, args = p["command"], tuple(p.get("params") or ())
+        if cmd == "/etc/init.d/dnsmasq" and args == ("reload",):
+            if self.fail_on == ("exec", "reload"):
+                return {"code": 1, "stderr": "dnsmasq: syntax error"}
+            self.router.reloads += 1
+            return {"code": 0}
+        if cmd == "/sbin/ip" and args in (("-4", "neigh", "show"), ("-6", "neigh", "show")):
+            if not self.has_ip:
+                raise self._missing(cmd)
+            return {"code": 0, "stdout": self.router.neighbours if args[0] == "-4" else self.router.neighbours6}
+        if (cmd, args) == ("/bin/cat", ("/proc/net/arp",)):
+            return {"code": 0, "stdout": self.arp}
+        if cmd == "/usr/sbin/nlbw" and args == ("-c", "json", "-g", "mac,ip"):
+            if self.router.nlbw is None:
+                raise self._missing(cmd)
+            return {"code": 0, "stdout": self.router.nlbw}
+        raise UbusError(f"ubus file exec {cmd}: permission denied", PERMISSION_DENIED)
+
+    def _dhcp_ipv6leases(self, p):
+        from ip_manager.sync.ubus import OBJECT_NOT_FOUND, UbusError
+
+        if not self.router.ipv6_leases:
+            raise UbusError("ubus dhcp ipv6leases: Object not found", OBJECT_NOT_FOUND)
+        return json.loads(self.router.ipv6_leases)
+
+    def _network_interface_dump(self, p):
+        return json.loads(self.router.interfaces) if self.router.interfaces else {"interface": []}
+
+    def _network_device_status(self, p):
+        if self.router.wan_bytes is None:
+            raise self._missing(p["name"])
+        rx, tx = self.router.wan_bytes
+        return {"statistics": {"rx_bytes": rx, "tx_bytes": tx}}
+
+    def _iwinfo_devices(self, p):
+        from ip_manager.sync.ubus import OBJECT_NOT_FOUND, UbusError
+
+        if self.router.wifi is None:
+            raise UbusError("ubus iwinfo devices: Object not found", OBJECT_NOT_FOUND)
+        return {"devices": list(self.router.wifi)}
+
+    def _iwinfo_info(self, p):
+        return self.router.wifi[p["device"]][0]
+
+    def _iwinfo_assoclist(self, p):
+        return self.router.wifi[p["device"]][1]

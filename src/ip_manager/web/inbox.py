@@ -50,11 +50,8 @@ def page():
 
 @bp.post("/inbox/scan")
 def scan_now():
-    back = (
-        redirect(url_for("settings.page") + "#import")
-        if request.form.get("back") == "settings"
-        else redirect(url_for("inbox.page"))
-    )
+    pages = {"settings": url_for("settings.page") + "#import", "wifi": url_for("wifi.page")}
+    back = redirect(pages.get(request.form.get("back", ""), url_for("inbox.page")))
     try:
         results = scan(con(), settings(), ext()["adapter"], only=request.form.get("source") or None)
     except SourceError as e:

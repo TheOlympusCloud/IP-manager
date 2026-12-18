@@ -109,6 +109,7 @@ def secret_files(config: Config) -> dict[str, Path]:
         "router.key": config.data_path("router.key_file", "ssh/id_ed25519"),
         "router.known_hosts": config.data_path("router.known_hosts", "ssh/known_hosts"),
         "proxmox.token": config.data_path("proxmox.token_secret_file", "proxmox-token"),
+        "router.ubus_password": config.data_path("router.ubus_password_file", "ubus-password"),
     }
     files["router.key.pub"] = files["router.key"].with_name(files["router.key"].name + ".pub")
     if config.get("api_token_file"):

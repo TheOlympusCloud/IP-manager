@@ -9,7 +9,7 @@ import time
 
 from flask import Blueprint, Response, abort, flash, jsonify, redirect, render_template, request, url_for
 
-from .. import devices, netbox, sources, uptime
+from .. import devices, netbox, sources, uptime, wifi
 from .. import telemetry as tm
 from .. import validation as val
 from ..inbox import Inbox
@@ -44,6 +44,8 @@ def overview():
     unknown = sum(states.get(h["id"], {}).get("up") is None for h in checked)
     last = settings().state("uptime.status")
     found = [d["source"] for d in Inbox(con()).grouped("pending")]
+    snap = wifi.snapshot(settings())
+    on_wifi = list(snap["clients"].values()) if snap else []
     labels = {n: k.label for n, k in sources.SOURCES.items()}
     return render_template(
         "overview.html",
@@ -59,6 +61,7 @@ def overview():
         total=sum(u["size"] for _, u in rows),
         used=sum(u["used"] for _, u in rows),
         traffic=traffic,
+        wifi={"snap": snap, "count": len(on_wifi), "groups": wifi.groups(on_wifi)} if snap else None,
         uptime={
             "checked": len(checked),
             "down": sorted(down, key=lambda x: x[1]["since"]),
@@ -209,6 +212,7 @@ def _render_hosts(drawer=None, form=None, problems=(), host=None):
         traffic=traffic,
         traffic_max=max((traffic or {}).values(), default=0) or 1,
         states=uptime.states(con()),
+        wifi=wifi.snapshot(settings()),
     )
     return page, 422 if val.errors(problems) else 200
 
@@ -236,6 +240,7 @@ def host_detail(host_id: int):
             "threshold": settings().get("uptime.flap_threshold"),
             "status": settings().state("uptime.status"),
         }
+    snap = wifi.snapshot(settings())
     return render_template(
         "host.html",
         host=mark_online([host])[0],
@@ -244,6 +249,9 @@ def host_detail(host_id: int):
         ranges=RANGE_LABELS,
         status=settings().state("telemetry.status"),
         check=check,
+        wifi=snap,
+        station=snap["clients"].get(host["mac"]) if snap and host["mac"] else None,
+        router_name=settings().get("router.name"),
     )
 
 

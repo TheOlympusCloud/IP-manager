@@ -1,11 +1,11 @@
 {% extends "base.html" %}
-{% from "_macros.html" import icon, type_badge, source, empty_art, csrf, traffic_note, uptime_dot %}
+{% from "_macros.html" import icon, type_badge, source, empty_art, csrf, traffic_note, uptime_dot, signal %}
 {% set active = "hosts" %}
 {% block title %}Hosts{% endblock %}
 {% block main %}
 <main class="page">
 <div class="page-head"><div><h1>Hosts</h1>{% if total %}<p>{{ total }} host{{ "s" if total != 1 }} across {{ subnets|length }} subnet{{ "s" if subnets|length != 1 }}</p>{% endif %}</div>
-  {% if total %}<div class="row"><a class="btn" href="{{ url_for('inventory.hosts_export', **request.args) }}">{{ icon('download') }}Export</a>
+  {% if total %}<div class="row">{% if wifi %}<a class="btn" href="{{ url_for('wifi.page') }}">{{ icon('wifi') }}Wi-Fi</a>{% endif %}<a class="btn" href="{{ url_for('inventory.hosts_export', **request.args) }}">{{ icon('download') }}Export</a>
     {% if can_edit %}<a class="btn" href="{{ url_for('inventory.hosts_import') }}">{{ icon('upload') }}Import</a><a class="btn btn-primary" href="{{ url_for('inventory.host_new') }}">{{ icon('plus') }}Add host</a>{% endif %}</div>{% endif %}</div>
 
 {% if total %}
@@ -38,7 +38,7 @@
   <th{% if sort == "hostname" %} aria-sort="ascending"{% endif %}><a href="{{ url_for('inventory.hosts', **dict(args, sort='hostname')) }}" style="color:inherit">Hostname</a></th>
   <th>FQDN</th>
   <th{% if sort == "ip" %} aria-sort="ascending"{% endif %}><a href="{{ url_for('inventory.hosts', **dict(args, sort='ip')) }}" style="color:inherit">IP</a></th>
-  <th>MAC</th><th>Vendor</th><th>Subnet</th><th>Type</th><th>Source</th><th>Last seen</th><th>Tags</th>
+  <th>MAC</th><th>Vendor</th><th>Subnet</th><th>Type</th><th>Source</th><th>Last seen</th>{% if wifi %}<th title="At the last read of the router's Wi-Fi clients">Wi-Fi</th><th>Signal</th>{% endif %}<th>Tags</th>
   {% if traffic is not none %}<th class="col-num"{% if sort == "traffic" %} aria-sort="descending"{% endif %}><a href="{{ url_for('inventory.hosts', **dict(args, sort='traffic')) }}" style="color:inherit" title="Download plus upload through the router, last 24 hours">24 h traffic</a></th>{% endif %}</tr></thead>
 <tbody>
 {% for h in hosts %}<tr>
@@ -52,6 +52,8 @@
 <td data-m="meta">{{ type_badge(h.type) }}<span class="subtle m-only"> · {{ h.subnet_name }}</span></td>
 <td>{{ source(h.source) }}{% if h.missing_since %} <span class="badge-soft badge badge-warn" title="Its import source stopped reporting it {{ h.missing_since|ago }}. Delete the host if it is gone for good.">Missing</span>{% endif %}</td>
 <td data-m="end2">{% if h.online %}<span class="online"><i class="dot dot-ok"></i>Online</span>{% elif h.last_seen %}<span class="online muted"><i class="dot dot-off"></i>{{ h.last_seen|ago }}</span>{% else %}<span class="subtle">—</span>{% endif %}</td>
+{% if wifi %}{% set st = wifi.clients.get(h.mac) if h.mac else none %}<td>{% if st %}{{ st.ssid or "Hidden network" }}{% if st.band %} <span class="subtle">· {{ st.band }}</span>{% endif %}{% else %}<span class="subtle">—</span>{% endif %}</td>
+<td>{% if st %}{{ signal(st.signal) }}{% else %}<span class="subtle">—</span>{% endif %}</td>{% endif %}
 <td>{% for t in h.tags.split(',') if t %}<span class="tag">{{ t }}</span> {% endfor %}</td>
 {% if traffic is not none %}{% set n = traffic.get(h.id, 0) %}<td class="col-num">{% if n %}<span class="bw"><span class="num">{{ n|bytes }}</span><span class="bw-bar"><i style="width:{{ (n / traffic_max * 100)|round|int }}%"></i></span></span>{% else %}<span class="subtle">—</span>{% endif %}</td>{% endif %}</tr>
 {% endfor %}

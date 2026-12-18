@@ -66,6 +66,23 @@ class Counter:
     tx: int  # bytes it sent (upload)
 
 
+@dataclass(frozen=True)
+class Station:
+    """A device connected to one of the router's Wi-Fi access points."""
+
+    mac: str
+    ifname: str  # the access point's interface, e.g. phy1-ap0
+    radio: str = ""  # its radio, e.g. phy1
+    ssid: str = ""
+    band: str = ""  # "2.4 GHz", "5 GHz", "6 GHz" or "" when unknown
+    channel: int | None = None
+    signal: int | None = None  # dBm, as the access point hears the device
+    rx_rate: int | None = None  # kbit/s of the last frame the device received (download)
+    tx_rate: int | None = None  # kbit/s of the last frame it sent (upload)
+    connected: int | None = None  # seconds since it connected
+    inactive: int | None = None  # milliseconds since the access point last heard from it
+
+
 @dataclass
 class Traffic:
     counters: list[Counter]  # per device and address; they may start again from zero at any time
@@ -119,18 +136,29 @@ class RouterAdapter:
         """The global IPv6 /64 each router interface has now, by interface name. Feeds tracked subnets."""
         raise Unsupported(f"{self.label} cannot report its IPv6 prefixes")
 
+    def wifi(self) -> list[Station]:
+        """The devices connected to the router's Wi-Fi now. Feeds the Wi-Fi view and "last seen"."""
+        raise Unsupported(f"{self.label} cannot list its Wi-Fi clients")
+
 
 def _openwrt(settings: Settings) -> RouterAdapter:
-    from .openwrt import OpenWrtAdapter
+    from .openwrt import OpenWrtAdapter, OpenWrtUbusAdapter
+
+    args = settings.get("telemetry.wan_interface"), settings.get("leases.ipv6")
+    transport = settings.get("router.transport")
+    if transport == "ubus":
+        from .ubus import UbusTransport
+
+        return OpenWrtUbusAdapter(UbusTransport.from_settings(settings), *args)
+    if transport != "ssh":
+        raise AdapterError(f"Unknown router transport {transport!r}: use ssh or ubus")
     from .ssh import SSHTransport
 
-    return OpenWrtAdapter(
-        SSHTransport.from_settings(settings), settings.get("telemetry.wan_interface"), settings.get("leases.ipv6")
-    )
+    return OpenWrtAdapter(SSHTransport.from_settings(settings), *args)
 
 
 ADAPTERS: dict[str, tuple[str, Callable[[Settings], RouterAdapter]]] = {
-    "openwrt": ("OpenWrt (SSH + UCI)", _openwrt),
+    "openwrt": ("OpenWrt (UCI over SSH or ubus)", _openwrt),
 }
 
 

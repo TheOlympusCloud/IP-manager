@@ -153,6 +153,16 @@
     showV6();
   }
 
+  // Router settings: only the fields of the chosen transport
+  var transport = $("[data-transport]");
+  if (transport) {
+    var showTransport = function () {
+      $$("[data-for-transport]").forEach(function (el) { el.hidden = el.dataset.forTransport !== transport.value; });
+    };
+    transport.addEventListener("change", showTransport);
+    showTransport();
+  }
+
   // Host form: next free IP and inline validation
   var form = $("[data-host-form]");
   if (!form) return;

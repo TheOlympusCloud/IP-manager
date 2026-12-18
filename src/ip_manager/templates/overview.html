@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import icon, badge, usage_bar, amount, chart, traffic_note %}
+{% from "_macros.html" import icon, badge, usage_bar, amount, chart, traffic_note, wifi_groups %}
 {% set active = "overview" %}
 {% block title %}Overview{% endblock %}
 {% block main %}
@@ -45,6 +45,14 @@
   {%- endfor %}</div>
   {% elif not uptime.unknown and not uptime.failed %}<p class="muted"><span class="online"><i class="dot dot-ok"></i>Every checked host answers.</span></p>{% endif %}
   {% if uptime.unknown %}<p class="muted"{% if uptime.down %} style="margin-top:var(--space-3)"{% endif %}><span class="online"><i class="dot"></i>{{ "No host is down. " if not uptime.down }}{{ uptime.unknown }} host{{ "s" if uptime.unknown != 1 }} with no result yet: the first check has not run, or this server may not send pings (see <a href="{{ url_for('settings.page') }}#uptime">Settings</a>).</span></p>{% endif %}
+</section>
+{% endif %}
+
+{% if wifi %}
+<section class="section" style="margin-top:var(--space-8)" id="wifi">
+  <div class="section-head"><h2>Wi-Fi</h2><span class="subtle" style="font-size:var(--text-sm)">{% if wifi.snap.at %}{{ wifi.count }} device{{ "s" if wifi.count != 1 }}, read {{ wifi.snap.at|ago }} · {% endif %}<a href="{{ url_for('wifi.page') }}">Open Wi-Fi</a></span></div>
+  {% if not wifi.snap.ok %}<p class="error-text" style="margin-bottom:var(--space-3)">{{ icon('alert', 'icon-sm') }}<span>The last Wi-Fi read failed {{ wifi.snap.failed_at|ago }}: <span class="mono">{{ wifi.snap.error }}</span></span></p>{% endif %}
+  {% if wifi.groups %}{{ wifi_groups(wifi.groups) }}{% elif wifi.snap.at %}<p class="muted">No device was on Wi-Fi at the last read.</p>{% else %}<p class="muted">Not read yet: it happens at the next lease scan.</p>{% endif %}
 </section>
 {% endif %}
 

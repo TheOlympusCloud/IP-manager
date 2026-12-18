@@ -1,4 +1,5 @@
-"""OpenWrt adapter: DHCP reservations and DNS records in /etc/config/dhcp, written with UCI over SSH.
+"""OpenWrt adapter: DHCP reservations and DNS records in /etc/config/dhcp, written with UCI over SSH,
+or over ubus (rpcd's JSON-RPC, with a limited login) by ``OpenWrtUbusAdapter``.
 
 - A reservation becomes ``config host`` (name, mac, ip, dns '1'): dnsmasq gives the
   IP to the MAC and resolves the name.
@@ -8,6 +9,9 @@
   reservation's IPv6 interface ID its ``hostid``, which odhcpd uses for the DHCPv6 address.
 - IP Manager owns the named sections whose id starts with ``ipm_`` and replaces
   them as a set. Every other section is left alone.
+
+Both transports read and write the same things; only the calls differ, so the SSH adapter keeps
+each router call in a small method (``_read``, ``_write``…) that the ubus adapter overrides.
 """
 
 from __future__ import annotations
@@ -18,7 +22,7 @@ import re
 import shlex
 
 from ..validation import GLOBAL, ULA, normalize_mac
-from . import AdapterError, Counter, Entry, Lease, Leases, RouterAdapter, RouterState, Traffic, Unsupported
+from . import AdapterError, Counter, Entry, Lease, Leases, RouterAdapter, RouterState, Station, Traffic, Unsupported
 
 PREFIX = "ipm_"
 SPLIT = "----ip-manager----"
@@ -46,6 +50,15 @@ LEASES6_CMD = (
     f"echo {SPLIT}; ip -6 neigh show 2>/dev/null; echo {SPLIT}; {PREFIXES_CMD} 2>/dev/null"
 )
 NO_NLBW = "----no-nlbw----"
+PART = "----ip-manager-part----"
+NO_IWINFO = "----no-iwinfo----"
+# Per wireless interface: its name, `iwinfo info` and `iwinfo assoclist`, as rpcd-mod-iwinfo answers them on ubus.
+WIFI_CMD = (
+    f"ubus list iwinfo >/dev/null 2>&1 || echo {NO_IWINFO}; "
+    "for d in $(ubus call iwinfo devices 2>/dev/null | jsonfilter -e '@.devices[*]'); do "
+    f'echo {SPLIT}; echo "$d"; ubus call iwinfo info "{{\\"device\\":\\"$d\\"}}"; echo {PART}; '
+    'ubus call iwinfo assoclist "{\\"device\\":\\"$d\\"}"; done'
+)
 WAN_NAME = re.compile(r"[A-Za-z0-9_.-]{1,15}")
 
 
@@ -226,10 +239,64 @@ def parse_nlbw(text: str) -> list[Counter]:
     return out
 
 
-def _q(value: str) -> str:
-    if not _SAFE.match(value):
-        raise AdapterError(f"Refusing to write unexpected characters to the router: {value!r}")
-    return f"'{value}'"
+def band(mhz) -> str:
+    if not isinstance(mhz, int) or mhz <= 0:
+        return ""
+    return "2.4 GHz" if mhz < 3000 else "5 GHz" if mhz < 5925 else "6 GHz" if mhz < 7200 else ""
+
+
+def _int(value) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def parse_stations(radios: dict[str, tuple[dict, dict]]) -> list[Station]:
+    """``iwinfo info`` and ``iwinfo assoclist`` by wireless interface: a Station per device connected to an
+    access point. Client and mesh interfaces are skipped: their list holds the network they join."""
+    out = []
+    try:
+        for ifname, (info, assoc) in radios.items():
+            if not str(info.get("mode", "Master")).startswith("Master"):
+                continue
+            for a in assoc.get("results") or []:
+                mac = normalize_mac(str(a.get("mac", "")))
+                if not mac:
+                    continue
+                rx, tx = a.get("rx") or {}, a.get("tx") or {}  # the access point's side: what it received, sent
+                out.append(
+                    Station(
+                        mac,
+                        ifname,
+                        radio=str(info.get("phy") or ""),
+                        ssid=str(info.get("ssid") or ""),
+                        band=band(info.get("frequency")),
+                        channel=_int(info.get("channel")),
+                        signal=_int(a.get("signal")),
+                        rx_rate=_int(tx.get("rate")),
+                        tx_rate=_int(rx.get("rate")),
+                        connected=_int(a.get("connected_time")),
+                        inactive=_int(a.get("inactive")),
+                    )
+                )
+    except (AttributeError, TypeError, ValueError) as e:
+        raise AdapterError(f"The router did not list its Wi-Fi clients as expected ({type(e).__name__}: {e})") from e
+    return out
+
+
+def _json(text: str) -> dict:
+    """A ubus answer printed by the ubus command; {} when the call printed nothing (it failed)."""
+    try:
+        return json.loads(text) if text.strip() else {}
+    except ValueError as e:
+        raise AdapterError(f"Unexpected answer from the router: {text.strip()[:300]}") from e
+
+
+def _checked(e: Entry) -> list[tuple[str, str]]:
+    """The entry's UCI options. Refuses a value that a uci batch or the config file could read differently."""
+    opts = _options(e)
+    for _, v in opts:
+        if not _SAFE.match(v):
+            raise AdapterError(f"Refusing to write unexpected characters to the router: {v!r}")
+    return opts
 
 
 def _options(e: Entry) -> list[tuple[str, str]]:
@@ -245,19 +312,27 @@ def _type(e: Entry) -> str:
     return {"reservation": "host", "cname": "cname"}.get(e.kind, "domain")
 
 
-def batch(state: RouterState, desired: list[Entry], remove: list[str], commit: bool) -> tuple[str, int]:
-    """The `uci batch` script, and how many sections it touches."""
+Write = tuple[str, str, list[tuple[str, str]]]  # section id, type, options
+
+
+def plan(state: RouterState, desired: list[Entry], remove: list[str]) -> tuple[list[str], list[Write], int]:
+    """The section ids to delete, the sections to write, and how many sections that touches."""
     # The router's own ids: a managed section edited in LuCI may no longer match its name.
     cur = dict(state.managed) or {section_id(e): e for e in state.entries}
     want = {section_id(e): e for e in desired}
     touched = len(remove) + sum(cur.get(s) != want.get(s) for s in cur.keys() | want.keys())
-    lines = [f"delete dhcp.{sid}" for sid, e in sorted(cur.items()) if want.get(sid) != e]
-    lines += [f"delete dhcp.{rid}" for rid in remove]
-    for sid, e in sorted(want.items()):
-        if cur.get(sid) == e:
-            continue
-        lines.append(f"set dhcp.{sid}={_type(e)}")
-        lines += [f"set dhcp.{sid}.{k}={_q(v)}" for k, v in _options(e)]
+    deletes = [sid for sid, e in sorted(cur.items()) if want.get(sid) != e] + list(remove)
+    writes = [(sid, _type(e), _checked(e)) for sid, e in sorted(want.items()) if cur.get(sid) != e]
+    return deletes, writes, touched
+
+
+def batch(state: RouterState, desired: list[Entry], remove: list[str], commit: bool) -> tuple[str, int]:
+    """The `uci batch` script, and how many sections it touches."""
+    deletes, writes, touched = plan(state, desired, remove)
+    lines = [f"delete dhcp.{sid}" for sid in deletes]
+    for sid, kind, opts in writes:
+        lines.append(f"set dhcp.{sid}={kind}")
+        lines += [f"set dhcp.{sid}.{k}='{v}'" for k, v in opts]
     if commit:
         lines.append("commit dhcp")
     return "\n".join(lines) + "\n", touched
@@ -276,23 +351,17 @@ class OpenWrtAdapter(RouterAdapter):
         return self.t.run(TEST_CMD).strip().splitlines()[0]
 
     def read(self) -> RouterState:
-        out = self.t.run(READ_CMD)
-        parts = out.split(SPLIT + "\n")
-        if len(parts) != 3:
-            raise AdapterError("Unexpected answer from the router while reading /etc/config/dhcp")
-        pending, show, raw = parts
+        pending, sections, raw = self._read()
         managed, foreign = [], []
-        for sid, section in parse_show(show).items():
+        for sid, section in sections.items():
             e = to_entry(section)
             if e is None:
                 continue
             (managed if sid.startswith(PREFIX) else foreign).append((sid, e))
-        return RouterState(sorted(e for _, e in managed), foreign, raw, bool(pending.strip()), managed)
+        return RouterState(sorted(e for _, e in managed), foreign, raw, pending, managed)
 
     def leases(self) -> Leases:
-        parts = self.t.run(LEASES6_CMD if self.ipv6_leases else LEASES_CMD).split(SPLIT + "\n")
-        if len(parts) != (5 if self.ipv6_leases else 2):
-            raise AdapterError("Unexpected answer from the router while reading the DHCP leases")
+        parts = self._leases_raw()
         got = Leases(parse_leases(parts[0]), parse_neighbours(parts[1]))
         if self.ipv6_leases:
             neigh = [(mac, ip, recent) for mac, ip, recent in _neighbours(parts[3]) if _ipv6(ip)]
@@ -310,10 +379,7 @@ class OpenWrtAdapter(RouterAdapter):
     def traffic(self) -> Traffic:
         if not WAN_NAME.fullmatch(self.wan):  # checked here, so a bad name cannot stop the sync
             raise AdapterError(f"{self.wan!r} is not an OpenWrt interface name. Check telemetry.wan_interface.")
-        parts = self.t.run(traffic_cmd(self.wan)).split(SPLIT + "\n")
-        if len(parts) != 3:
-            raise AdapterError("Unexpected answer from the router while reading traffic counters")
-        boot, nlbw, wan = parts
+        boot, nlbw, wan = self._traffic_raw()
         if nlbw.strip() == NO_NLBW:
             raise Unsupported("The router has no nlbwmon. Install luci-app-nlbwmon under System › Software.")
         numbers = wan.split()
@@ -322,6 +388,9 @@ class OpenWrtAdapter(RouterAdapter):
             (int(numbers[0]), int(numbers[1])) if len(numbers) == 2 and all(n.isdigit() for n in numbers) else None,
             boot.strip(),
         )
+
+    def wifi(self) -> list[Station]:
+        return parse_stations(self._wifi_raw())
 
     def render(self, entries: list[Entry]) -> str:
         blocks = []
@@ -336,27 +405,26 @@ class OpenWrtAdapter(RouterAdapter):
                 "The router has unsaved DHCP changes, staged with the uci command or pending in a LuCI session. "
                 "Save & Apply or Revert them in LuCI, or run `uci revert dhcp` on the router, then try again."
             )
-        script, n = batch(state, desired, remove, commit=not dry_run)
         if dry_run:
             try:
-                self.t.run(BATCH_CMD, script)
-                staged = [x for x in self.t.run(CHANGES_CMD).splitlines() if x.strip()]
+                n = self._write(state, desired, remove, commit=False)
+                staged = self._staged()
             finally:
-                self.t.run(REVERT_CMD)
+                self._revert()
             if not staged:
                 raise AdapterError("The router did not stage any of the changes; see the router's log")
             return [f"The router accepted {n} section changes and discarded them; dnsmasq would be reloaded once"]
         try:
-            self.t.run(BATCH_CMD, script)
+            n = self._write(state, desired, remove, commit=True)
         except AdapterError as e:
             try:
-                self.t.run(REVERT_CMD)
+                self._revert()
             except AdapterError:
                 pass
             raise AdapterError(f"Writing the changes failed: {e}", changed=True) from e
         steps = [f"Wrote {n} section changes and committed /etc/config/dhcp"]
         try:
-            self.t.run(RELOAD_CMD)
+            self._reload()
         except AdapterError as e:
             raise AdapterError(f"The config was saved but reloading dnsmasq failed: {e}", changed=True) from e
         steps.append("Reloaded dnsmasq")
@@ -365,3 +433,184 @@ class OpenWrtAdapter(RouterAdapter):
             raise AdapterError("After the apply, the router's entries do not match the inventory", changed=True)
         steps.append("Checked the router matches the inventory")
         return steps
+
+    # The router calls. The ubus adapter overrides each of them.
+
+    def _read(self) -> tuple[bool, dict[str, dict], str]:
+        """Whether the router has unsaved DHCP changes, its dhcp sections (as ``parse_show`` gives them)
+        and /etc/config/dhcp as it is."""
+        parts = self.t.run(READ_CMD).split(SPLIT + "\n")
+        if len(parts) != 3:
+            raise AdapterError("Unexpected answer from the router while reading /etc/config/dhcp")
+        pending, show, raw = parts
+        return bool(pending.strip()), parse_show(show), raw
+
+    def _write(self, state: RouterState, desired: list[Entry], remove: list[str], commit: bool) -> int:
+        """Stage the changes, and commit them if ``commit``. Returns how many sections they touch."""
+        script, n = batch(state, desired, remove, commit)
+        self.t.run(BATCH_CMD, script)
+        return n
+
+    def _staged(self) -> list[str]:
+        return [x for x in self.t.run(CHANGES_CMD).splitlines() if x.strip()]
+
+    def _revert(self) -> None:
+        self.t.run(REVERT_CMD)
+
+    def _reload(self) -> None:
+        self.t.run(RELOAD_CMD)
+
+    def _leases_raw(self) -> list[str]:
+        """The lease file and the IPv4 neighbour table; with IPv6 leases on, also odhcpd's DHCPv6 leases,
+        the IPv6 neighbour table and the interface dump."""
+        parts = self.t.run(LEASES6_CMD if self.ipv6_leases else LEASES_CMD).split(SPLIT + "\n")
+        if len(parts) != (5 if self.ipv6_leases else 2):
+            raise AdapterError("Unexpected answer from the router while reading the DHCP leases")
+        return parts
+
+    def _traffic_raw(self) -> tuple[str, str, str]:
+        """The boot id, nlbwmon's JSON (or NO_NLBW), and the internet interface's rx and tx bytes, if known."""
+        parts = self.t.run(traffic_cmd(self.wan)).split(SPLIT + "\n")
+        if len(parts) != 3:
+            raise AdapterError("Unexpected answer from the router while reading traffic counters")
+        return parts[0], parts[1], parts[2]
+
+    def _wifi_raw(self) -> dict[str, tuple[dict, dict]]:
+        """``iwinfo info`` and ``iwinfo assoclist`` by wireless interface."""
+        out = self.t.run(WIFI_CMD)
+        if out.startswith(NO_IWINFO):
+            raise Unsupported(NEEDS_IWINFO)
+        radios = {}
+        for chunk in out.split(SPLIT + "\n")[1:]:
+            ifname, _, rest = chunk.partition("\n")
+            info, _, assoc = rest.partition(PART + "\n")
+            radios[ifname.strip()] = (_json(info), _json(assoc))
+        return radios
+
+
+NEEDS_IWINFO = "The router lists no Wi-Fi on ubus. Install rpcd-mod-iwinfo under System › Software."
+RPCD_DIR = "/var/run/rpcd"  # rpcd keeps each session's staged uci changes in uci-<session> here
+# Paths on the router, not on this machine:
+CLI_STAGED = "/tmp/.uci"  # noqa: S108  where the uci command stages changes
+DEFAULT_LEASES = "/tmp/dhcp.leases"  # noqa: S108  dnsmasq's lease file unless dhcp.@dnsmasq[0].leasefile moves it
+ARP_FALLBACK = ("/bin/cat", "/proc/net/arp")  # when the `ip` command is not installed
+
+
+class OpenWrtUbusAdapter(OpenWrtAdapter):
+    """The same adapter over ubus: rpcd's JSON-RPC behind uhttpd, with a login whose ACL allows only
+    the calls below (see docs/adapters.md). ``transport`` is a ``ubus.UbusTransport``."""
+
+    label = "OpenWrt (ubus + UCI)"
+
+    def _call(self, obj: str, method: str, params: dict | None = None, missing=None) -> dict:
+        """The call's answer, or ``missing`` when ``missing`` is given and the object or file does not exist."""
+        from .ubus import NOT_FOUND, OBJECT_NOT_FOUND, UbusError
+
+        try:
+            return self.t.call(obj, method, params)
+        except UbusError as e:
+            if missing is None or e.code not in (NOT_FOUND, OBJECT_NOT_FOUND):
+                raise
+            return missing
+
+    def _file(self, path: str) -> str:
+        return str(self._call("file", "read", {"path": path}, missing={}).get("data", ""))
+
+    def _exec(self, command: str, *args: str, missing: str | None = None) -> str:
+        """stdout of ``command``; ``missing`` if it is not installed."""
+        got = self._call("file", "exec", {"command": command, "params": list(args)}, missing={"missing": True})
+        if got.get("missing"):
+            if missing is None:
+                raise AdapterError(f"{command} is not installed on the router")
+            return missing
+        if got.get("code", 0) != 0:
+            err = (got.get("stderr") or got.get("stdout") or "").strip()
+            raise AdapterError(f"{command} {' '.join(args)} exited with {got.get('code')}: {err[-300:]}")
+        return str(got.get("stdout", ""))
+
+    def _dump(self, obj: str, method: str) -> str:
+        """A ubus answer as JSON text, as the ubus command prints it; "" when the object is missing."""
+        got = self._call(obj, method, missing={})
+        return json.dumps(got) if got else ""
+
+    def _dhcp(self) -> dict[str, dict]:
+        """/etc/config/dhcp (plus this session's staged changes) as ``parse_show`` gives it, in file order."""
+        values = self._call("uci", "get", {"config": "dhcp"}).get("values") or {}
+        ordered = sorted(values.items(), key=lambda kv: kv[1].get(".index", 0))
+        return {sid: {".type": v.get(".type"), **{k: x for k, x in v.items() if k[0] != "."}} for sid, v in ordered}
+
+    def _pending(self) -> bool:
+        """Unsaved dhcp changes: staged with the uci command, or in another rpcd session such as LuCI's."""
+        ours = "uci-" + self.t.session
+        dirs = [CLI_STAGED] + [
+            f"{RPCD_DIR}/{e['name']}"
+            for e in self._call("file", "list", {"path": RPCD_DIR}, missing={}).get("entries") or []
+            if str(e.get("name", "")).startswith("uci-") and e["name"] != ours
+        ]
+        for d in dirs:
+            entries = self._call("file", "list", {"path": d}, missing={}).get("entries") or []
+            if any(e.get("name") == "dhcp" and e.get("size", 0) > 0 for e in entries):
+                return True
+        return False
+
+    def test(self) -> str:
+        board = self._call("system", "board")
+        self._dhcp()  # the login may read the DHCP config
+        release = board.get("release") or {}
+        return str(release.get("description") or board.get("model") or "OpenWrt")
+
+    def prefixes(self) -> dict[str, str]:
+        return parse_prefixes(json.dumps(self._call("network.interface", "dump")))
+
+    def _read(self) -> tuple[bool, dict[str, dict], str]:
+        sections = self._dhcp()
+        return self._pending(), sections, self._file(self.config_path)
+
+    def _write(self, state: RouterState, desired: list[Entry], remove: list[str], commit: bool) -> int:
+        deletes, writes, n = plan(state, desired, remove)
+        for sid in deletes:
+            self._call("uci", "delete", {"config": "dhcp", "section": sid})
+        for sid, kind, opts in writes:
+            self._call("uci", "add", {"config": "dhcp", "type": kind, "name": sid, "values": dict(opts)})
+        if commit:
+            self._call("uci", "commit", {"config": "dhcp"})
+        return n
+
+    def _staged(self) -> list:
+        return self._call("uci", "changes", {"config": "dhcp"}).get("changes") or []
+
+    def _revert(self) -> None:
+        self._call("uci", "revert", {"config": "dhcp"})
+
+    def _reload(self) -> None:
+        self._exec("/etc/init.d/dnsmasq", "reload")
+
+    def _leases_raw(self) -> list[str]:
+        dnsmasq = [s for s in self._dhcp().values() if s[".type"] == "dnsmasq"]
+        path = (_first(dnsmasq[0].get("leasefile")) if dnsmasq else "") or DEFAULT_LEASES
+        neigh = self._exec("/sbin/ip", "-4", "neigh", "show", missing="") or self._exec(*ARP_FALLBACK)
+        parts = [self._file(path), neigh]
+        if self.ipv6_leases:
+            neigh6 = self._exec("/sbin/ip", "-6", "neigh", "show", missing="")
+            parts += [self._dump("dhcp", "ipv6leases"), neigh6, self._dump("network.interface", "dump")]
+        return parts
+
+    def _traffic_raw(self) -> tuple[str, str, str]:
+        boot = self._file("/proc/sys/kernel/random/boot_id")
+        nlbw = self._exec("/usr/sbin/nlbw", "-c", "json", "-g", "mac,ip", missing=NO_NLBW)
+        ifaces = self._call("network.interface", "dump").get("interface") or []
+        dev = next((i.get("l3_device") for i in ifaces if i.get("interface") == self.wan), None)
+        wan = ""
+        if dev:
+            stats = self._call("network.device", "status", {"name": dev}).get("statistics") or {}
+            wan = f"{stats.get('rx_bytes', '')} {stats.get('tx_bytes', '')}"
+        return boot, nlbw, wan
+
+    def _wifi_raw(self) -> dict[str, tuple[dict, dict]]:
+        got = self._call("iwinfo", "devices", missing={"missing": True})
+        if got.get("missing"):
+            raise Unsupported(NEEDS_IWINFO)
+        return {
+            d: (self._call("iwinfo", "info", {"device": d}), self._call("iwinfo", "assoclist", {"device": d}))
+            for d in got.get("devices") or []
+        }

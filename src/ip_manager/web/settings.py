@@ -18,6 +18,7 @@ from ..sources.proxmox import check_settings
 from ..sync import ADAPTERS, AdapterError
 from ..sync.openwrt import WAN_NAME
 from ..sync.ssh import check_target
+from ..sync.ubus import check_url, default_url
 from .common import by_field, changed, con, config, ext, settings, syncer
 from .inbox import set_up
 
@@ -35,6 +36,7 @@ UPTIME_FIELDS = {
     "uptime.minute_days": "Keep per-minute results for",
     "uptime.hourly_days": "Keep hourly results for",
 }
+TRANSPORTS = [("ssh", "SSH, as root with a key"), ("ubus", "ubus, with a limited rpcd login")]
 DOMAIN_RE = re.compile(r"(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*")
 
 
@@ -93,6 +95,10 @@ def render(channel_form: dict | None = None, problems=(), status: int = 200):
         router_status=s.state("router.last_test"),
         git_last=s.state("git_export.last"),
         key_path=s.get("router.key_file") or str(Path(s.get("data_dir")) / "ssh" / "id_ed25519"),
+        transports=TRANSPORTS,
+        ubus_default=default_url(s.get("router.host") or "192.168.1.1"),
+        ubus_url=s.get("router.ubus_url") or default_url(s.get("router.host")),
+        ubus_password_path=s.get("router.ubus_password_file") or str(Path(s.get("data_dir")) / "ubus-password"),
         config_source=config().source,
         intervals=_intervals(s.get("telemetry.interval")),
         telemetry_status=s.state("telemetry.status"),
@@ -191,10 +197,19 @@ def router():
     problem = check_target(host, value("router.user")) if host else None
     if value("router.adapter") not in ADAPTERS:
         problem = "Unknown router type."
+    keys = ["router.adapter", "router.name", "router.host", "router.port", "router.user"]
+    if "router.transport" in form:  # a form without it (an older page) leaves the transport settings alone
+        keys += ["router.transport", "router.ubus_url", "router.ubus_user", "router.ubus_verify_tls"]
+        if value("router.transport") not in dict(TRANSPORTS):
+            problem = "Connect over SSH or ubus."
+        elif value("router.transport") == "ubus" and not value("router.ubus_user"):
+            problem = "ubus login: enter the rpcd login made for IP Manager on the router."
+        elif value("router.ubus_url"):
+            problem = problem or check_url(value("router.ubus_url"))
     if problem:
         flash(problem, "error")
     else:
-        _flash_saved(_save(["router.adapter", "router.name", "router.host", "router.port", "router.user"], form))
+        _flash_saved(_save(keys, form))
     return _back("routers")
 
 
@@ -227,7 +242,7 @@ def import_sources():
         flash(problem, "error")
         return _back("import")
     keys = ["proxmox.url", "proxmox.token_id", "proxmox.verify_tls", "proxmox.interval"]
-    _flash_saved(_save([*keys, "leases.enabled", "leases.interval", "leases.ipv6"], form))
+    _flash_saved(_save([*keys, "leases.enabled", "leases.interval", "leases.ipv6", "wifi.enabled"], form))
     return _back("import")
 
 

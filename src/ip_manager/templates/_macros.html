@@ -23,6 +23,7 @@
   "wand": "M5 19L16 8M14 6l4 4M18 3v3M20.5 5h-3M7 4v2M8 5H6",
   "inbox": "M4 13l2.5-8h11L20 13v6H4zM4 13h5l1 2.5h4l1-2.5h5",
   "merge": "M7 4v16M7 10a6 6 0 0 0 6 6h6M16 13l3 3-3 3",
+  "wifi": "M2.5 9a14 14 0 0 1 19 0M5.5 12.5a9.5 9.5 0 0 1 13 0M8.5 16a5 5 0 0 1 7 0M12 19.5h.01",
 } -%}
 
 {% macro icon(name, cls="") -%}
@@ -115,4 +116,21 @@
 
 {% macro legacy_token_banner() -%}
 <div class="banner banner-warn">{{ icon('alert') }}<div class="banner-body"><b>The shared traffic API token is deprecated.</b> It comes from <span class="mono">IPM_API_TOKEN</span> or <span class="mono">api_token_file</span> and still opens the traffic API for reading. Make a personal token with the read scope, move your scripts to it, then remove the shared one and restart the service.</div></div>
+{%- endmacro %}
+
+{# A Wi-Fi client's signal in dBm, with a dot for good, fair or weak (see ip_manager.wifi). #}
+{% macro signal(dbm) -%}
+{%- set lv = wifi_level(dbm) -%}
+{%- if lv %}<span class="online"><i class="dot dot-{{ {'good': 'ok', 'fair': 'pending', 'weak': 'error'}[lv] }}" role="img" aria-label="{{ lv|capitalize }} signal" title="{{ lv|capitalize }} signal"></i><span class="num">{{ dbm }} dBm</span></span>
+{%- else %}<span class="subtle">—</span>{% endif -%}
+{%- endmacro %}
+
+{# The router's access points with how many devices each has, from ip_manager.wifi.groups. #}
+{% macro wifi_groups(groups) -%}
+<div class="panel">
+{%- for g in groups %}
+  <div class="conn"><div><div class="conn-title">{{ g.ssid or "Hidden network" }}{% if g.band %} <span class="badge-soft badge badge-neutral">{{ g.band }}</span>{% endif %}</div>
+    <div class="inbox-meta">{% if g.channel %}<span>Channel {{ g.channel }}</span>{% endif %}<span class="mono">{{ g.radio ~ " · " if g.radio }}{{ g.ifname }}</span>{% if g.weak %}<span>{{ g.weak }} with a weak signal</span>{% endif %}</div></div>
+    <div><b class="num">{{ g.count }}</b> <span class="muted">device{{ "s" if g.count != 1 }}</span></div></div>
+{%- endfor %}</div>
 {%- endmacro %}

@@ -50,13 +50,22 @@ FIELDS: dict[str, Field] = {
     "router.user": Field("root", str, ui=True, help="SSH user"),
     "router.key_file": Field("", str, help="SSH private key file; default <data_dir>/ssh/id_ed25519"),
     "router.known_hosts": Field("", str, help="SSH known_hosts file; default <data_dir>/ssh/known_hosts"),
-    "router.timeout": Field(10, int, help="SSH connect timeout in seconds"),
+    "router.timeout": Field(10, int, help="SSH or ubus connect timeout in seconds"),
+    "router.transport": Field("ssh", str, ui=True, help="How the OpenWrt adapter reaches the router: ssh or ubus"),
+    "router.ubus_url": Field("", str, ui=True, help="ubus JSON-RPC address; default https://<router.host>/ubus"),
+    "router.ubus_user": Field("ip-manager", str, ui=True, help="rpcd login for the ubus transport"),
+    "router.ubus_password_file": Field(
+        "", str, help="File with the rpcd login's password; default <data_dir>/ubus-password"
+    ),
+    "router.ubus_verify_tls": Field(True, bool, ui=True, help="Check the router's TLS certificate (ubus over https)"),
+    "router.ubus_ca_file": Field("", str, help="CA or certificate to check the router's TLS certificate with"),
     "offline_after": Field(15, int, ui=True, help="Minutes without contact before a host shows as offline"),
     "leases.enabled": Field(True, bool, ui=True, help="Read the router's DHCP leases and neighbour table"),
     "leases.interval": Field(5, int, ui=True, help="Minutes between router lease scans; 0 scans only on demand"),
     "leases.ipv6": Field(
         False, bool, ui=True, help="Also read DHCPv6 leases, the IPv6 neighbour table and the router's IPv6 prefixes"
     ),
+    "wifi.enabled": Field(False, bool, ui=True, help="Read the router's Wi-Fi clients at each lease scan"),
     "proxmox.url": Field(
         "", str, ui=True, help="Proxmox API address, e.g. https://pve.example.org:8006; empty means off"
     ),

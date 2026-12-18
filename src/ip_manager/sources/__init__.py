@@ -12,7 +12,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from ..db import Settings
-from ..sync import AdapterError, Lease, RouterAdapter, make_adapter
+from ..sync import AdapterError, Lease, RouterAdapter, Station, make_adapter
 
 
 @dataclass(frozen=True)
@@ -31,6 +31,8 @@ class Report:
     devices: list[Device]  # everything the source knows about right now
     seen: list[tuple[str, str]] = field(default_factory=list)  # (mac, ip) heard from just now
     prefixes: dict[str, str] | None = None  # the router's IPv6 /64 per interface, for tracked subnets
+    wifi: list[Station] | None = None  # the router's Wi-Fi clients now, when read
+    wifi_error: str = ""  # why reading them failed
 
 
 class SourceError(Exception):
@@ -54,10 +56,12 @@ class Kind:
 
 
 class RouterLeases(Source):
-    """DHCP leases and the neighbour table, read through the router adapter."""
+    """DHCP leases and the neighbour table, read through the router adapter; with ``wifi``, also the
+    Wi-Fi clients. A failed Wi-Fi read is reported and does not fail the scan."""
 
-    def __init__(self, adapter: RouterAdapter):
+    def __init__(self, adapter: RouterAdapter, wifi: bool = False):
         self.adapter = adapter
+        self.wifi = wifi
 
     def scan(self) -> Report:
         try:
@@ -74,7 +78,15 @@ class RouterLeases(Source):
             a, b = v4.get(mac), v6.get(mac)
             name = (a and a.hostname) or (b and b.hostname) or ""
             devices.append(Device(mac, mac, a.ip if a else "", name, dhcp=True, ipv6=b.ip if b else ""))
-        return Report(devices, got.seen, got.prefixes)
+        report = Report(devices, got.seen, got.prefixes)
+        if self.wifi:
+            try:
+                report.wifi = self.adapter.wifi()
+            except AdapterError as e:
+                report.wifi_error = str(e)
+            else:  # an access point drops a device it has not heard from in a few minutes
+                report.seen = [*report.seen, *((st.mac, "") for st in report.wifi)]
+        return report
 
 
 def _proxmox(settings: Settings, adapter: RouterAdapter | None) -> Source:
@@ -89,7 +101,7 @@ SOURCES: dict[str, Kind] = {
     "lease": Kind(
         "Router leases",
         lambda s: bool(s.get("leases.enabled") and s.get("router.host")),
-        lambda s, adapter: RouterLeases(adapter or make_adapter(s)),
+        lambda s, adapter: RouterLeases(adapter or make_adapter(s), s.get("wifi.enabled")),
         "leases.interval",
         reports_seen=True,
     ),

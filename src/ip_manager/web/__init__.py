@@ -35,7 +35,8 @@ from ..audit import ACTOR
 from ..backup import MAX_UPLOAD
 from ..config import Config
 from ..inbox import Inbox
-from . import account, api, audit, backup, inbox, inventory, settings, sync, traffic
+from ..wifi import duration, level
+from . import account, api, audit, backup, inbox, inventory, settings, sync, traffic, wifi
 from .common import con, ensure_setup_code, syncer
 from .common import settings as current_settings
 
@@ -50,6 +51,7 @@ BLUEPRINTS: list[Blueprint] = [
     audit.bp,
     backup.bp,
     api.bp,
+    wifi.bp,
 ]
 NAV: list[tuple[str, str, str]] = [
     ("inventory.overview", "Overview", "overview"),
@@ -126,6 +128,9 @@ def create_app(
     app.add_template_filter(traffic.fmt_bytes, "bytes")
     app.add_template_filter(lambda mac: devices.vendor(mac, devices.oui_path(config)), "vendor")
     app.jinja_env.globals["private_mac"] = devices.private
+    app.add_template_filter(lambda kbit: traffic.fmt_rate(kbit * 1000) if kbit else "", "kbits")
+    app.add_template_filter(duration, "duration")
+    app.jinja_env.globals["wifi_level"] = level
     for bp in [*BLUEPRINTS, *blueprints]:
         app.register_blueprint(bp)
 
