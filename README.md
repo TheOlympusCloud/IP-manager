@@ -28,7 +28,7 @@ subnets and hosts, and writes them to the router's DHCP and DNS.
   last heard from them, and hosts whose Proxmox guest was deleted are flagged.
 - **Traffic per host**, read straight from the router (OpenWrt with nlbwmon) and kept in the app's own
   database: a 24 h column in the hosts table, charts per host over 1 h to 1 y, internet totals, the
-  busiest hosts and totals per subnet, and a read-only JSON API. No monitoring stack needed.
+  busiest hosts and totals per subnet, and a JSON API. No monitoring stack needed.
 - **Notifications** (optional) to ntfy, Gotify, a JSON webhook or email: a new device in the inbox, a
   host that went offline or came back, a failed sync, a traffic spike. Each channel picks its events,
   with quiet hours, no repeats within a set time, an hourly limit, a *Send test* button and a history
@@ -39,6 +39,11 @@ subnets and hosts, and writes them to the router's DHCP and DNS.
   if you want them, encrypted with a passphrase. Download it, or let the app write one on a schedule
   to a folder, keeping the newest few. A restore from the Settings page or the command line shows
   what it would change first and keeps a copy of the data it replaces.
+- **REST API** (`/api/v1`) for scripts, Ansible, Terraform or Home Assistant: subnets, hosts, DNS
+  aliases, inbox decisions and sync (preview, dry run, apply), with the same checks as the pages and an
+  OpenAPI description. Each user makes their own **API tokens** with scopes (read, write, sync) and an
+  expiry; they are shown once, stored as hashes, revocable, and in the audit log. Wrong tokens are
+  throttled per address.
 - **Git export** (optional): every change commits a YAML copy of the inventory to a git repository.
 - **NetBox import** from CSV exports, for migrating an existing inventory.
 - Local users (admin or read only), secure session cookies, CSRF protection, built to sit behind a
@@ -146,6 +151,7 @@ an older script or LuCI made the reservations.
 - [Backup and restore](docs/backup.md): what a backup holds, the schedule, restoring, and rebuilding
   the container from a backup.
 - [Audit log](docs/audit-log.md): what is recorded, the filters, and how long it is kept.
+- [REST API](docs/api.md): tokens and scopes, every endpoint, errors, and curl examples.
 - [Importing from NetBox](docs/netbox-import.md).
 
 ## Development
@@ -179,5 +185,6 @@ selection. The design tokens and components are plain CSS in `static/tokens.css`
 | `src/ip_manager/web/` | App factory (login gate, CSRF, proxy handling) and one blueprint per area |
 | `src/ip_manager/audit.py` | The audit log: recording a change, and reading it back |
 | `src/ip_manager/backup.py` | Backup archives, the schedule, and restore |
+| `src/ip_manager/web/api.py`, `tokens.py`, `data/openapi.yaml` | The REST API, API tokens and their scopes, and the API's OpenAPI description |
 | `src/ip_manager/export.py`, `netbox.py` | Git export, NetBox import |
 | `deploy/` | Install script and systemd unit |

@@ -36,7 +36,7 @@ When you ask for them, these files go into `secrets.enc`, those that exist:
 | `router.key`, `router.key.pub` | `<data_dir>/ssh/id_ed25519` and `.pub` | The SSH key the router trusts. Without it you add a new key on the router |
 | `router.known_hosts` | `<data_dir>/ssh/known_hosts` | The router's host key |
 | `proxmox.token` | `<data_dir>/proxmox-token` | Proxmox API token secret |
-| `api_token` | `api_token_file`, if set | Traffic API token |
+| `api_token` | `api_token_file`, if set | Shared traffic API token (deprecated) |
 | `notify/<name>` | `<data_dir>/notify/<name>` | Each notification channel's secret |
 
 The paths follow the [configuration](configuration.md) (`secret_key_file`, `router.key_file`, …).
@@ -104,8 +104,8 @@ the passphrase replace the current ones for good. If no copy can be written, not
 keys and secrets back. *Check the backup* opens a page with the counts before and after (hosts,
 users, history…), the hosts that would go away or come back, the settings that would change, the users
 you can sign in with afterwards, and where the keys would be written. Nothing has changed at that
-point: *Cancel* deletes the uploaded file. *Restore this backup* replaces the data and signs everyone
-out, on every device. Uploads can be up to 256 MB.
+point: *Cancel* deletes the uploaded file. *Restore this backup* replaces the data, signs everyone
+out on every device, and revokes every API token. Uploads can be up to 256 MB.
 
 **From the command line**, on the server:
 
@@ -118,7 +118,9 @@ It asks for the passphrase when the backup holds keys (press Enter to keep the c
 script, pass it on standard input with `--passphrase-stdin` and confirm with `--yes`. The command runs
 as the service user, so the file must be readable by `ip-manager`.
 
-Everyone signs in again afterwards, with an account from the backup. After keys and secrets were
+Everyone signs in again afterwards, with an account from the backup, and makes new [API tokens](api.md#tokens):
+the backup cannot know which of its tokens were revoked after it was made, so a restore revokes them
+all. After keys and secrets were
 restored, run `systemctl restart ip-manager` so the service uses the restored session key and API
 token.
 

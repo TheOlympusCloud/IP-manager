@@ -13,8 +13,10 @@ and after. Open it from **Settings › Audit log › Open the audit log**. Read-
 | Settings | Each setting changed on the Settings page, notification channels added, changed or deleted, and deleting the collected traffic |
 | Users | Users added or deleted, role changes and password changes. Password hashes are never logged |
 | Backup | Each backup downloaded, and each restore |
+| API tokens | Tokens made and revoked, with their scopes and expiry. The token itself is never logged |
 
-**Who** is the signed-in user, `cli` for the `ip-manager` command, `setup` for the first admin made
+**Who** is the signed-in user, `alice (token ansible)` for a change made through the [API](api.md)
+with alice's token called ansible, `cli` for the `ip-manager` command, `setup` for the first admin made
 with the setup code, and `system` for the app's own background work. A save that changes nothing is
 not logged.
 
