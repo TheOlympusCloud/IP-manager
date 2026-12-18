@@ -241,6 +241,7 @@ def _globals() -> dict:
     out = {
         "user": user,
         "can_edit": bool(user and user["role"] == "admin"),
+        "dhcp_fields": val.DHCP_FIELDS,
         "domain": s.get("domain"),
         "instance_name": s.get("instance_name"),
         "nav": NAV,

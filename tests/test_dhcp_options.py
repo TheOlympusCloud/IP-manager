@@ -126,8 +126,6 @@ def test_only_reservations_carry_options_to_the_router():
     ]
 
 
-# --- What the OpenWrt adapter writes ------------------------------------------------------------
-
 PXE = Entry(
     "reservation",
     "pxe-box",
@@ -223,9 +221,6 @@ def test_a_single_option_read_back_over_ssh_is_still_a_list():
     ad.apply(ad.read(), [one], [], dry_run=False)
     assert router.sections["ipm_pxe"]["dhcp_option"] == ["42,10.0.10.1"]
     assert ad.read().entries == [one]
-
-
-# --- The pages and the API --------------------------------------------------------------------
 
 
 def test_host_form_and_page(client, inv, servers):

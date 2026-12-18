@@ -1,7 +1,7 @@
 {# The DHCP options of a reservation (for_host) or the defaults of a subnet's reservations. #}
 {% from "_macros.html" import problems_for, invalid %}
 {% set dhcp = namespace(open=false) %}
-{% for k in ["dhcp_lease", "dhcp_gateway", "dhcp_dns", "dhcp_boot", "dhcp_server", "dhcp_options"] if form.get(k) or k in problems %}{% set dhcp.open = true %}{% endfor %}
+{% for k in dhcp_fields if form.get(k) or k in problems %}{% set dhcp.open = true %}{% endfor %}
 <details class="drawer-group"{% if for_host %} data-for-type="reservation"{% if (form.type or 'static') != 'reservation' %} hidden{% endif %}{% endif %}{% if dhcp.open %} open{% endif %}>
   <summary>DHCP options <span class="opt">optional</span></summary>
   <div class="drawer-group-body">
