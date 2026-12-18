@@ -54,9 +54,6 @@ def history(con):
     return [(r["channel"], r["status"], r["note"]) for r in reversed(notify.history(con))]
 
 
-# --- Channels, checks and secrets ---------------------------------------------------------------
-
-
 @pytest.mark.parametrize(
     ("form", "field"),
     [
@@ -252,9 +249,6 @@ def test_email_over_tls_or_to_a_relay_without_signing_in(monkeypatch):
         Email({**EMAIL, "to": "a@example.org"}).send(MSG)
 
 
-# --- Rules: events, quiet hours, repeats, the hourly limit, the history ---------------------------
-
-
 def test_a_message_goes_to_the_channels_that_are_on_and_want_the_event(con, settings, sent):
     add(con, "all")
     add(con, "syncs", ["sync_failed"])
@@ -357,9 +351,6 @@ def test_old_history_is_deleted_and_a_deleted_channel_keeps_its_history(con, set
     notify.emit(con, settings, Message("sync_failed", "new", "b"), NOON)
     notify.delete_channel(con, row["id"])
     assert [(r["title"], r["channel"], r["channel_id"]) for r in notify.history(con)] == [("new", "phone", None)]
-
-
-# --- Where the events come from ------------------------------------------------------------------
 
 
 def test_a_scan_sends_new_devices_once(con, settings, servers, sent):
@@ -507,9 +498,6 @@ def test_a_traffic_reading_checks_for_spikes(con, settings, sent):
     assert [m.title for m in sent] == ["Traffic spike: 10.0.10.10"]
 
 
-# --- Settings page and history ------------------------------------------------------------------
-
-
 def page(client, url="/settings"):
     return client.get(url).get_data(as_text=True)
 
@@ -551,11 +539,14 @@ def test_adding_a_channel_from_the_settings_page(client, con, sent):
 def test_editing_and_deleting_a_channel(client, con, sent):
     row = add(con)
     assert 'value="phone"' in page(client, f"/settings?channel={row['id']}")
+    r = client.post(f"/settings/notify/channels/{row['id']}", {"kind": "pager", "name": "Bad Name"})
+    assert r.status_code == 422 and "Edit Bad Name" in r.get_data(as_text=True)  # the stored kind's form
     r = client.post(f"/settings/notify/channels/{row['id']}", {"name": "phone", "events": ["sync_failed"]})
     assert r.status_code == 302 and notify.channel(con, row["id"])["enabled"] == 0
     assert client.post(f"/settings/notify/channels/{row['id']}/delete").status_code == 302
     assert notify.channels(con) == []
-    assert client.post(f"/settings/notify/channels/{row['id']}").status_code == 404
+    assert client.post(f"/settings/notify/channels/{row['id']}", {"kind": "capture", "name": "x"}).status_code == 404
+    assert notify.save_channel(con, {"kind": "capture", "name": "x"}, [], row["id"])[1][0].field == "id"
     assert client.post("/settings/notify/channels", {"kind": "pager", "name": "x"}).status_code == 400
 
 

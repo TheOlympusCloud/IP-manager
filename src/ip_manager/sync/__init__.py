@@ -321,7 +321,9 @@ class Syncer:
             what = "Dry run" if dry_run else "Apply"
             body = f"{what} started by {actor}: {error}"
             data = {"run": run_id, "router": router, "dry_run": dry_run, "actor": actor, "error": error}
-            msg = notify.Message("sync_failed", f"Sync with {router} failed", body, f"sync:{router}", True, data)
+            msg = notify.Message(
+                "sync_failed", f"Sync with {router} failed", body, f"sync:{router}", high=True, data=data
+            )
             notify.emit(self.con, self.settings, msg)
         return run_id
 

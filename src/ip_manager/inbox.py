@@ -315,7 +315,9 @@ def notify_presence(con: sqlite3.Connection, settings: Settings, at: datetime | 
     mark_online(hosts, settings.get("offline_after"), at)
     before = settings.state("notify.online")
     settings.set_state("notify.online", {str(h["id"]): h["online"] for h in hosts})
-    for h in hosts if before is not None else []:
+    if before is None:
+        return
+    for h in hosts:
         if before.get(str(h["id"]), h["online"]) == h["online"]:
             continue  # unchanged, or not watched at the last check
         where = f"{h['ip']} in {h['subnet_name']}"

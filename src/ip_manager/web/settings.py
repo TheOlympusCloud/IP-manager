@@ -71,7 +71,7 @@ def render(channel_form: dict | None = None, problems=(), status: int = 200):
     or, after a failed save, with what was entered and its ``problems``."""
     s = settings()
     channels = _channels(s)
-    page = render_template(
+    html = render_template(
         "settings.html",
         s=s,
         sources=sources.SOURCES,
@@ -95,7 +95,7 @@ def render(channel_form: dict | None = None, problems=(), status: int = 200):
         problems=by_field(problems),
         secret_dir=notify.secret_path(s, "<name>").parent,
     )
-    return page, status
+    return html, status
 
 
 def _channels(s) -> list[dict]:
@@ -284,21 +284,19 @@ def notify_rules():
 @bp.post("/settings/notify/channels", defaults={"channel_id": None})
 @bp.post("/settings/notify/channels/<int:channel_id>")
 def notify_save(channel_id: int | None):
-    old = notify.channel(con(), channel_id) if channel_id else None
-    if channel_id and old is None:
-        abort(404)
-    kind = old["kind"] if old else request.form.get("kind", "")
-    if kind not in notify.KINDS:
-        abort(400, "Unknown channel type.")
     events = request.form.getlist("events")
     saved, problems = notify.save_channel(con(), request.form, events, channel_id)
     if saved:
         flash(f"Saved {saved['name']}. Send a test to check it.")
         return _back("notifications")
+    if problems[0].field == "id":
+        abort(404)
+    if problems[0].field == "kind":
+        abort(400, problems[0].message)
     flash("Check the channel form.", "error")
     form = {
         "id": channel_id,
-        "kind": kind,
+        "kind": notify.channel(con(), channel_id)["kind"] if channel_id else request.form["kind"],  # checked above
         "fields": request.form.to_dict(),
         "events": events,
         "enabled": bool(request.form.get("enabled")),

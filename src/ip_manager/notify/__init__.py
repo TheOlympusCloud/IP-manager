@@ -64,8 +64,11 @@ def channel(con: sqlite3.Connection, channel_id: int) -> dict | None:
 def save_channel(
     con: sqlite3.Connection, form: Mapping, events: list[str], channel_id: int | None = None
 ) -> tuple[dict | None, list[Problem]]:
-    """Add a channel of ``form["kind"]``, or update ``channel_id`` (its kind stays). Returns it, or the problems."""
+    """Add a channel of ``form["kind"]``, or update ``channel_id`` (its kind stays). Returns it, or the problems:
+    one on ``id`` when the channel is gone, one on ``kind`` for an unknown type, else per form field."""
     old = channel(con, channel_id) if channel_id else None
+    if channel_id and old is None:
+        return None, [Problem("id", "This channel no longer exists.")]
     kind = KINDS.get(old["kind"] if old else form.get("kind", ""))
     if kind is None:
         return None, [Problem("kind", "Unknown channel type.")]

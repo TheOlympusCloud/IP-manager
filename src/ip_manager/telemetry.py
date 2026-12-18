@@ -179,9 +179,9 @@ def spikes(con: sqlite3.Connection, settings: Settings, moved: dict, t0: float, 
     limit, factor = settings.get("notify.spike_mbps") * 1e6, settings.get("notify.spike_factor")
     if not limit or t1 <= t0:
         return
-    owner = None
+    owner, secs = None, t1 - t0
     for dev, (ip, rx, tx) in moved.items():
-        rate = (rx + tx) * 8 / (t1 - t0)
+        rate = (rx + tx) * 8 / secs
         if dev == WAN or rate <= limit:
             continue
         usual = usual_rate(con, dev, t1) if factor else 0
@@ -190,8 +190,8 @@ def spikes(con: sqlite3.Connection, settings: Settings, moved: dict, t0: float, 
         owner = owner or Owners(Inventory(con).hosts())
         host = owner(dev, ip)
         name = host["hostname"] if host else ip or dev
-        body = f"{rate / 1e6:.1f} Mbit/s over the last {round(t1 - t0)} s: {rx * 8 / (t1 - t0) / 1e6:.1f} down, "
-        body += f"{tx * 8 / (t1 - t0) / 1e6:.1f} up."
+        body = f"{rate / 1e6:.1f} Mbit/s over the last {round(secs)} s: "
+        body += f"{rx * 8 / secs / 1e6:.1f} down, {tx * 8 / secs / 1e6:.1f} up."
         if usual:
             body += f" Usually {usual / 1e6:.1f} Mbit/s."
         data = {"device": dev, "ip": ip, "host": host["hostname"] if host else None, "bits_per_second": round(rate)}
