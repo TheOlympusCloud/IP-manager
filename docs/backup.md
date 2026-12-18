@@ -102,13 +102,14 @@ first, and before it changes anything it writes a copy of the current data to th
 keys and secrets back. *Check the backup* opens a page with the counts before and after (hosts,
 users, history…), the hosts that would go away or come back, the settings that would change, the users
 you can sign in with afterwards, and where the keys would be written. Nothing has changed at that
-point. *Restore this backup* then replaces the data and signs everyone out, on every device. Uploads can be up to 256 MB.
+point: *Cancel* deletes the uploaded file. *Restore this backup* replaces the data and signs everyone
+out, on every device. Uploads can be up to 256 MB.
 
 **From the command line**, on the server:
 
 ```sh
-ip-manager restore /var/lib/ip-manager/ip-manager-20261218-030000.tar.gz --dry-run   # only show
-ip-manager restore /var/lib/ip-manager/ip-manager-20261218-030000.tar.gz             # show, ask, restore
+ip-manager restore /var/lib/ip-manager/app-backups/ip-manager-20261218-030000.tar.gz --dry-run  # only show
+ip-manager restore /var/lib/ip-manager/app-backups/ip-manager-20261218-030000.tar.gz   # show, ask, restore
 ```
 
 It asks for the passphrase when the backup holds keys (press Enter to keep the current ones); in a
@@ -130,12 +131,15 @@ token.
 ### The config file
 
 A restore never writes the config file: it belongs to root, and the service cannot write it. The
-check says whether the backup's copy differs from the current one. To use it:
+check says whether the backup has a copy and whether it differs from the current one. To use it:
 
 ```sh
-tar -xzf backup.tar.gz -O config.yaml > /etc/ip-manager/config.yaml
+tar -xzf backup.tar.gz -O config.yaml > /tmp/config.yaml &&
+  install -m 0640 -g ip-manager /tmp/config.yaml /etc/ip-manager/config.yaml
 systemctl restart ip-manager
 ```
+
+Going through `/tmp` keeps the current config when the backup has none.
 
 ## Disaster recovery: rebuilding the container
 
@@ -162,7 +166,8 @@ You need a backup file, its passphrase if it has the keys, and `/etc/ip-manager/
 4. **Put the config back**, inside the container, and `/etc/ip-manager/env` if you had one:
 
    ```sh
-   tar -xzf /var/lib/ip-manager/restore.tar.gz -O config.yaml > /etc/ip-manager/config.yaml
+   tar -xzf /var/lib/ip-manager/restore.tar.gz -O config.yaml > /tmp/config.yaml &&
+     install -m 0640 -g ip-manager /tmp/config.yaml /etc/ip-manager/config.yaml
    ```
 
 5. **Restore**, and type the passphrase when asked:
