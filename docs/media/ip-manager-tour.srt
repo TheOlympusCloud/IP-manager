@@ -1,0 +1,273 @@
+1
+00:00:00,800 --> 00:00:04,638
+Your home network started simple. One
+router, and a handful of devices.
+
+2
+00:00:04,678 --> 00:00:08,887
+Then came the servers, the cameras, the
+smart plugs, and a VLAN for each of them.
+
+3
+00:00:08,937 --> 00:00:10,927
+Now the addresses live in a spreadsheet,
+
+4
+00:00:10,967 --> 00:00:13,714
+or in a heavyweight IPAM built for data
+centers.
+
+5
+00:00:13,754 --> 00:00:17,819
+And the router keeps its own list. DHCP
+says one thing, DNS says another,
+
+6
+00:00:17,859 --> 00:00:19,783
+and slowly they drift apart.
+
+7
+00:00:20,333 --> 00:00:21,738
+This is IP Manager: one small,
+
+8
+00:00:21,778 --> 00:00:25,645
+self-hosted app that becomes the single
+source of truth for your network.
+
+9
+00:00:26,195 --> 00:00:30,941
+Here is the idea. You describe your
+subnets and hosts once, in IP Manager.
+
+10
+00:00:30,991 --> 00:00:34,760
+From there, they flow to your OpenWrt
+router over SSH.
+
+11
+00:00:34,810 --> 00:00:39,088
+A reservation becomes a DHCP reservation,
+plus a DNS name.
+
+12
+00:00:39,128 --> 00:00:44,071
+A static host is configured on the device
+itself, so it gets a DNS name only.
+
+13
+00:00:44,321 --> 00:00:47,962
+Data flows back, too. Unknown devices in
+the router's DHCP leases,
+
+14
+00:00:48,002 --> 00:00:50,806
+and the virtual machines and containers on
+Proxmox,
+
+15
+00:00:50,846 --> 00:00:53,164
+land in an inbox as pending devices.
+
+16
+00:00:53,204 --> 00:00:55,880
+Nothing is added or deleted without you.
+
+17
+00:00:56,130 --> 00:01:00,536
+And traffic per host is read straight from
+the router. No monitoring stack needed.
+
+18
+00:01:01,186 --> 00:01:03,661
+Let's take the tour. Sign in with a local
+account.
+
+19
+00:01:03,701 --> 00:01:06,565
+The app is built to sit behind your
+reverse proxy.
+
+20
+00:01:06,815 --> 00:01:10,506
+The overview shows everything at a glance:
+whether the router is in sync,
+
+21
+00:01:10,546 --> 00:01:14,064
+the devices waiting in the inbox, and how
+full each subnet is.
+
+22
+00:01:14,114 --> 00:01:18,447
+Below that: internet traffic for the last
+twenty-four hours, and the busiest hosts.
+
+23
+00:01:18,897 --> 00:01:23,344
+Each subnet has its CIDR, VLAN, gateway
+and DHCP pool.
+
+24
+00:01:23,394 --> 00:01:27,319
+Open one, and you get an address map of
+the whole subnet: static hosts,
+
+25
+00:01:27,359 --> 00:01:31,450
+reservations, free addresses, and the DHCP
+pool, marked with a bar.
+
+26
+00:01:31,500 --> 00:01:36,695
+Click a used cell to see who has it. Click
+a free one to add a host at that address.
+
+27
+00:01:37,145 --> 00:01:42,441
+The hosts table has search, and filters
+for subnet, type, source, and online only.
+
+28
+00:01:42,491 --> 00:01:46,369
+To add a host, choose a subnet, and the
+next free address is filled in for you.
+
+29
+00:01:46,419 --> 00:01:49,186
+The form is checked as you type. A
+duplicate address,
+
+30
+00:01:49,226 --> 00:01:52,045
+an IP outside its subnet, or one inside
+the DHCP pool,
+
+31
+00:01:52,085 --> 00:01:54,289
+is caught before anything is saved.
+
+32
+00:01:54,739 --> 00:01:59,338
+New devices show up in the inbox, each
+with a suggested name, address and type.
+
+33
+00:01:59,388 --> 00:02:01,800
+Approve saves the suggestion in one click.
+
+34
+00:02:01,840 --> 00:02:04,618
+Merge attaches the device to a host you
+already have.
+
+35
+00:02:04,658 --> 00:02:07,696
+And Ignore hides it, and remembers your
+choice.
+
+36
+00:02:08,146 --> 00:02:11,150
+Your edits don't touch the router right
+away. They wait on the Sync page,
+
+37
+00:02:11,190 --> 00:02:13,374
+and a counter in the top bar shows how
+many.
+
+38
+00:02:13,424 --> 00:02:16,426
+You see the change as a list, and as the
+raw router config.
+
+39
+00:02:16,476 --> 00:02:19,344
+Dry run checks the change on the router,
+without applying it.
+
+40
+00:02:19,394 --> 00:02:22,502
+Apply backs up the router config first,
+writes the change,
+
+41
+00:02:22,542 --> 00:02:25,348
+and reloads dnsmasq only if something
+changed.
+
+42
+00:02:25,388 --> 00:02:27,658
+Every run is kept in the history.
+
+43
+00:02:28,108 --> 00:02:31,124
+Click any hostname to see its traffic:
+download and upload,
+
+44
+00:02:31,164 --> 00:02:33,431
+from the last hour up to a full year.
+
+45
+00:02:33,481 --> 00:02:38,069
+The overview adds internet totals, the
+busiest hosts, and totals per subnet.
+
+46
+00:02:38,109 --> 00:02:42,301
+Only traffic to and from the internet is
+counted, and the app tells you so.
+
+47
+00:02:42,751 --> 00:02:46,521
+Everything is set up in Settings: the home
+domain, the router connection,
+
+48
+00:02:46,561 --> 00:02:49,480
+import sources like Proxmox, telemetry,
+and users.
+
+49
+00:02:49,520 --> 00:02:53,811
+An optional Git export commits a YAML copy
+of the inventory after every change.
+
+50
+00:02:53,851 --> 00:02:55,870
+Nothing about your network is built in.
+
+51
+00:02:56,520 --> 00:03:00,808
+Create a Debian container on Proxmox. Then
+it's three commands: install git,
+
+52
+00:03:00,848 --> 00:03:03,988
+clone the repository, and run the install
+script.
+
+53
+00:03:04,038 --> 00:03:07,673
+It prints an SSH key to add on the router,
+and a setup code.
+
+54
+00:03:07,723 --> 00:03:10,540
+Open the app, and create the admin account
+with that code.
+
+55
+00:03:10,589 --> 00:03:14,943
+In Settings, set the home domain and the
+router address, then press Test.
+
+56
+00:03:14,993 --> 00:03:17,371
+And before your first sync, do a dry run.
+
+57
+00:03:18,021 --> 00:03:22,897
+IP Manager. One source of truth for your
+home network. Open source, on GitHub.

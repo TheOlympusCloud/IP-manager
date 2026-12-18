@@ -3,6 +3,10 @@
 A small self-hosted web app that is the source of truth for a home or lab network's
 subnets and hosts, and writes them to the router's DHCP and DNS.
 
+[![Teaser from the tour: the data flow to the router, the address map and a sync](docs/media/ip-manager-tour-teaser.gif)](docs/media/ip-manager-tour.mp4)
+
+**[Watch the tour](docs/media/ip-manager-tour.mp4)** (3:25, [English captions](docs/media/ip-manager-tour.srt))
+
 - **Subnets**: CIDR, VLAN, gateway, DHCP pool, with an address map of every /24.
 - **Hosts**: hostname, IP, MAC, type, tags, notes and source. A *static* host is set on the device
   and only gets a DNS name. A *reservation* is a DHCP reservation plus a DNS name.
