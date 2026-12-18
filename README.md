@@ -99,7 +99,8 @@ ipam.example.org {
 1. **Add subnets.** Name, CIDR, VLAN, gateway and the DHCP pool. Copy the pool from the router's DHCP
    settings, so the app keeps static IPs and reservations out of it. A subnet can sit inside another
    one. A subnet without a gateway inside a network is a block of it: a host of the network can take
-   any address in the block except the block's gateway and pool, and a new host goes to its network,
+   any address in the block except its pool. A subnet with a gateway is a network of its own, so its
+   network, broadcast and gateway stay reserved for everyone. A new host goes to its network,
    the smallest subnet with a gateway that holds its address. A host stays in the subnet it is saved
    in; resizing or deleting a subnet moves only the hosts that end up outside it.
 2. **Add hosts**, or import them from NetBox. Choosing a subnet fills in the next free address.

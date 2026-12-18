@@ -173,9 +173,10 @@ def test_host_may_sit_anywhere_in_its_subnet():
     assert nested_host(2, "10.0.10.20")[1] == []
     # the edges of a block are ordinary addresses for a host of the subnet around it, but its gateway is not
     assert nested_host(1, "10.0.10.63")[1] == []
-    assert messages(nested_host(1, "10.0.10.62", {**LOW, "gateway": "10.0.10.62"})[1]) == [
-        "10.0.10.62 is the gateway address of Low."
-    ]
+    routed = {**LOW, "gateway": "10.0.10.62"}
+    assert messages(nested_host(1, "10.0.10.62", routed)[1]) == ["10.0.10.62 is the gateway address of Low."]
+    # with a gateway, the inner subnet is a network of its own, so its edges are reserved too
+    assert messages(nested_host(1, "10.0.10.63", routed)[1]) == ["10.0.10.63 is the broadcast address of Low."]
 
 
 def test_gateway_and_pool_of_the_parent_apply_inside_a_child():
@@ -206,7 +207,10 @@ def test_new_block_checks_the_hosts_in_its_range():
     form = {"name": "Low", "cidr": "10.0.10.0/26", "dhcp_start": "10.0.10.20", "dhcp_end": "10.0.10.40"}
     assert messages(val.validate_subnet(form, [SERVERS], hosts)[1]) == ["1 host(s) would be inside the pool: tv."]
     form = {"name": "Low", "cidr": "10.0.10.0/26", "gateway": "10.0.10.30"}
-    assert messages(val.validate_subnet(form, [SERVERS], hosts)[1]) == ["tv already use(s) that address."]
+    assert messages(val.validate_subnet(form, [SERVERS], hosts)[1]) == [
+        "tv already use(s) that address.",
+        "nas already use(s) the network or broadcast address.",
+    ]
 
 
 def test_shrinking_a_child_hands_its_hosts_to_the_parent():
@@ -232,12 +236,11 @@ def test_gateway_and_pool_stay_out_of_the_pools_around_and_inside():
 
 def test_next_free_jumps_over_pools():
     big = {"id": 9, "name": "Big", "cidr": "10.9.0.0/16", "gateway": "", "dhcp_start": "", "dhcp_end": ""}
-    blocks = [
-        {**big, "id": 10 + i, "name": f"b{i}", "cidr": f"10.9.{i}.0/24", "dhcp_start": f"10.9.{i}.0"}
-        | {"dhcp_end": f"10.9.{i}.255" if i < 255 else "10.9.255.254"}
-        for i in range(256)
-    ]
-    assert val.next_free(big, ["10.9.255.255"], [big, *blocks]) is None
+    blocks = []
+    for i in range(256):  # pools that cover the whole /16
+        pool_ = {"dhcp_start": f"10.9.{i}.0", "dhcp_end": f"10.9.{i}.255"}
+        blocks.append({**big, **pool_, "id": 10 + i, "name": f"b{i}", "cidr": f"10.9.{i}.0/24"})
+    assert val.next_free(big, [], [big, *blocks]) is None
     # the parent's pool runs past the end of this /27, so the search wraps to its start
     low_top = {**HIGH, "cidr": "10.0.10.192/27"}
     assert val.next_free(low_top, [], [SERVERS, low_top], after="10.0.10.199") == "10.0.10.193"

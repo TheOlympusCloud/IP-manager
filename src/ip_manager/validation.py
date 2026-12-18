@@ -130,12 +130,12 @@ def reserved(subnet: Mapping, subnets: list[Mapping]) -> tuple[dict[int, tuple[s
     """What a host of ``subnet`` can't take: system addresses (by integer, with their kind and subnet), and the
     subnets whose DHCP pool lies in its range.
 
-    The network, broadcast and gateway of this subnet and of the ones around it count. A subnet inside it is a
-    block of its range: only that block's gateway counts, its network and broadcast are ordinary addresses here.
+    The network, broadcast and gateway of this subnet, of the ones around it and of the routed ones inside it (with
+    a gateway) count. A subnet inside it without a gateway is a block of its range: its edges are ordinary addresses.
     """
     up, down = around(subnet, subnets), inside(subnet, subnets)
-    system = {int(ipaddress.IPv4Address(s["gateway"])): ("gateway", s) for s in down if s.get("gateway")}
-    for s in [*reversed(up), subnet]:  # this subnet's own kinds win
+    system = {}
+    for s in [*(s for s in down if s.get("gateway")), *reversed(up), subnet]:  # this subnet's own kinds win
         system |= {n: (kind, s) for n, kind in system_addresses(s).items()}
     return system, [s for s in [subnet, *up, *down] if pool(s)]
 
@@ -178,9 +178,9 @@ def validate_subnet(
 ) -> tuple[dict, list[Problem]]:
     """``others``: the other subnets. ``hosts``: every host; ``subnet_id`` tells this subnet's own apart when editing.
 
-    Subnets may sit inside each other. The pool and gateway are checked against every host in the range, the
-    network and broadcast against this subnet's own hosts, and a host that leaves the range must land in another
-    subnet.
+    Subnets may sit inside each other. The pool and gateway are checked against every host in the range, and so are
+    the network and broadcast of a subnet with a gateway; those of a block without one only against its own hosts.
+    A host that leaves the range must land in another subnet.
     """
     p: list[Problem] = []
     v = {
@@ -291,12 +291,12 @@ def validate_subnet(
         if pooled:
             p.append(Problem("dhcp_start", f"{len(pooled)} host(s) would be inside the pool: {', '.join(pooled[:5])}."))
         sysaddr = system_addresses(v)
-        kind = {h["hostname"]: sysaddr.get(int(ipaddress.IPv4Address(h["ip"]))) for h in in_range}
-        gw = [h["hostname"] for h in in_range if kind[h["hostname"]] == "gateway"]
+        kinds = [(h, sysaddr.get(int(ipaddress.IPv4Address(h["ip"])))) for h in in_range]
+        gw = [h["hostname"] for h, kind in kinds if kind == "gateway"]
         edge = [
             h["hostname"]
-            for h in in_range
-            if kind[h["hostname"]] in ("network", "broadcast") and subnet_id and h["subnet_id"] == subnet_id
+            for h, kind in kinds
+            if kind in ("network", "broadcast") and (v["gateway"] or (subnet_id and h["subnet_id"] == subnet_id))
         ]
         if gw:
             p.append(Problem("gateway", f"{', '.join(gw)} already use(s) that address."))

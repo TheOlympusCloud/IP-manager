@@ -313,6 +313,7 @@ def test_nested_subnets_in_lists_maps_and_totals(client, inv, servers):
     assert f'href="/subnets/{low["id"]}"' in page  # breadcrumb or list of subnets inside
     page = text(client.get(f"/subnets/{servers['id']}?ip=10.0.10.11"))
     assert f"/hosts/new?subnet={servers['id']}&amp;ip=10.0.10.11" in page  # the network, not the block
+    assert "A new host here goes to Servers, its network." in text(client.get(f"/subnets/{low['id']}?ip=10.0.10.11"))
     assert "nas" in text(client.get(f"/hosts?subnet={servers['id']}")).split("<tbody>")[-1]
 
 
