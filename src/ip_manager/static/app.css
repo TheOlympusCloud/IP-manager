@@ -566,6 +566,7 @@ a.ipcell.is-system { pointer-events: none; }
 .segmented label:has(input:focus-visible) { outline: 2px solid var(--color-focus); outline-offset: 1px; }
 .chip select, .chip input { appearance: none; border: 0; padding: 0; background: none; font: inherit; font-weight: var(--weight-semibold); color: inherit; cursor: pointer; }
 .drawer > form { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.drawer > form + form { flex: none; }  /* the delete form: only its button, in the first form, shows */
 .account { position: relative; }
 .account summary { list-style: none; }
 .account summary::-webkit-details-marker { display: none; }
