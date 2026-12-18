@@ -1,0 +1,76 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to IP Manager",
+        "description": "In IP Manager, open the user menu, then Password & API tokens, and make a token with the read scope.",
+        "data": {
+          "url": "URL",
+          "token": "API token",
+          "verify_ssl": "Verify the SSL certificate"
+        },
+        "data_description": {
+          "url": "The address you open IP Manager at, such as https://ipam.home.arpa",
+          "token": "Starts with ipm_. The read scope is enough.",
+          "verify_ssl": "Turn off only for a self-signed certificate."
+        }
+      },
+      "reauth_confirm": {
+        "title": "New API token",
+        "description": "IP Manager at {url} no longer accepts the token: it expired, was revoked, or lost the read scope. Make a new one with the read scope and paste it here.",
+        "data": {
+          "token": "API token"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "IP Manager refused the token. Check that it is complete, not expired or revoked, and has the read scope.",
+      "cannot_connect": "IP Manager did not answer at this URL."
+    },
+    "abort": {
+      "already_configured": "This IP Manager is already set up.",
+      "reauth_successful": "The new token works."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Hosts",
+        "description": "Choose the hosts to follow. Each one gets a presence tracker and, while telemetry is on in IP Manager, download and upload sensors.",
+        "data": {
+          "hosts": "Hosts"
+        }
+      }
+    },
+    "abort": {
+      "not_loaded": "IP Manager is not reachable right now. Try again once it is."
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "sync": {
+        "name": "Router sync"
+      }
+    },
+    "sensor": {
+      "down": {
+        "name": "Hosts down"
+      },
+      "inbox": {
+        "name": "Devices in the inbox"
+      },
+      "wan_rx": {
+        "name": "Internet download (24 h)"
+      },
+      "wan_tx": {
+        "name": "Internet upload (24 h)"
+      },
+      "rx": {
+        "name": "Download (24 h)"
+      },
+      "tx": {
+        "name": "Upload (24 h)"
+      }
+    }
+  }
+}
