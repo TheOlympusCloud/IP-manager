@@ -1,0 +1,681 @@
+openapi: 3.1.0
+info:
+  title: IP Manager API
+  version: "1"
+  description: |
+    Subnets, hosts, DNS aliases, the inbox of found devices, router sync and traffic, as JSON.
+
+    Send a personal API token, made on the Account page, as `Authorization: Bearer <token>`.
+    Each operation needs one scope, given as `x-scope`: `read`, `write` (changes) or `sync`
+    (anything that contacts the router). Write and sync work only while the token's user is an admin.
+    A signed-in browser session works too; its changes need the `X-CSRF-Token` header.
+
+    Changes go through the same checks as the web pages. A change that fails them answers 422
+    with one `problem` per field; a change that is saved with a caution returns it in `warnings`.
+    After 10 requests with a wrong token from one address within 15 minutes, that address gets
+    429 for up to 15 minutes. See docs/api.md for examples.
+security:
+  - token: []
+  - session: []
+tags:
+  - name: Subnets
+  - name: Hosts
+  - name: Inbox
+  - name: Sync
+  - name: Traffic
+paths:
+  /subnets:
+    get:
+      tags: [Subnets]
+      summary: List the subnets
+      x-scope: read
+      responses:
+        "200":
+          description: Every subnet, by address
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  subnets: {type: array, items: {$ref: "#/components/schemas/Subnet"}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+    post:
+      tags: [Subnets]
+      summary: Add a subnet
+      x-scope: write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/SubnetInput"}
+      responses:
+        "201":
+          description: Added; `Location` is its address
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SubnetSaved"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "422": {$ref: "#/components/responses/Invalid"}
+  /subnets/{subnet_id}:
+    parameters:
+      - {name: subnet_id, in: path, required: true, schema: {type: integer}}
+    get:
+      tags: [Subnets]
+      summary: Get a subnet
+      x-scope: read
+      responses:
+        "200":
+          description: The subnet
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  subnet: {$ref: "#/components/schemas/Subnet"}
+        "404": {$ref: "#/components/responses/NotFound"}
+    patch:
+      tags: [Subnets]
+      summary: Change a subnet
+      description: Only the fields sent change.
+      x-scope: write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/SubnetInput"}
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SubnetSaved"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "422": {$ref: "#/components/responses/Invalid"}
+    delete:
+      tags: [Subnets]
+      summary: Delete an empty subnet
+      x-scope: write
+      responses:
+        "204": {description: Deleted}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409":
+          description: It still has hosts
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+  /subnets/{subnet_id}/next-free:
+    parameters:
+      - {name: subnet_id, in: path, required: true, schema: {type: integer}}
+    get:
+      tags: [Subnets]
+      summary: The first free address outside the DHCP pool
+      x-scope: read
+      responses:
+        "200":
+          description: "`ip` is null when the subnet is full"
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ip: {type: [string, "null"], examples: ["10.0.10.12"]}
+        "404": {$ref: "#/components/responses/NotFound"}
+  /hosts:
+    get:
+      tags: [Hosts]
+      summary: List the hosts
+      description: Every host, or only those matching all the filters given.
+      x-scope: read
+      parameters:
+        - {name: hostname, in: query, schema: {type: string}}
+        - {name: ip, in: query, schema: {type: string}}
+        - {name: mac, in: query, schema: {type: string}, description: "aa:bb:cc:dd:ee:ff"}
+        - {name: subnet_id, in: query, schema: {type: integer}}
+        - {name: tag, in: query, schema: {type: string}}
+      responses:
+        "200":
+          description: The hosts, by hostname
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  hosts: {type: array, items: {$ref: "#/components/schemas/Host"}}
+    post:
+      tags: [Hosts]
+      summary: Add a host
+      description: It waits on the Sync page, or for `POST /sync/apply`, until it is applied to the router.
+      x-scope: write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/HostInput"}
+      responses:
+        "201":
+          description: Added; `Location` is its address
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/HostSaved"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "422": {$ref: "#/components/responses/Invalid"}
+  /hosts/{host_id}:
+    parameters:
+      - {name: host_id, in: path, required: true, schema: {type: integer}}
+    get:
+      tags: [Hosts]
+      summary: Get a host
+      x-scope: read
+      responses:
+        "200":
+          description: The host
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  host: {$ref: "#/components/schemas/Host"}
+        "404": {$ref: "#/components/responses/NotFound"}
+    patch:
+      tags: [Hosts]
+      summary: Change a host
+      description: Only the fields sent change. `aliases` and `tags` replace the whole list.
+      x-scope: write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/HostInput"}
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/HostSaved"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "422": {$ref: "#/components/responses/Invalid"}
+    delete:
+      tags: [Hosts]
+      summary: Delete a host
+      description: The router keeps it until the next apply.
+      x-scope: write
+      responses:
+        "204": {description: Deleted}
+        "404": {$ref: "#/components/responses/NotFound"}
+  /hosts/{host_id}/aliases:
+    parameters:
+      - {name: host_id, in: path, required: true, schema: {type: integer}}
+    post:
+      tags: [Hosts]
+      summary: Add a DNS alias (CNAME) to a host
+      description: Adding an alias the host already has changes nothing.
+      x-scope: write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              additionalProperties: false
+              properties:
+                name: {type: string, examples: [jellyfin], description: "A name without the domain"}
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/HostSaved"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "422": {$ref: "#/components/responses/Invalid"}
+  /hosts/{host_id}/aliases/{name}:
+    parameters:
+      - {name: host_id, in: path, required: true, schema: {type: integer}}
+      - {name: name, in: path, required: true, schema: {type: string}}
+    delete:
+      tags: [Hosts]
+      summary: Remove a DNS alias from a host
+      x-scope: write
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/HostSaved"}
+        "404": {$ref: "#/components/responses/NotFound"}
+  /inbox:
+    get:
+      tags: [Inbox]
+      summary: Devices found by the import sources
+      x-scope: read
+      parameters:
+        - name: status
+          in: query
+          schema: {type: string, enum: [pending, ignored], default: pending}
+      responses:
+        "200":
+          description: Pending devices, newest first, each with a suggestion; or the ignored ones
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  devices: {type: array, items: {$ref: "#/components/schemas/Device"}}
+  /inbox/{device_id}/approve:
+    parameters:
+      - {name: device_id, in: path, required: true, schema: {type: integer}}
+    post:
+      tags: [Inbox]
+      summary: Save a pending device as a host
+      description: Fields left out come from the device's suggestion, so an empty body approves it as suggested.
+      x-scope: write
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                hostname: {type: string}
+                subnet_id: {type: integer}
+                ip: {type: string}
+                type: {type: string, enum: [static, reservation]}
+                tags: {type: array, items: {type: string}}
+      responses:
+        "201":
+          description: The new host
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/HostSaved"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "422": {$ref: "#/components/responses/Invalid"}
+  /inbox/{device_id}/merge:
+    parameters:
+      - {name: device_id, in: path, required: true, schema: {type: integer}}
+    post:
+      tags: [Inbox]
+      summary: The device is an existing host, say with a new network card
+      description: The host keeps its name and address and takes the device's MAC.
+      x-scope: write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [host_id]
+              additionalProperties: false
+              properties:
+                host_id: {type: integer}
+      responses:
+        "200":
+          description: The host
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/HostSaved"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "422": {$ref: "#/components/responses/Invalid"}
+  /inbox/{device_id}/ignore:
+    parameters:
+      - {name: device_id, in: path, required: true, schema: {type: integer}}
+    post:
+      tags: [Inbox]
+      summary: Ignore a pending device; it stays out of the inbox if it shows up again
+      x-scope: write
+      responses:
+        "204": {description: Ignored}
+        "404": {$ref: "#/components/responses/NotFound"}
+  /inbox/{device_id}/restore:
+    parameters:
+      - {name: device_id, in: path, required: true, schema: {type: integer}}
+    post:
+      tags: [Inbox]
+      summary: Put an ignored device back in the inbox
+      x-scope: write
+      responses:
+        "204": {description: Back in the inbox}
+        "404": {$ref: "#/components/responses/NotFound"}
+  /sync/pending:
+    get:
+      tags: [Sync]
+      summary: Changes since the last apply, without contacting the router
+      x-scope: read
+      responses:
+        "200":
+          description: The changes
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  changes: {type: array, items: {$ref: "#/components/schemas/Change"}}
+  /sync/preview:
+    get:
+      tags: [Sync]
+      summary: Compare the inventory with the router
+      x-scope: sync
+      responses:
+        "200":
+          description: What an apply would change
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Preview"}
+        "409":
+          description: The router could not be read, or no router or domain is set up
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+  /sync/dry-run:
+    post:
+      tags: [Sync]
+      summary: Check the change on the router without applying it
+      x-scope: sync
+      requestBody:
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/SyncInput"}
+      responses:
+        "200":
+          description: The run, kept in the history
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/RunResult"}
+        "409": {$ref: "#/components/responses/SyncFailed"}
+  /sync/apply:
+    post:
+      tags: [Sync]
+      summary: Apply the inventory to the router
+      description: The router config is backed up first, and dnsmasq reloads only when something changed.
+      x-scope: sync
+      requestBody:
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/SyncInput"}
+      responses:
+        "200":
+          description: The run, kept in the history
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/RunResult"}
+        "409": {$ref: "#/components/responses/SyncFailed"}
+  /traffic:
+    get:
+      tags: [Traffic]
+      summary: Bytes per host, unknown device and subnet, and for the internet link
+      description: Also at `/api/traffic`, its first address. See docs/telemetry.md.
+      x-scope: read
+      parameters:
+        - {$ref: "#/components/parameters/range"}
+      responses:
+        "200":
+          description: Totals over the range
+          content:
+            application/json:
+              schema: {type: object}
+  /traffic/hosts/{host_id}:
+    get:
+      tags: [Traffic]
+      summary: Traffic of one host, one point per step
+      x-scope: read
+      parameters:
+        - {name: host_id, in: path, required: true, schema: {type: integer}}
+        - {$ref: "#/components/parameters/range"}
+      responses:
+        "200":
+          description: The series
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Series"}
+        "404": {$ref: "#/components/responses/NotFound"}
+  /traffic/wan:
+    get:
+      tags: [Traffic]
+      summary: Traffic of the internet link, one point per step
+      x-scope: read
+      parameters:
+        - {$ref: "#/components/parameters/range"}
+      responses:
+        "200":
+          description: The series
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Series"}
+  /openapi.json:
+    get:
+      summary: This description
+      security: []
+      responses:
+        "200": {description: The OpenAPI description}
+components:
+  securitySchemes:
+    token:
+      type: http
+      scheme: bearer
+      description: A personal API token, `ipm_…`, from the Account page
+    session:
+      type: apiKey
+      in: cookie
+      name: ipm_session
+  parameters:
+    range:
+      name: range
+      in: query
+      schema: {type: string, enum: [1h, 24h, 7d, 30d, 1y], default: 24h}
+  responses:
+    BadRequest:
+      description: Not a JSON object, or a field that does not exist
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    Unauthorized:
+      description: No token, or an unknown, expired or revoked one
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    Forbidden:
+      description: The token lacks the scope, or its user is read only
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    NotFound:
+      description: Not found
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    Invalid:
+      description: Not saved; `problems` says why, per field
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+    SyncFailed:
+      description: >-
+        Another sync is running, or the run failed: router unreachable, entries on the router that clash
+        (send `replace_clashing`), or the inventory or router changed since the `fingerprint`
+      content:
+        application/json:
+          schema:
+            oneOf:
+              - {$ref: "#/components/schemas/RunResult"}
+              - {$ref: "#/components/schemas/Error"}
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: {type: string}
+        problems: {type: array, items: {$ref: "#/components/schemas/Problem"}}
+    Problem:
+      type: object
+      properties:
+        field: {type: string, examples: [ip]}
+        message: {type: string, examples: ["10.0.10.10 already belongs to nas."]}
+        fix_label: {type: string, examples: ["Use 10.0.10.11"]}
+        fix_value: {type: string, examples: ["10.0.10.11"]}
+        warning: {type: boolean}
+    SubnetInput:
+      type: object
+      additionalProperties: false
+      properties:
+        name: {type: string, examples: [Servers]}
+        cidr: {type: string, examples: [10.0.10.0/24]}
+        vlan: {type: [integer, "null"], examples: [10]}
+        gateway: {type: string, examples: [10.0.10.1]}
+        dhcp_start: {type: string, examples: [10.0.10.200]}
+        dhcp_end: {type: string, examples: [10.0.10.249]}
+        notes: {type: string}
+    Subnet:
+      allOf:
+        - {$ref: "#/components/schemas/SubnetInput"}
+        - type: object
+          properties:
+            id: {type: integer}
+            created_at: {type: string, format: date-time}
+            updated_at: {type: string, format: date-time}
+    SubnetSaved:
+      type: object
+      properties:
+        subnet: {$ref: "#/components/schemas/Subnet"}
+        warnings: {type: array, items: {$ref: "#/components/schemas/Problem"}}
+    HostInput:
+      type: object
+      additionalProperties: false
+      properties:
+        hostname: {type: string, examples: [nas]}
+        subnet_id: {type: integer}
+        ip: {type: string, examples: [10.0.10.10]}
+        mac: {type: [string, "null"], examples: ["aa:bb:cc:00:00:10"]}
+        type: {type: string, enum: [static, reservation], description: "static: set on the device, DNS only. reservation: DHCP reservation and DNS"}
+        tags: {type: array, items: {type: string}}
+        aliases: {type: array, items: {type: string}, examples: [[jellyfin, media]]}
+        notes: {type: string}
+    Host:
+      type: object
+      properties:
+        id: {type: integer}
+        hostname: {type: string}
+        subnet_id: {type: integer}
+        subnet: {type: string}
+        ip: {type: string}
+        mac: {type: [string, "null"]}
+        type: {type: string, enum: [static, reservation]}
+        tags: {type: array, items: {type: string}}
+        aliases: {type: array, items: {type: string}}
+        notes: {type: string}
+        source: {type: string, examples: [manual, import, lease, proxmox]}
+        online: {type: boolean, description: The router heard from it within the offline_after setting}
+        last_seen: {type: [string, "null"], format: date-time}
+        missing_since: {type: [string, "null"], format: date-time}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+    HostSaved:
+      type: object
+      properties:
+        host: {$ref: "#/components/schemas/Host"}
+        warnings: {type: array, items: {$ref: "#/components/schemas/Problem"}}
+    Device:
+      type: object
+      properties:
+        id: {type: integer}
+        source: {type: string, examples: [lease, proxmox]}
+        mac: {type: string}
+        ip: {type: string}
+        name: {type: string, description: The name the device gave, if any}
+        label: {type: string}
+        dhcp: {type: boolean, description: It took its address from DHCP}
+        first_seen: {type: string, format: date-time}
+        last_seen: {type: string, format: date-time}
+        ignored_at: {type: [string, "null"], format: date-time}
+        vendor: {type: string, description: Pending devices only}
+        kind: {type: string, description: "Pending devices only: a guess at the type, such as phone"}
+        suggestion:
+          type: object
+          description: Pending devices only. What approving with an empty body saves
+          properties:
+            hostname: {type: string}
+            subnet_id: {type: [integer, "null"]}
+            ip: {type: [string, "null"]}
+            type: {type: string}
+            tags: {type: [string, "null"]}
+            ok: {type: boolean, description: It can be approved as it is}
+            problems: {type: array, items: {$ref: "#/components/schemas/Problem"}}
+    Entry:
+      type: object
+      properties:
+        kind: {type: string, enum: [reservation, dns, cname]}
+        name: {type: string}
+        ip: {type: string}
+        mac: {type: string}
+        target: {type: string}
+    Change:
+      type: object
+      properties:
+        op: {type: string, enum: [add, remove, change]}
+        old: {oneOf: [{$ref: "#/components/schemas/Entry"}, {type: "null"}]}
+        new: {oneOf: [{$ref: "#/components/schemas/Entry"}, {type: "null"}]}
+    Preview:
+      type: object
+      properties:
+        changes: {type: array, items: {$ref: "#/components/schemas/Change"}}
+        clashing:
+          type: array
+          description: Entries on the router that IP Manager did not make and that clash with the inventory
+          items:
+            type: object
+            properties:
+              router_id: {type: string}
+              entry: {$ref: "#/components/schemas/Entry"}
+              clashes_with: {$ref: "#/components/schemas/Entry"}
+        diff:
+          type: array
+          description: The router config as a unified diff
+          items:
+            type: object
+            properties:
+              kind: {type: string, enum: [hunk, add, del, ctx]}
+              line: {type: string}
+        fingerprint: {type: string, description: Send it with an apply to refuse it if anything changed since}
+        uncommitted: {type: boolean, description: The router has changes someone else staged and did not save}
+    SyncInput:
+      type: object
+      additionalProperties: false
+      properties:
+        replace_clashing: {type: boolean, default: false, description: Delete the clashing router entries too}
+        fingerprint: {type: string}
+    RunResult:
+      type: object
+      properties:
+        run:
+          type: object
+          properties:
+            id: {type: integer}
+            router: {type: string}
+            kind: {type: string, enum: [apply, dry_run]}
+            result: {type: string, enum: [applied, no_changes, dry_run, failed]}
+            actor: {type: string}
+            started_at: {type: string, format: date-time}
+            duration: {type: number}
+            error: {type: string}
+            changes: {type: array, items: {$ref: "#/components/schemas/Change"}}
+            steps: {type: array, items: {type: string}}
+    Series:
+      type: object
+      properties:
+        range: {type: string}
+        step: {type: integer, description: Seconds per point}
+        points:
+          type: array
+          items:
+            type: object
+            properties:
+              t: {type: string, format: date-time}
+              rx: {type: integer}
+              tx: {type: integer}
+              rx_bps: {type: number}
+              tx_bps: {type: number}

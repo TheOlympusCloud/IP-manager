@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import csrf %}
+{% from "_macros.html" import csrf, icon, legacy_token_banner, token_table %}
 {% block title %}Account{% endblock %}
 {% block main %}
 <main class="page page-narrow">
@@ -12,5 +12,23 @@
   <div class="field"><label for="n2">Repeat new password</label><input class="input" id="n2" name="password2" type="password" autocomplete="new-password" required></div>
   <div class="field full"><div class="row"><button class="btn btn-primary" type="submit">Change password</button></div></div>
 </form></section>
+
+<section class="settings-section" id="tokens"><header><h2>API tokens</h2><p>For scripts and other tools, such as Home Assistant or Ansible: send a token as <span class="mono">Authorization: Bearer &lt;token&gt;</span> to the <a href="{{ url_for('api_v1.openapi') }}">REST API</a>. A token acts as you, limited to its scopes{% if not can_edit %}. Your account is read only, so its tokens can only read{% endif %}.</p></header>
+  {% if new_token %}<div class="banner banner-ok">{{ icon('check') }}<div class="banner-body stack" style="gap:var(--space-2)"><label for="new-token"><b>Copy the new token now. It is not shown again.</b></label>
+    <input class="input mono" id="new-token" value="{{ new_token }}" readonly autocomplete="off" spellcheck="false"></div></div>{% endif %}
+  {% if legacy %}{{ legacy_token_banner() }}{% endif %}
+  {% if tokens %}{{ token_table(tokens) }}{% endif %}
+  <form method="post" action="{{ url_for('account.token_new') }}#tokens" class="panel panel-pad stack">{{ csrf() }}
+    <h3>New token</h3>
+    {% if error %}<p class="error-text">{{ icon('alert', 'icon-sm') }}<span>{{ error }}</span></p>{% endif %}
+    <div class="form-grid">
+      <div class="field"><label for="tn">Name</label><input class="input mono" id="tn" name="name" value="{{ form.name }}" maxlength="64" required autocomplete="off" placeholder="home-assistant"><span class="hint">What uses it, so you know what breaks if you revoke it.</span></div>
+      <div class="field"><label for="td">Expires</label><select class="select" id="td" name="days">{% for days, label in expiry.items() %}<option value="{{ days }}"{% if form.days|string == days|string %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+      <div class="field full"><span class="label">Scopes</span><div class="stack" style="gap:var(--space-2)">
+        {% for name, help in scopes.items() %}{% set off = name != "read" and not can_edit %}<label class="row"><input class="check" type="checkbox" name="scopes" value="{{ name }}"{% if name in form.scopes and not off %} checked{% endif %}{% if off %} disabled{% endif %}> <span><b class="mono">{{ name }}</b> <span class="muted">{{ help }}</span></span></label>{% endfor %}</div></div>
+    </div>
+    <div class="row"><button class="btn btn-primary" type="submit">{{ icon('plus') }}Create token</button></div>
+  </form>
+</section>
 </main>
 {% endblock %}

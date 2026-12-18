@@ -8,7 +8,6 @@ navigation also adds itself to ``NAV`` as (endpoint, label, icon).
 
 from __future__ import annotations
 
-import hmac
 import ipaddress
 import logging
 from datetime import UTC, datetime, timedelta
@@ -20,6 +19,7 @@ from flask import (
     abort,
     current_app,
     g,
+    jsonify,
     redirect,
     render_template,
     request,
@@ -34,8 +34,8 @@ from ..audit import ACTOR
 from ..backup import MAX_UPLOAD
 from ..config import Config
 from ..inbox import Inbox
-from . import account, audit, backup, inbox, inventory, settings, sync, traffic
-from .common import con, ensure_setup_code, ext, syncer
+from . import account, api, audit, backup, inbox, inventory, settings, sync, traffic
+from .common import con, ensure_setup_code, syncer
 from .common import settings as current_settings
 
 log = logging.getLogger(__name__)
@@ -48,6 +48,7 @@ BLUEPRINTS: list[Blueprint] = [
     traffic.bp,
     audit.bp,
     backup.bp,
+    api.bp,
 ]
 NAV: list[tuple[str, str, str]] = [
     ("inventory.overview", "Overview", "overview"),
@@ -56,8 +57,9 @@ NAV: list[tuple[str, str, str]] = [
     ("inbox.page", "Inbox", "inbox"),
     ("sync.page", "Sync", "sync"),
 ]
-PUBLIC = {"account.login", "account.setup", "static", "healthz"}
-READ_ONLY_MAY_POST = {"account.logout", "account.page"}  # signing out and changing one's own password
+PUBLIC = {"account.login", "account.setup", "static", "healthz", "api_v1.openapi"}
+# Signing out, and one's own password and API tokens.
+READ_ONLY_MAY_POST = {"account.logout", "account.page", "account.token_new", "account.token_revoke"}
 
 
 class TrustedProxies:
@@ -107,8 +109,14 @@ def create_app(
         "adapter": adapter,
         "background": background,
         "throttle": auth.Throttle(),
+        "api_throttle": auth.Throttle(),  # bad API tokens, kept apart so a broken script cannot block sign-ins
         "api_token": config.api_token(),
     }
+    if app.extensions["ipm"]["api_token"]:
+        log.warning(
+            "The shared traffic API token (IPM_API_TOKEN or api_token_file) is deprecated. It still opens the "
+            "traffic API; make personal API tokens on the Account page instead, then remove it."
+        )
     app.jinja_env.globals["csrf_token"] = auth.csrf_token  # global so imported macros see it
     app.add_template_filter(val.pool_label, "pool_label")
     app.add_template_filter(_ago, "ago")
@@ -124,8 +132,8 @@ def create_app(
     app.before_request(_gate)
     app.after_request(_headers)
     app.context_processor(_globals)
-    for code in (400, 403, 404, 413):
-        app.register_error_handler(code, lambda e: (render_template("error.html", error=e), e.code))
+    for code in (400, 401, 403, 404, 405, 413):
+        app.register_error_handler(code, _error)
 
     @app.get("/healthz")
     def healthz():
@@ -136,6 +144,12 @@ def create_app(
         if auth.Users(con()).count() == 0:
             ensure_setup_code(config)
     return app
+
+
+def _error(e):
+    if request.path.startswith("/api/"):
+        return jsonify(error=e.description), e.code
+    return render_template("error.html", error=e), e.code
 
 
 def _close_db(_exc):
@@ -150,6 +164,8 @@ def _gate():
     if request.endpoint in ("static", "healthz"):
         return None
     g.actor = ACTOR.set("anonymous")
+    if request.path.startswith("/api/") and request.headers.get("Authorization", "")[:7].lower() == "bearer ":
+        return api.authenticate()  # a token request: no session, so no CSRF check
     users = auth.Users(con())
     if users.count() == 0:
         ensure_setup_code()
@@ -176,9 +192,7 @@ def _gate():
         return None
     if g.user is None:
         if request.path.startswith("/api/"):
-            if request.method == "GET" and request.endpoint in traffic.TOKEN_ENDPOINTS and _token_ok():
-                return None
-            abort(401)
+            abort(401, "Sign in, or send an API token: Authorization: Bearer <token>.")
         return redirect(url_for("account.login", next=request.full_path if request.method == "GET" else None))
     if (
         request.method not in ("GET", "HEAD")
@@ -194,12 +208,6 @@ def _forget_actor(_exc):
     token = g.pop("actor", None)
     if token is not None:
         ACTOR.reset(token)
-
-
-def _token_ok() -> bool:
-    token = ext()["api_token"]
-    given = request.headers.get("Authorization", "")
-    return bool(token) and hmac.compare_digest(given.encode(), f"Bearer {token}".encode())
 
 
 def _headers(resp: Response):

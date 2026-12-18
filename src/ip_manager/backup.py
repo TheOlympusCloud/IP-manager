@@ -300,6 +300,7 @@ def restore(archive: Archive, con: sqlite3.Connection, settings: db.Settings, ph
         con.executemany(
             "UPDATE users SET session_version = ? WHERE id = ?", [(auth.new_session_version(), i) for i in ids]
         )
+        con.execute("DELETE FROM api_tokens")  # the backup has no record of tokens revoked since it was made
     written, failed = [], []
     for name, body in secrets.items():
         target = _target(settings.config, name)

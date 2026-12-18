@@ -146,6 +146,21 @@ MIGRATIONS = [
     );
     CREATE INDEX audit_at ON audit(at);
     """,
+    # Personal API tokens; only a SHA-256 hash of each token is kept (see ip_manager.tokens).
+    """
+    CREATE TABLE api_tokens (
+        id INTEGER PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        prefix TEXT NOT NULL,
+        hash TEXT NOT NULL UNIQUE,
+        scopes TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        expires_at TEXT,
+        last_used TEXT,
+        UNIQUE (user_id, name)
+    );
+    """,
 ]
 
 

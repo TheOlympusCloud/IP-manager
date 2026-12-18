@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import icon, csrf, traffic_note, problems_for, invalid %}
+{% from "_macros.html" import icon, csrf, traffic_note, problems_for, invalid, legacy_token_banner, token_table %}
 {% set active = "settings" %}
 {% block title %}Settings{% endblock %}
 {% macro lock(key) %}{% if s.locked(key) %} <span class="locked">{{ icon('lock', 'icon-sm') }}set in config file</span>{% endif %}{% endmacro %}
@@ -9,7 +9,7 @@
 <main class="page">
 <div class="page-head"><div><h1>Settings</h1><p>Everything here can also be set in the config file{% if config_source %} (<span class="mono">{{ config_source }}</span>){% endif %} or the environment. Values set there are locked here.</p></div></div>
 <div class="settings">
-<nav class="settings-nav" aria-label="Settings sections"><a href="#general" aria-current="true">General</a><a href="#routers">Router</a><a href="#import">Import sources</a><a href="#telemetry">Telemetry</a><a href="#notifications">Notifications</a><a href="#git">Git export</a><a href="#backup">Backup</a><a href="#audit">Audit log</a><a href="#users">Users &amp; sign-in</a></nav>
+<nav class="settings-nav" aria-label="Settings sections"><a href="#general" aria-current="true">General</a><a href="#routers">Router</a><a href="#import">Import sources</a><a href="#telemetry">Telemetry</a><a href="#notifications">Notifications</a><a href="#git">Git export</a><a href="#backup">Backup</a><a href="#audit">Audit log</a><a href="#api">API tokens</a><a href="#users">Users &amp; sign-in</a></nav>
 <div>
 
 <section class="settings-section" id="general"><header><h2>General</h2><p>The home domain is appended to every hostname to build its DNS name. Use the same domain as the router's local domain.</p></header>
@@ -241,6 +241,12 @@
   </div>
   <div class="row">{% if can_edit %}<button class="btn btn-primary" type="submit">Save</button>{% endif %}<a class="btn" href="{{ url_for('audit.page') }}">Open the audit log</a></div>
 </form></section>
+
+<section class="settings-section" id="api"><header><h2>API tokens</h2><p>Scripts and other tools use the REST API with personal tokens. Each user makes their own on their <a href="{{ url_for('account.page') }}#tokens">account page</a>; a token acts as its user, limited to its scopes. Revoke any that leaked or are no longer used.</p></header>
+  {% if legacy %}{{ legacy_token_banner() }}{% endif %}
+  {% if can_edit %}{% if all_tokens %}{{ token_table(all_tokens, owner=True, back="settings") }}{% else %}<p class="muted">No API tokens yet.</p>{% endif %}{% endif %}
+  <p class="note">{{ icon('info', 'icon-sm') }}<span>The API is described at <a class="mono" href="{{ url_for('api_v1.openapi') }}">/api/v1/openapi.json</a>; the API docs have examples. Ten requests with a wrong token from one address within 15 minutes block that address for up to 15 minutes.</span></p>
+</section>
 
 <section class="settings-section" id="users"><header><h2>Users &amp; sign-in</h2><p>Admins can change everything. Read-only users can look but not change anything.</p></header>
   <div class="table-wrap"><table class="table table-cards"><thead><tr><th>User</th><th>Role</th><th>Last active</th><th></th></tr></thead><tbody>

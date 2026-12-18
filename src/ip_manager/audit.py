@@ -22,10 +22,11 @@ AREAS = {
     "settings": "Settings",
     "user": "Users",
     "backup": "Backup",
+    "token": "API tokens",
 }
 # Bookkeeping that changes on every save, and secrets: never stored in the log.
 HIDDEN = {"id", "subnet_id", "created_at", "updated_at", "last_seen", "missing_since"}
-HIDDEN |= {"password_hash", "session_version", "last_active"}
+HIDDEN |= {"password_hash", "session_version", "last_active", "hash", "last_used"}
 
 
 def _stamp(at: datetime) -> str:

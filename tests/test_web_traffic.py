@@ -160,7 +160,7 @@ def test_api_token_opens_only_the_traffic_api(tmp_path, router, settings, con, l
     assert c.get("/api/traffic", headers={"Authorization": "Bearer wrong"}).status_code == 401
     assert c.get("/api/traffic", headers=auth_ok).get_json()["hosts"][0]["hostname"] == "nas"
     assert c.get("/api/traffic/wan", headers=auth_ok).status_code == 200
-    assert c.get("/api/subnets/1/next-free", headers=auth_ok).status_code == 401
+    assert c.get("/api/subnets/1/next-free", headers=auth_ok).status_code == 403  # valid, but for traffic only
     assert c.get("/hosts", headers=auth_ok).status_code == 302  # to the sign-in page
 
 

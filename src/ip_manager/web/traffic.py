@@ -1,7 +1,8 @@
 """Traffic: number formats and the chart for the templates, and the read-only JSON API.
 
-The API answers to a signed-in session, or to ``Authorization: Bearer <token>`` when an
-API token is configured (see docs/telemetry.md), so scripts and other tools can read it.
+The API is part of the REST API (``/api/v1/traffic``, see web/api.py and docs/api.md) and
+keeps its first address, ``/api/traffic``. Both answer to a signed-in session, a personal
+API token with the read scope, or the deprecated shared token from ``api_token_file``.
 """
 
 from __future__ import annotations
@@ -115,6 +116,7 @@ def _series_json(chart: tm.Chart, range_: str) -> dict:
 
 
 @bp.get("/api/traffic")
+@bp.get("/api/v1/traffic")
 def api_totals():
     """Bytes per host, unknown device, subnet and for the internet link over ``range`` (1h, 24h, 7d, 30d)."""
     range_, now, i = range_arg(), time.time(), inv()
@@ -159,14 +161,16 @@ def api_totals():
 
 
 @bp.get("/api/traffic/hosts/<int:host_id>")
+@bp.get("/api/v1/traffic/hosts/<int:host_id>")
 def api_host(host_id: int):
-    host = inv().host(host_id) or abort(404)
+    host = inv().host(host_id) or abort(404, "No such host.")
     range_ = range_arg()
     chart = tm.series(con(), range_, time.time(), host, inv().hosts())
     return jsonify(host={"id": host["id"], "hostname": host["hostname"]}, **_series_json(chart, range_))
 
 
 @bp.get("/api/traffic/wan")
+@bp.get("/api/v1/traffic/wan")
 def api_wan():
     range_ = range_arg()
     return jsonify(_series_json(tm.series(con(), range_, time.time()), range_))

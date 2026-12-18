@@ -29,7 +29,7 @@
       <summary class="avatar" aria-label="Account menu">{{ user.username[:2]|upper }}</summary>
       <div class="account-menu">
         <span class="muted">{{ user.username }} · {{ roles[user.role] }}</span>
-        <a href="{{ url_for('account.page') }}">Change password</a>
+        <a href="{{ url_for('account.page') }}">Password &amp; API tokens</a>
         <form method="post" action="{{ url_for('account.logout') }}">{{ csrf() }}<button type="submit">Sign out</button></form>
       </div>
     </details>

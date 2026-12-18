@@ -53,6 +53,7 @@ def _restore(args, con, settings) -> int:
         if names:
             print(f"{label}: {', '.join(names)}")
     print("Users afterwards: " + (", ".join(f"{u} ({role})" for u, role in s["users"]) or "none"))
+    print("Everyone signs in again afterwards, and every API token is revoked.")
     if s["config"] == "different":
         print(f"Config file: the backup's copy of {s['config_file']} differs from the current one. It is not restored.")
     if s["secret_files"]:

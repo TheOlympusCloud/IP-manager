@@ -1,5 +1,5 @@
-"""The Settings page: general, router, import sources, telemetry, notifications, git export, users;
-and the notification history."""
+"""The Settings page: general, router, import sources, telemetry, notifications, git export, backup,
+audit log, API tokens, users; and the notification history."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from pathlib import Path
 
 from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
 
-from .. import auth, backup, db, export, notify, sources
+from .. import auth, backup, db, export, notify, sources, tokens
 from .. import telemetry as tm
 from .. import validation as val
 from ..config import FIELDS, coerce
@@ -80,6 +80,8 @@ def render(channel_form: dict | None = None, problems=(), status: int = 200):
         secret_path=s.get("proxmox.token_secret_file") or str(Path(s.get("data_dir")) / "proxmox-token"),
         adapters=ADAPTERS,
         users=auth.Users(con()).all(),
+        all_tokens=tokens.Tokens(con()).all(),
+        legacy=bool(ext()["api_token"]),
         router_status=s.state("router.last_test"),
         git_last=s.state("git_export.last"),
         key_path=s.get("router.key_file") or str(Path(s.get("data_dir")) / "ssh" / "id_ed25519"),
