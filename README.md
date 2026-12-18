@@ -7,7 +7,8 @@ subnets and hosts, and writes them to the router's DHCP and DNS.
 
 **[Watch the tour](docs/media/ip-manager-tour.mp4)** (3:25, [English captions](docs/media/ip-manager-tour.srt))
 
-- **Subnets**: CIDR, VLAN, gateway, DHCP pool, with an address map of every /24.
+- **Subnets**: CIDR, VLAN, gateway, DHCP pool, with an address map of every /24. A subnet can sit
+  inside another, such as a /24 block for databases inside a /16 server VLAN.
 - **Hosts**: hostname, IP, MAC, type, tags, notes and source. A *static* host is set on the device
   and only gets a DNS name. A *reservation* is a DHCP reservation plus a DNS name.
 - **Checks before anything is saved**: no duplicate IPs, MACs or hostnames; every IP inside its subnet;
@@ -96,7 +97,10 @@ ipam.example.org {
 ## Using it
 
 1. **Add subnets.** Name, CIDR, VLAN, gateway and the DHCP pool. Copy the pool from the router's DHCP
-   settings, so the app keeps static IPs and reservations out of it.
+   settings, so the app keeps static IPs and reservations out of it. A subnet can sit inside another
+   one. A host always belongs to the smallest subnet that holds its address, and the gateway and pool of
+   every subnet around it still apply. Adding, resizing or deleting an inner subnet moves the hosts
+   in its range into it or back out to the subnet around it.
 2. **Add hosts**, or import them from NetBox. Choosing a subnet fills in the next free address.
 3. **Let it find the rest.** With a router connected, devices with a DHCP lease show up in the
    **Inbox**. Add Proxmox under Settings › Import sources to get your VMs and containers there too
