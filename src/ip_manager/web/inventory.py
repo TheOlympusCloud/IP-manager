@@ -321,6 +321,9 @@ def host_wake(host_id: int):
 
 @bp.post("/hosts/wake")
 def hosts_wake():
+    if not settings().get("wol.enabled"):
+        flash("Wake-on-LAN is off. Turn it on in Settings.", "error")
+        return redirect(url_for("inventory.hosts"))
     # shortcut: one router call per host, fine for a handful; batch the etherwake calls if people wake dozens
     sy, sent, failed = syncer(), [], []
     ids = dict.fromkeys(int(x) for x in request.form.getlist("ids") if x.isdigit())

@@ -181,6 +181,8 @@ def test_wake_button_and_bulk_action(client, router, nas, settings, inv, servers
     assert 'formaction="/hosts/wake"' not in client.get("/hosts").get_data(as_text=True)
     r = client.post(f"/hosts/{nas['id']}/wake", follow_redirects=True)
     assert "Wake-on-LAN is off" in r.get_data(as_text=True)
+    page = client.post("/hosts/wake", {"ids": [str(nas["id"]), str(printer["id"])]}, follow_redirects=True)
+    assert page.get_data(as_text=True).count("Wake-on-LAN is off") == 1
 
 
 def test_a_viewer_cannot_wake(app, con, nas):
