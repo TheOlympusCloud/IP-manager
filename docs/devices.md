@@ -36,6 +36,8 @@ Tags field, where you can change or remove it.
 | Tag | Shown as | Typical hints |
 |---|---|---|
 | `vm`, `lxc` | Virtual machine, LXC container | Proxmox guests; a Proxmox or VMware MAC |
+| `container` | Container | Docker containers |
+| `vpn` | VPN peer | Tailscale devices and WireGuard peers |
 | `phone`, `tablet` | Phone, Tablet | `iPhone-…`, `Galaxy-…`, `Pixel-7`, `iPad` |
 | `computer` | Computer | `DESKTOP-…`, `MacBook…`, `laptop`; Raspberry Pi, Intel, Dell, Lenovo MACs |
 | `camera` | Camera | `cam`, `doorbell`; Hikvision, Dahua, Reolink MACs |
@@ -46,7 +48,8 @@ Tags field, where you can change or remove it.
 | `iot` | IoT device | `ESP_…`, `shelly…`, `tasmota`, `plug`; Espressif, Tuya, Shelly MACs |
 | `network` | Network gear | `ap`, `switch`, `unifi`, `repeater`; Ubiquiti, MikroTik MACs |
 
-The order is: Proxmox, which knows; then the name the device asked for; then the vendor. A name is the
+The order is: the source, when it knows (Proxmox, Docker, Tailscale, WireGuard); then the name the
+device asked for, with the model it announced over mDNS or SSDP; then the vendor. A name is the
 better hint: an Espressif chip can sit in a plug or in a TV. Apple, Samsung, Google or Amazon say
 nothing on their own, so a device with only such a vendor gets no guess. The rules are the
 `NAME_RULES` and `VENDOR_RULES` lists in `src/ip_manager/devices.py`.

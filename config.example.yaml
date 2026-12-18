@@ -74,6 +74,27 @@ session_hours: 12
 #   ca_file: /etc/ip-manager/pve-root-ca.pem
 #   token_secret_file: /var/lib/ip-manager/proxmox-token   # or IPM_PROXMOX_TOKEN_SECRET
 #   timeout: 10
+# docker:                 # Docker, Podman or Portainer: containers on macvlan/ipvlan networks
+#   url: unix:///var/run/docker.sock   # or http://socket-proxy:2375, or https://portainer:9443/api/endpoints/1/docker
+#   interval: 15
+#   verify_tls: true
+#   # Not editable on the Settings page:
+#   token_file: /var/lib/ip-manager/docker-token   # Portainer access token; or IPM_DOCKER_TOKEN
+#   ca_file: /etc/ip-manager/portainer-ca.pem
+#   timeout: 10
+# tailscale:              # the devices of a tailnet
+#   enabled: false
+#   tailnet: "-"          # "-" is the API token's own tailnet
+#   interval: 15
+#   # Not editable on the Settings page:
+#   api_key_file: /var/lib/ip-manager/tailscale-api-key   # or IPM_TAILSCALE_API_KEY
+#   timeout: 10
+# wireguard:              # the router's WireGuard peers
+#   enabled: false
+#   interval: 60
+# discovery:              # listen for mDNS and SSDP announcements (UDP 5353 and 1900)
+#   enabled: false
+#   interval: 15
 
 # --- Telemetry [ui] ------------------------------------------------------------
 # Traffic per host, read from the router; needs nlbwmon there (docs/telemetry.md).

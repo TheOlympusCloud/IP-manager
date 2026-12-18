@@ -37,6 +37,8 @@ When you ask for them, these files go into `secrets.enc`, those that exist:
 | `router.known_hosts` | `<data_dir>/ssh/known_hosts` | The router's host key |
 | `proxmox.token` | `<data_dir>/proxmox-token` | Proxmox API token secret |
 | `router.ubus_password` | `<data_dir>/ubus-password` | Password of the router's ubus login, when the router is reached over ubus |
+| `docker.token` | `<data_dir>/docker-token` | Portainer access token, for Docker through Portainer |
+| `tailscale.api_key` | `<data_dir>/tailscale-api-key` | Tailscale API access token |
 | `api_token` | `api_token_file`, if set | Shared traffic API token (deprecated) |
 | `notify/<name>` | `<data_dir>/notify/<name>` | Each notification channel's secret |
 

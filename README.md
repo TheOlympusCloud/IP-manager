@@ -30,6 +30,10 @@ subnets and hosts, and writes them to the router's DHCP and DNS.
   Proxmox land in an inbox, each with a suggested name, address and type. Approve, merge into an
   existing host or ignore them; nothing is added or deleted without you. Hosts show when the router
   last heard from them, and hosts whose Proxmox guest was deleted are flagged.
+- **More sources** (each optional): Docker, Podman or Portainer containers with their own address
+  (macvlan, ipvlan); Tailscale devices and the router's WireGuard peers, so tunnel addresses get DNS
+  names at home; and a passive mDNS/SSDP listener that names devices and their models ("Living Room
+  TV", a printer's model) in the inbox and on host pages.
 - **Wi-Fi clients** (optional): the access point, band, network, signal, link rates and connection
   time of every device on the router's Wi-Fi, in the hosts table, on each host's page and on a Wi-Fi
   page that also shows unknown devices. Being on Wi-Fi counts for "last seen".
@@ -154,8 +158,8 @@ an older script or LuCI made the reservations.
   users and single sign-on.
 - [Router adapters](docs/adapters.md): what the OpenWrt adapter changes on the router, how to set it
   up, and how to write an adapter for another router.
-- [Import sources and the inbox](docs/import-sources.md): router leases, Proxmox, "last seen", and how
-  to write a source.
+- [Import sources and the inbox](docs/import-sources.md): router leases, Proxmox, Docker, Tailscale,
+  WireGuard peers, mDNS/SSDP and how far they reach, "last seen", and how to write a source.
 - [Telemetry](docs/telemetry.md): traffic per host, the router setup in LuCI, how the numbers are
   made, and the API.
 - [IPv6](docs/ipv6.md): choosing between a ULA, tracked or static prefix, host addresses, what is
@@ -201,7 +205,7 @@ selection. The design tokens and components are plain CSS in `static/tokens.css`
 | `src/ip_manager/validation.py` | Every rule for subnets and hosts, and the next-free search |
 | `src/ip_manager/inventory.py` | Database reads and validated writes |
 | `src/ip_manager/sync/` | Router-agnostic sync core and the adapters |
-| `src/ip_manager/sources/`, `inbox.py` | Import sources (router leases, Proxmox), and the inbox and scan schedule they feed |
+| `src/ip_manager/sources/`, `inbox.py` | Import sources (router leases, Proxmox, Docker, Tailscale, WireGuard, the mDNS/SSDP listener), and the inbox and scan schedule they feed |
 | `src/ip_manager/telemetry.py` | Traffic readings, their storage at three resolutions, and the totals and charts read from them |
 | `src/ip_manager/uptime.py` | Uptime checks: ping and TCP probes, the state with its flap threshold, results per minute and hour |
 | `src/ip_manager/notify/` | Notification channels (ntfy, Gotify, webhook, email), the rules and the history |

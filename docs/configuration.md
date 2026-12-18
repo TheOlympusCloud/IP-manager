@@ -41,6 +41,21 @@ IP Manager reads its settings from four places. The first one that has a value w
 | `leases.interval` | `IPM_LEASES_INTERVAL` | `5` | yes | Minutes between router lease scans; `0` scans only on demand |
 | `leases.ipv6` | `IPM_LEASES_IPV6` | `false` | yes | Also read odhcpd's DHCPv6 leases, the IPv6 neighbour table and the router's IPv6 prefixes at each lease scan, see [IPv6](ipv6.md) |
 | `wifi.enabled` | `IPM_WIFI_ENABLED` | `false` | yes | Also read the devices on the router's Wi-Fi at each lease scan, for the [Wi-Fi view](wifi.md) and "last seen". Needs `leases.enabled` |
+| `docker.url` | `IPM_DOCKER_URL` | none | yes | Docker, Podman or Portainer API: `unix:///var/run/docker.sock`, `http://<socket proxy>:2375` or `https://<portainer>:9443/api/endpoints/<id>/docker`. Empty means no Docker import, see [import sources](import-sources.md#docker-docker) |
+| `docker.token_file` | `IPM_DOCKER_TOKEN_FILE` | `<data_dir>/docker-token` | no | File with a Portainer access token, mode 0600; or the token itself in `IPM_DOCKER_TOKEN`. Optional; sent over `https://` only |
+| `docker.verify_tls` | `IPM_DOCKER_VERIFY_TLS` | `true` | yes | Check the API's TLS certificate (`https://` addresses) |
+| `docker.ca_file` | `IPM_DOCKER_CA_FILE` | system CAs | no | CA certificate to check the API with |
+| `docker.interval` | `IPM_DOCKER_INTERVAL` | `15` | yes | Minutes between Docker scans; `0` scans only on demand |
+| `docker.timeout` | `IPM_DOCKER_TIMEOUT` | `10` | no | API request timeout, seconds |
+| `tailscale.enabled` | `IPM_TAILSCALE_ENABLED` | `false` | yes | List the devices of a Tailscale tailnet in the inbox, see [import sources](import-sources.md#tailscale-tailscale) |
+| `tailscale.tailnet` | `IPM_TAILSCALE_TAILNET` | `-` | yes | Tailnet name as the admin console shows it; `-` is the API token's own tailnet |
+| `tailscale.api_key_file` | `IPM_TAILSCALE_API_KEY_FILE` | `<data_dir>/tailscale-api-key` | no | File with the API access token, mode 0600; or the token itself in `IPM_TAILSCALE_API_KEY` |
+| `tailscale.interval` | `IPM_TAILSCALE_INTERVAL` | `15` | yes | Minutes between Tailscale scans; `0` scans only on demand |
+| `tailscale.timeout` | `IPM_TAILSCALE_TIMEOUT` | `10` | no | API request timeout, seconds |
+| `wireguard.enabled` | `IPM_WIREGUARD_ENABLED` | `false` | yes | List the router's WireGuard peers in the inbox (needs a router with `wireguard-tools`), see [import sources](import-sources.md#wireguard-peers-wireguard) |
+| `wireguard.interval` | `IPM_WIREGUARD_INTERVAL` | `60` | yes | Minutes between WireGuard peer scans; `0` scans only on demand |
+| `discovery.enabled` | `IPM_DISCOVERY_ENABLED` | `false` | yes | Listen for mDNS and SSDP announcements (UDP 5353 and 1900) for device names and models, see [import sources](import-sources.md#mdns-and-ssdp-discovery) |
+| `discovery.interval` | `IPM_DISCOVERY_INTERVAL` | `15` | yes | Minutes between scans that put devices only mDNS or SSDP knows in the inbox; `0` scans only on demand |
 | `proxmox.url` | `IPM_PROXMOX_URL` | none | yes | Proxmox API address, `https://<node>:8006`. Empty means no Proxmox import |
 | `proxmox.token_id` | `IPM_PROXMOX_TOKEN_ID` | none | yes | API token ID, `user@realm!name` |
 | `proxmox.token_secret_file` | `IPM_PROXMOX_TOKEN_SECRET_FILE` | `<data_dir>/proxmox-token` | no | File with the API token secret, mode 0600 |
@@ -98,6 +113,11 @@ No secret is ever stored in the config file, the database or the Settings page.
 - **Proxmox API token secret**: `IPM_PROXMOX_TOKEN_SECRET`, or the file in `proxmox.token_secret_file`
   (default `<data_dir>/proxmox-token`, mode 0600, owned by the service user). See
   [import sources](import-sources.md#proxmox-setup).
+- **Portainer access token** (optional, only for Docker through Portainer): `IPM_DOCKER_TOKEN`, or the
+  file in `docker.token_file` (default `<data_dir>/docker-token`, mode 0600). See
+  [import sources](import-sources.md#docker-docker).
+- **Tailscale API access token**: `IPM_TAILSCALE_API_KEY`, or the file in `tailscale.api_key_file`
+  (default `<data_dir>/tailscale-api-key`, mode 0600). See [import sources](import-sources.md#tailscale-tailscale).
 - **API tokens** are made by each user on their Account page and kept in the database as SHA-256
   hashes only: the token is shown once. See [API](api.md#tokens).
 - **Shared traffic API token** (deprecated, optional): `IPM_API_TOKEN`, or the file in `api_token_file`.

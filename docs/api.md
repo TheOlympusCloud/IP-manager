@@ -96,7 +96,7 @@ Lists (`tags`, `aliases`) are JSON arrays; a comma-separated string works too. T
 | `DELETE /hosts/<id>` | write | Delete it; the router keeps it until the next apply |
 | `POST /hosts/<id>/aliases` | write | Add one DNS alias: `{"name": "jellyfin"}`. One it already has changes nothing |
 | `DELETE /hosts/<id>/aliases/<name>` | write | Remove one alias |
-| `GET /inbox` | read | Pending devices, each with its vendor, a type guess and a `suggestion`; `?status=ignored` for the ignored ones |
+| `GET /inbox` | read | Pending devices, each with its vendor, a type guess, what it `announced` over mDNS or SSDP (`name`, `host`, `model`, `via`, or `null`) and a `suggestion`; `?status=ignored` for the ignored ones |
 | `POST /inbox/<id>/approve` | write | Save it as a host. Fields left out come from the suggestion, so no body approves it as suggested |
 | `POST /inbox/<id>/merge` | write | It is an existing host (say, with a new network card): `{"host_id": 4}` |
 | `POST /inbox/<id>/ignore` | write | Ignore it; it stays out of the inbox if it shows up again |

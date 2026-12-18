@@ -67,7 +67,8 @@ this as `/usr/share/rpcd/acl.d/ip-manager.json` on the router:
         "/sbin/ip -4 neigh show": ["exec"],
         "/sbin/ip -6 neigh show": ["exec"],
         "/bin/cat /proc/net/arp": ["exec"],
-        "/usr/sbin/nlbw -c json -g mac,ip": ["exec"]
+        "/usr/sbin/nlbw -c json -g mac,ip": ["exec"],
+        "/usr/bin/wg show all allowed-ips": ["exec"]
       }
     },
     "write": {
@@ -88,6 +89,9 @@ this as `/usr/share/rpcd/acl.d/ip-manager.json` on the router:
   tokens, and a login that can list them can act as root.
 - `/tmp/dhcp.leases` is dnsmasq's lease file. If you moved it (`leasefile` under Network › DHCP and DNS),
   list that path instead.
+- `wg show all allowed-ips` is only for the [WireGuard peers](import-sources.md#wireguard-peers-wireguard)
+  source and prints no keys but the public ones. Do not add `network` to the `uci` list for peer names:
+  `/etc/config/network` holds the WireGuard private keys.
 - The `exec` entries match the whole command line, so the login can run exactly these commands with
   exactly these arguments. It can reload dnsmasq, and nothing else: no stop, no other service.
 
@@ -136,6 +140,7 @@ certificate check fails with it. You have two options:
 | IPv6 prefixes | `network.interface dump` |
 | Traffic | `file read /proc/sys/kernel/random/boot_id`, `file exec /usr/sbin/nlbw -c json -g mac,ip`, `network.interface dump` and `network.device status` of the internet interface |
 | Wi-Fi clients | `iwinfo devices`, then `iwinfo info` and `iwinfo assoclist` per interface |
+| WireGuard peers | `file exec /usr/bin/wg show all allowed-ips` |
 
 Changes are staged in the app's own rpcd session, so unsaved edits in LuCI or from the `uci` command
 are never committed with them. Edits staged with the `uci` command still stop the apply, as over SSH,
@@ -243,6 +248,13 @@ With `wifi.enabled` on, each lease scan also lists the devices connected to the 
 `ubus call iwinfo devices`, then `iwinfo info` and `iwinfo assoclist` for each interface, in one SSH
 call. Client and mesh interfaces are skipped. It only reads. See [Wi-Fi](wifi.md).
 
+### WireGuard peers
+
+With `wireguard.enabled` on, the WireGuard peers source reads `wg show all allowed-ips` and the
+`public_key` and `description` lines of `uci -X show network`, filtered with `grep` on the router so
+the private keys stay there, in one SSH call. It only reads. See
+[import sources](import-sources.md#wireguard-peers-wireguard).
+
 ### Limits
 
 - DHCPv6 reservations rely on odhcpd, OpenWrt's default; see [IPv6](ipv6.md#host-addresses) for when it matches a client.
@@ -263,9 +275,10 @@ An adapter is a class that implements `ip_manager.sync.RouterAdapter`:
 | `leases() -> Leases` | The router's current DHCP leases (`Lease(mac, ip, hostname)`, IPv4 or IPv6) and the `(mac, ip)` pairs it heard from in the last few seconds, and optionally `prefixes` as above. Feeds the inbox and "last seen"; see [import sources](import-sources.md) |
 | `prefixes() -> dict` | The global IPv6 /64 each router interface has now, by interface name. Feeds subnets that track a prefix; called only when one does |
 | `wifi() -> list[Station]` | The devices on the router's access points now: MAC, interface, radio, SSID, band, channel, signal (dBm), the last download and upload link rates (kbit/s), seconds connected and milliseconds idle. Feeds the [Wi-Fi view](wifi.md) and "last seen" |
+| `wireguard() -> list[Peer]` | The WireGuard peers set up on the router: interface, public key, description if known, and the IPv4 and IPv6 tunnel addresses (the first single address among the allowed IPs). Feeds the WireGuard peers source |
 | `traffic() -> Traffic` | Byte counters per device (`Counter(mac, ip, rx, tx)`: received and sent since the counter started, `mac` empty when unknown), the internet interface's `(rx, tx)` or `None`, and a `boot` string that changes when the router restarts. Feeds the telemetry; counters may start over at any time. See [telemetry](telemetry.md) |
 
-`leases()`, `traffic()`, `prefixes()` and `wifi()` raise `Unsupported` in the base class, so an adapter that cannot do them
+`leases()`, `traffic()`, `prefixes()`, `wifi()` and `wireguard()` raise `Unsupported` in the base class, so an adapter that cannot do them
 leaves them out. The app then says the router cannot do it, and nothing else depends on it.
 
 Register it in `ADAPTERS` in `ip_manager/sync/__init__.py` with a label and a factory that builds it
