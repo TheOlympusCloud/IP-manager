@@ -528,9 +528,10 @@ class OpenWrtAdapter(RouterAdapter):
         device = wake_device(self._interfaces(), ip)
         if not device:
             raise AdapterError(f"{ip} is in none of the router's networks, so it cannot send the packet there.")
-        if not WAN_NAME.fullmatch(device) or not normalize_mac(mac):  # the same rule as any interface name
+        normal = normalize_mac(mac)
+        if not WAN_NAME.fullmatch(device) or not normal:  # the same rule as any interface name
             raise AdapterError(f"Refusing to run etherwake with {device!r} and {mac!r}")
-        self._etherwake(device, normalize_mac(mac))
+        self._etherwake(device, normal)
         return f"Sent by the router on {device}"
 
     def render(self, entries: list[Entry]) -> str:

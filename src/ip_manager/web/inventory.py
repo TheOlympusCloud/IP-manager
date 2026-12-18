@@ -313,7 +313,7 @@ def hosts_delete():
 def host_wake(host_id: int):
     host = inv().host(host_id) or abort(404)
     try:
-        flash(f"Magic packet sent to {host['hostname']}. {wol.wake(syncer(), host)}")
+        flash(f"{host['hostname']}: {wol.wake(syncer(), host)}")
     except wol.WakeError as e:
         flash(str(e), "error")
     return redirect(url_for("inventory.host_detail", host_id=host_id))

@@ -46,6 +46,8 @@ def send_local(mac: str, net: ipaddress.IPv4Network) -> str:
 
 def wake(sy: Syncer, host: Mapping) -> str:
     """Wake ``host``. Returns how the packet went out; raises WakeError."""
+    if not sy.settings.get("wol.enabled"):  # not an attempt, so not in the audit log
+        raise WakeError("Wake-on-LAN is off. Turn it on in Settings.")
     name = host["hostname"]
     try:
         how = _send(sy, host)
@@ -57,14 +59,13 @@ def wake(sy: Syncer, host: Mapping) -> str:
 
 
 def _send(sy: Syncer, host: Mapping) -> str:
-    if not sy.settings.get("wol.enabled"):
-        raise WakeError("Wake-on-LAN is off. Turn it on in Settings.")
     if not host["mac"]:
         raise WakeError(f"{host['hostname']} has no MAC address to wake.")
     try:
-        if sy.adapter is None:
-            raise AdapterError("no router is connected")
-        return sy.adapter.wake(host["mac"], host["ip"])
+        adapter = sy.adapter  # raises AdapterError when the router settings are incomplete
+        if adapter is not None:
+            return adapter.wake(host["mac"], host["ip"])
+        failed = "No router is connected."
     except AdapterError as e:
         failed = f"The router did not send it: {str(e).rstrip('.')}."
     if not sy.settings.get("wol.local"):

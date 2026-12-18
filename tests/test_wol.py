@@ -123,7 +123,7 @@ def test_it_is_off_until_turned_on(con, settings, router, nas, local):
     with pytest.raises(wol.WakeError, match="Wake-on-LAN is off"):
         wol.wake(Syncer(con, settings, ow.OpenWrtAdapter(router)), nas)
     assert router.woken == [] and local == []
-    assert con.execute("SELECT summary FROM audit WHERE action = 'wake'").fetchone()[0].startswith("Could not wake nas")
+    assert con.execute("SELECT COUNT(*) FROM audit WHERE action = 'wake'").fetchone()[0] == 0
 
 
 def test_this_server_sends_it_when_the_router_cannot(con, settings, router, nas, local):
@@ -135,7 +135,7 @@ def test_this_server_sends_it_when_the_router_cannot(con, settings, router, nas,
 
 def test_without_a_router_this_server_sends_it(con, settings, nas, local):
     settings.set("router.host", "")
-    assert wol.wake(Syncer(con, settings), nas).endswith("The router did not send it: no router is connected.")
+    assert wol.wake(Syncer(con, settings), nas).endswith("No router is connected.")
     assert len(local) == 1
 
 
@@ -164,14 +164,11 @@ def test_the_local_address_is_the_route_source():
     assert wol.local_address("127.0.0.1") == "127.0.0.1"
 
 
-# --- Pages and API ----------------------------------------------------------------------------
-
-
 def test_wake_button_and_bulk_action(client, router, nas, settings, inv, servers):
     page = client.get(f"/hosts/{nas['id']}").get_data(as_text=True)
     assert f"/hosts/{nas['id']}/wake" in page
     r = client.post(f"/hosts/{nas['id']}/wake", follow_redirects=True)
-    assert "Magic packet sent to nas. Sent by the router on br-lan" in r.get_data(as_text=True)
+    assert "nas: Sent by the router on br-lan" in r.get_data(as_text=True)
     printer, _ = inv.save_host({"hostname": "printer", "subnet_id": servers["id"], "ip": "10.0.10.20"})
     assert 'formaction="/hosts/wake"' in client.get("/hosts").get_data(as_text=True)
     r = client.post("/hosts/wake", {"ids": [str(nas["id"]), str(printer["id"])]}, follow_redirects=True)
