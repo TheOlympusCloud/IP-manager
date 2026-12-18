@@ -36,6 +36,7 @@ When you ask for them, these files go into `secrets.enc`, those that exist:
 | `router.key`, `router.key.pub` | `<data_dir>/ssh/id_ed25519` and `.pub` | The SSH key the router trusts. Without it you add a new key on the router |
 | `router.known_hosts` | `<data_dir>/ssh/known_hosts` | The router's host key |
 | `proxmox.token` | `<data_dir>/proxmox-token` | Proxmox API token secret |
+| `router.ubus_password` | `<data_dir>/ubus-password` | Password of the router's ubus login, when the router is reached over ubus |
 | `api_token` | `api_token_file`, if set | Shared traffic API token (deprecated) |
 | `notify/<name>` | `<data_dir>/notify/<name>` | Each notification channel's secret |
 

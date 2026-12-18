@@ -42,11 +42,17 @@ session_hours: 12
 #   adapter: openwrt
 #   name: openwrt-main
 #   host: 192.168.1.1
-#   port: 22
-#   user: root
+#   transport: ssh    # or ubus: rpcd's JSON-RPC with a limited login, see docs/adapters.md
+#   port: 22          # SSH only
+#   user: root        # SSH only
+#   ubus_url: https://192.168.1.1/ubus   # default https://<host>/ubus
+#   ubus_user: ip-manager
+#   ubus_verify_tls: true
 #   # Not editable on the Settings page:
 #   key_file: /var/lib/ip-manager/ssh/id_ed25519
 #   known_hosts: /var/lib/ip-manager/ssh/known_hosts
+#   ubus_password_file: /var/lib/ip-manager/ubus-password   # or IPM_ROUTER_UBUS_PASSWORD
+#   ubus_ca_file: /etc/ip-manager/router-cert.pem
 #   timeout: 10
 
 # --- Import sources [ui] -------------------------------------------------------
@@ -57,6 +63,8 @@ session_hours: 12
 #   enabled: true     # read the router's DHCP leases and neighbour table
 #   interval: 5       # minutes between scans; 0 = only on demand
 #   ipv6: false       # also read DHCPv6 leases, IPv6 neighbours and prefixes (docs/ipv6.md)
+# wifi:
+#   enabled: false    # also read the router's Wi-Fi clients at each lease scan (docs/wifi.md)
 # proxmox:
 #   url: https://pve.example.org:8006
 #   token_id: ipmanager@pve!scan

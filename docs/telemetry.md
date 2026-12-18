@@ -78,7 +78,7 @@ A host whose traffic jumps can send a [traffic spike notification](notifications
 
 ## How the numbers are made
 
-Each reading is one SSH call to the router. It returns nlbwmon's byte counters per MAC and address
+Each reading is one SSH call to the router (over ubus, a few calls; see [adapters](adapters.md#over-ubus-instead-of-ssh)). It returns nlbwmon's byte counters per MAC and address
 (`nlbw -c json -g mac,ip`), the byte counters of the internet interface, and the router's boot id.
 IP Manager stores the difference to the previous reading.
 

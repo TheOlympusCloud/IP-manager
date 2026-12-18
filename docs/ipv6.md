@@ -111,7 +111,7 @@ dnsmasq's start script writes it to its hosts file, which dnsmasq answers with a
 ## DHCPv6 leases
 
 Turn on **Settings › Import sources › Read IPv6 too** (`leases.ipv6`, off by default). The router
-lease scan then also reads, in the same SSH call, `ubus call dhcp ipv6leases` (odhcpd's DHCPv6 leases),
+lease scan then also reads, in the same SSH call (or over ubus), `ubus call dhcp ipv6leases` (odhcpd's DHCPv6 leases),
 `ip -6 neigh show` and the interface dump above. It only reads.
 
 - **MAC of a lease**: from the IPv6 neighbour table for that address, or else from the client's DUID

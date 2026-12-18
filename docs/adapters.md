@@ -15,10 +15,11 @@ in the adapter.
 
 ## OpenWrt (`openwrt`)
 
-Written for OpenWrt 21.02 and later (dnsmasq and UCI). Everything goes through SSH as the configured
-user, normally `root`.
+Written for OpenWrt 21.02 and later (dnsmasq and UCI). By default everything goes through SSH as the
+configured user, normally `root`. It can instead use ubus with a limited login, see
+[Over ubus instead of SSH](#over-ubus-instead-of-ssh).
 
-### Router setup (LuCI only)
+### Router setup over SSH (LuCI only)
 
 1. **System › Administration › SSH Access**: keep Dropbear enabled on the LAN interface the app can reach.
 2. **System › Administration › SSH-Keys**: paste the app's public key, `/var/lib/ip-manager/ssh/id_ed25519.pub`
@@ -29,6 +30,120 @@ user, normally `root`.
    version. The first connection records the router's SSH host key in
    `/var/lib/ip-manager/ssh/known_hosts` (trust on first use). If the router is reinstalled, delete
    that file so the new key is accepted.
+
+### Over ubus instead of SSH
+
+With **Connect over: ubus** (`router.transport: ubus`), the adapter does the same work through rpcd's
+JSON-RPC API, the one LuCI itself uses, at `https://<router>/ubus`. It signs in with an rpcd login of its
+own whose ACL allows only the calls listed below. The server keeps no root key, and the login cannot
+open a shell, read other files or change anything outside `/etc/config/dhcp`.
+
+It needs `uhttpd`, `uhttpd-mod-ubus`, `rpcd`, `rpcd-mod-file` and, for the Wi-Fi view, `rpcd-mod-iwinfo`.
+LuCI already brings all of them.
+
+**1. The ACL** (once, as root). LuCI cannot create ACL files, so this step uses the shell or `scp`. Save
+this as `/usr/share/rpcd/acl.d/ip-manager.json` on the router:
+
+```json
+{
+  "ip-manager": {
+    "description": "IP Manager: DHCP reservations and DNS names, leases, traffic and Wi-Fi clients",
+    "read": {
+      "ubus": {
+        "system": ["board"],
+        "uci": ["get", "changes"],
+        "file": ["read", "list", "exec"],
+        "dhcp": ["ipv6leases"],
+        "network.interface": ["dump"],
+        "network.device": ["status"],
+        "iwinfo": ["devices", "info", "assoclist"]
+      },
+      "uci": ["dhcp"],
+      "file": {
+        "/etc/config/dhcp": ["read"],
+        "/tmp/dhcp.leases": ["read"],
+        "/proc/sys/kernel/random/boot_id": ["read"],
+        "/tmp/.uci": ["list"],
+        "/var/run/rpcd": ["list"],
+        "/var/run/rpcd/uci-*": ["list"],
+        "/tmp/run/rpcd": ["list"],
+        "/tmp/run/rpcd/uci-*": ["list"],
+        "/sbin/ip -4 neigh show": ["exec"],
+        "/sbin/ip -6 neigh show": ["exec"],
+        "/bin/cat /proc/net/arp": ["exec"],
+        "/usr/sbin/nlbw -c json -g mac,ip": ["exec"]
+      }
+    },
+    "write": {
+      "ubus": {
+        "uci": ["add", "delete", "commit", "revert"],
+        "file": ["exec"]
+      },
+      "uci": ["dhcp"],
+      "file": {
+        "/etc/init.d/dnsmasq reload": ["exec"]
+      }
+    }
+  }
+}
+```
+
+- `/var/run` is a link to `/tmp/run` on OpenWrt. Newer rpcd versions check the real path, so both spellings are listed.
+- `/tmp/dhcp.leases` is dnsmasq's lease file. If you moved it (`leasefile` under Network › DHCP and DNS),
+  list that path instead.
+- The `exec` entries match the whole command line, so the login can run exactly these commands with
+  exactly these arguments. It can reload dnsmasq, and nothing else: no stop, no other service.
+
+**2. The login.** Either way, give it a long random password.
+
+- In LuCI, with the `luci-app-acl` package installed (System › Software): open **System › ACL Settings**
+  (LuCI marks it experimental) and add a login named `ip-manager`. Choose *Use encrypted password
+  hash*, enter the password, and set the `ip-manager` ACL group to *full* access (read and write). Leave
+  every other group denied.
+- Or in the shell:
+
+  ```sh
+  uci add rpcd login
+  uci set rpcd.@login[-1].username='ip-manager'
+  uci set rpcd.@login[-1].password="$(uhttpd -m 'the long random password')"
+  uci add_list rpcd.@login[-1].read='ip-manager'
+  uci add_list rpcd.@login[-1].write='ip-manager'
+  uci commit rpcd
+  /etc/init.d/rpcd reload
+  ```
+
+**3. The app side.** Put the password in `/var/lib/ip-manager/ubus-password` (mode 0600, owned by
+`ip-manager`), or in `IPM_ROUTER_UBUS_PASSWORD` in `/etc/ip-manager/env`. Then, in **Settings ›
+Router**, choose *ubus* and press **Test**. The ubus address defaults to `https://<router address>/ubus`.
+If the router has no HTTPS (no `luci-ssl`), use `http://<router>/ubus` on a LAN you trust. The password
+then crosses the network in the clear.
+
+**TLS.** The certificate OpenWrt makes for itself is self-signed and names no address, so the
+certificate check fails with it. You have two options:
+
+- Give the router a certificate for the name the app uses (for example with `acme` on the router),
+  and point `router.ubus_ca_file` at its CA.
+- Turn **Check the router's TLS certificate** off on a LAN you trust. The traffic is still encrypted,
+  but a device on the LAN could pose as the router and learn the login's password. That password
+  can only do what the ACL allows.
+
+**What it calls**, for each job:
+
+| Job | ubus calls |
+|---|---|
+| Test | `system board`, `uci get dhcp` |
+| Read the config | `uci get dhcp`, `file read /etc/config/dhcp`, `file list` of `/tmp/.uci` and of each other session's `/var/run/rpcd/uci-*` |
+| Apply | `uci delete` and `uci add` per changed section, `uci commit dhcp`, `file exec /etc/init.d/dnsmasq reload`; `uci revert dhcp` after a failure |
+| Dry run | the same without `commit`, then `uci changes dhcp` and `uci revert dhcp` |
+| Leases and last seen | `file read` of the lease file, `file exec /sbin/ip -4 neigh show` (`/bin/cat /proc/net/arp` when `ip` is missing); with IPv6 also `dhcp ipv6leases`, `/sbin/ip -6 neigh show` and `network.interface dump` |
+| IPv6 prefixes | `network.interface dump` |
+| Traffic | `file read /proc/sys/kernel/random/boot_id`, `file exec /usr/sbin/nlbw -c json -g mac,ip`, `network.interface dump` and `network.device status` of the internet interface |
+| Wi-Fi clients | `iwinfo devices`, then `iwinfo info` and `iwinfo assoclist` per interface |
+
+Changes are staged in the app's own rpcd session, so unsaved edits in LuCI or from the `uci` command
+are never committed with them. The app still refuses to apply while such edits exist, as over SSH,
+because they would be applied on top later. An expired session (rpcd forgets one after 5 idle
+minutes) is signed in again.
 
 ### What it changes
 
@@ -77,6 +192,8 @@ is renamed, its aliases follow it at the next apply.
 
 ### How an apply runs
 
+The steps are over SSH. Over ubus they are the same, made with the calls listed above.
+
 1. Read the router: `uci -q changes dhcp`, `uci -X show dhcp` and `cat /etc/config/dhcp`, in one SSH call.
 2. If the router has unsaved DHCP changes, stop. That means changes staged with the `uci` command
    (`uci changes dhcp`), which our `commit` would save too, and changes pending in an open LuCI session
@@ -119,11 +236,18 @@ counters of nlbwmon, which has to be installed from LuCI) and
 `/sys/class/net/<device>/statistics/{rx,tx}_bytes` of the internet interface named in
 `telemetry.wan_interface`. It only reads. See [telemetry](telemetry.md#router-setup-in-luci).
 
+### Wi-Fi clients
+
+With `wifi.enabled` on, each lease scan also lists the devices connected to the router's access points:
+`ubus call iwinfo devices`, then `iwinfo info` and `iwinfo assoclist` for each interface, in one SSH
+call. Client and mesh interfaces are skipped. It only reads. See [Wi-Fi](wifi.md).
+
 ### Limits
 
 - DHCPv6 reservations rely on odhcpd, OpenWrt's default; see [IPv6](ipv6.md#host-addresses) for when it matches a client.
 - One router per installation.
-- The SSH user needs to run `uci` and `/etc/init.d/dnsmasq`; on OpenWrt that means `root`.
+- The SSH user needs to run `uci` and `/etc/init.d/dnsmasq`; on OpenWrt that means `root`. The ubus
+  transport needs no root login.
 
 ## Writing an adapter
 
@@ -137,9 +261,10 @@ An adapter is a class that implements `ip_manager.sync.RouterAdapter`:
 | `apply(state, desired, remove, dry_run) -> list[str]` | Make the managed entries equal `desired`, delete the foreign IDs in `remove`, and return the steps for the history. Raise `AdapterError(message, changed=...)` on failure |
 | `leases() -> Leases` | The router's current DHCP leases (`Lease(mac, ip, hostname)`, IPv4 or IPv6) and the `(mac, ip)` pairs it heard from in the last few seconds, and optionally `prefixes` as above. Feeds the inbox and "last seen"; see [import sources](import-sources.md) |
 | `prefixes() -> dict` | The global IPv6 /64 each router interface has now, by interface name. Feeds subnets that track a prefix; called only when one does |
+| `wifi() -> list[Station]` | The devices on the router's access points now: MAC, interface, radio, SSID, band, channel, signal (dBm), the last download and upload link rates (kbit/s), seconds connected and milliseconds idle. Feeds the [Wi-Fi view](wifi.md) and "last seen" |
 | `traffic() -> Traffic` | Byte counters per device (`Counter(mac, ip, rx, tx)`: received and sent since the counter started, `mac` empty when unknown), the internet interface's `(rx, tx)` or `None`, and a `boot` string that changes when the router restarts. Feeds the telemetry; counters may start over at any time. See [telemetry](telemetry.md) |
 
-`leases()`, `traffic()` and `prefixes()` raise `Unsupported` in the base class, so an adapter that cannot do them
+`leases()`, `traffic()`, `prefixes()` and `wifi()` raise `Unsupported` in the base class, so an adapter that cannot do them
 leaves them out. The app then says the router cannot do it, and nothing else depends on it.
 
 Register it in `ADAPTERS` in `ip_manager/sync/__init__.py` with a label and a factory that builds it

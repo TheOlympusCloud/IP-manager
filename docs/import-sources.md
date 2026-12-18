@@ -49,7 +49,7 @@ prints what each source found and exits with 1 if one failed.
 ## Router leases (`lease`)
 
 Turned on by default once a router is connected. Nothing needs installing on the router: the source
-reads, in one SSH call, the dnsmasq lease file (`/tmp/dhcp.leases`, or the file set in
+reads, in one SSH call (or a few ubus calls, see [adapters](adapters.md#over-ubus-instead-of-ssh)), the dnsmasq lease file (`/tmp/dhcp.leases`, or the file set in
 `dhcp.@dnsmasq[0].leasefile`) and the router's neighbour table (`ip -4 neigh show`, or
 `/proc/net/arp` when the `ip` command is missing).
 

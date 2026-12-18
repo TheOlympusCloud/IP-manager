@@ -21,14 +21,18 @@ subnets and hosts, and writes them to the router's DHCP and DNS.
 - **Checks before anything is saved**: no duplicate IPs, MACs or hostnames; every IP inside its subnet;
   static IPs and reservations outside the DHCP pool; valid hostnames. The add form suggests the next
   free address.
-- **Router sync** through a pluggable adapter. The first adapter is OpenWrt over SSH and UCI. You see a
-  diff before applying, and a dry run checks the change on the router without applying it. The router
-  config is backed up before every apply, and dnsmasq reloads only when something changed. Every run
-  is kept in a history.
+- **Router sync** through a pluggable adapter. The first adapter is OpenWrt with UCI, over SSH or over
+  **ubus** with an rpcd login whose ACL allows only IP Manager's calls, so the server needs no root
+  key. You see a diff before applying, and a dry run checks the change on the router without applying
+  it. The router config is backed up before every apply, and dnsmasq reloads only when something
+  changed. Every run is kept in a history.
 - **Finds devices by itself**: unknown MACs in the router's DHCP leases and the VMs and containers on
   Proxmox land in an inbox, each with a suggested name, address and type. Approve, merge into an
   existing host or ignore them; nothing is added or deleted without you. Hosts show when the router
   last heard from them, and hosts whose Proxmox guest was deleted are flagged.
+- **Wi-Fi clients** (optional): the access point, band, network, signal, link rates and connection
+  time of every device on the router's Wi-Fi, in the hosts table, on each host's page and on a Wi-Fi
+  page that also shows unknown devices. Being on Wi-Fi counts for "last seen".
 - **Traffic per host**, read straight from the router (OpenWrt with nlbwmon) and kept in the app's own
   database: a 24 h column in the hosts table, charts per host over 1 h to 1 y, internet totals, the
   busiest hosts and totals per subnet, and a JSON API. No monitoring stack needed.
@@ -156,6 +160,7 @@ an older script or LuCI made the reservations.
   made, and the API.
 - [IPv6](docs/ipv6.md): choosing between a ULA, tracked or static prefix, host addresses, what is
   written to the router, and DHCPv6 leases.
+- [Wi-Fi](docs/wifi.md): the Wi-Fi client view, what each field means, and the router package it needs.
 - [Uptime checks](docs/uptime.md): ping and TCP checks per host, ping without root in an LXC,
   the flap threshold, and what is kept.
 - [Notifications](docs/notifications.md): channels and their secrets, the events, the rules against
