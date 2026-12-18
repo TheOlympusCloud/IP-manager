@@ -9,7 +9,7 @@ from pathlib import Path
 
 from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
 
-from .. import auth, db, export, notify, sources
+from .. import auth, backup, db, export, notify, sources
 from .. import telemetry as tm
 from .. import validation as val
 from ..config import FIELDS, coerce
@@ -94,6 +94,10 @@ def render(channel_form: dict | None = None, problems=(), status: int = 200):
         channel_form=channel_form or _channel_form(channels),
         problems=by_field(problems),
         secret_dir=notify.secret_path(s, "<name>").parent,
+        backup_last=s.state("backup.last"),
+        backup_dir=backup.backup_dir(s),
+        backup_phrase=backup.passphrase(config())[1],
+        backup_phrase_path=backup.passphrase_path(config()),
     )
     return html, status
 
@@ -351,6 +355,24 @@ def git():
     _flash_saved(_save(keys, request.form))
     changed("Update git export settings")
     return _back("git")
+
+
+@bp.post("/settings/backup")
+def backup_schedule():
+    form, s = request.form, settings()
+    problem = _whole_numbers(form, {"backup.interval": "Back up every"}, 0)
+    problem = problem or _whole_numbers(form, {"backup.keep": "Keep"}, 1)
+    folder = form.get("backup.dir", "").strip()
+    if not problem and not s.locked("backup.dir") and folder and not Path(folder).is_absolute():
+        problem = "Folder: give a full path, such as /mnt/backup/ip-manager."
+    secrets = s.get("backup.secrets") if s.locked("backup.secrets") else bool(form.get("backup.secrets"))
+    if not problem and secrets and not backup.passphrase(config())[0]:
+        problem = f"Put the passphrase in {backup.passphrase_path(config())} or set {backup.PASSPHRASE_ENV} first."
+    if problem:
+        flash(problem, "error")
+        return _back("backup")
+    _flash_saved(_save(["backup.interval", "backup.keep", "backup.dir", "backup.secrets"], form))
+    return _back("backup")
 
 
 @bp.post("/settings/users")

@@ -5,9 +5,10 @@ description = "Source of truth for a home network's subnets and hosts, synced to
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
-    "flask>=3.0",
+    "flask>=3.1",
     "waitress>=3.0",
     "pyyaml>=6.0",
+    "cryptography>=42",
 ]
 
 [project.scripts]

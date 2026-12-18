@@ -36,6 +36,7 @@ EVENTS = {
     "presence": "Host offline or back online",
     "sync_failed": "Sync failed",
     "traffic_spike": "Traffic spike",
+    "backup_failed": "Scheduled backup failed",
 }
 NAME_RE = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?")
 TIME_RE = re.compile(r"(?:[01]\d|2[0-3]):[0-5]\d")

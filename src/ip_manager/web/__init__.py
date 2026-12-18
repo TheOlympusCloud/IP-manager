@@ -30,14 +30,23 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 
 from .. import auth, devices
 from .. import validation as val
+from ..backup import MAX_UPLOAD
 from ..config import Config
 from ..inbox import Inbox
-from . import account, inbox, inventory, settings, sync, traffic
+from . import account, backup, inbox, inventory, settings, sync, traffic
 from .common import con, ensure_setup_code, ext, syncer
 from .common import settings as current_settings
 
 log = logging.getLogger(__name__)
-BLUEPRINTS: list[Blueprint] = [account.bp, inventory.bp, inbox.bp, sync.bp, settings.bp, traffic.bp]
+BLUEPRINTS: list[Blueprint] = [
+    account.bp,
+    inventory.bp,
+    inbox.bp,
+    sync.bp,
+    settings.bp,
+    traffic.bp,
+    backup.bp,
+]
 NAV: list[tuple[str, str, str]] = [
     ("inventory.overview", "Overview", "overview"),
     ("inventory.subnets", "Subnets", "subnets"),
@@ -150,6 +159,8 @@ def _gate():
             users.touch(user)
         else:
             session.clear()
+    if request.endpoint == "backup.restore_check" and g.user and g.user["role"] == "admin":
+        request.max_content_length = MAX_UPLOAD  # before the CSRF check below reads the form
     if request.method not in ("GET", "HEAD", "OPTIONS"):
         if not auth.csrf_ok(request.form.get("_csrf") or request.headers.get("X-CSRF-Token")):
             hint = ""

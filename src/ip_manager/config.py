@@ -91,6 +91,13 @@ FIELDS: dict[str, Field] = {
     "notify.history_days": Field(30, int, ui=True, help="Days to keep the notification history"),
     "notify.timeout": Field(10, int, help="Seconds to wait for a channel to answer"),
     "notify.secret_dir": Field("", str, help="Folder with one secret file per channel name; default <data_dir>/notify"),
+    "backup.dir": Field("", str, ui=True, help="Folder for scheduled backups; default <data_dir>/app-backups"),
+    "backup.interval": Field(0, int, ui=True, help="Hours between scheduled backups; 0 turns them off"),
+    "backup.keep": Field(7, int, ui=True, help="Scheduled backups to keep; older ones are deleted"),
+    "backup.secrets": Field(False, bool, ui=True, help="Put the keys and secrets in scheduled backups, encrypted"),
+    "backup.passphrase_file": Field(
+        "", str, help="File with the passphrase for the keys and secrets; default <data_dir>/backup-passphrase"
+    ),
     "git_export.enabled": Field(False, bool, ui=True, help="Commit a YAML export after every change"),
     "git_export.path": Field("", str, ui=True, help="Local git repository; default <data_dir>/export"),
     "git_export.branch": Field("main", str, ui=True, help="Branch to commit to"),
@@ -99,12 +106,12 @@ FIELDS: dict[str, Field] = {
 }
 
 
-def write_private(path: Path, text: str) -> None:
+def write_private(path: Path, data: str | bytes) -> None:
     """Create ``path`` readable by its owner only, from the first byte (no chmod afterwards)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as f:
-        f.write(text)
+    with os.fdopen(fd, "wb" if isinstance(data, bytes) else "w") as f:
+        f.write(data)
 
 
 def env_name(key: str) -> str:

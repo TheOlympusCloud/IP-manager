@@ -9,7 +9,7 @@
 <main class="page">
 <div class="page-head"><div><h1>Settings</h1><p>Everything here can also be set in the config file{% if config_source %} (<span class="mono">{{ config_source }}</span>){% endif %} or the environment. Values set there are locked here.</p></div></div>
 <div class="settings">
-<nav class="settings-nav" aria-label="Settings sections"><a href="#general" aria-current="true">General</a><a href="#routers">Router</a><a href="#import">Import sources</a><a href="#telemetry">Telemetry</a><a href="#notifications">Notifications</a><a href="#git">Git export</a><a href="#users">Users &amp; sign-in</a></nav>
+<nav class="settings-nav" aria-label="Settings sections"><a href="#general" aria-current="true">General</a><a href="#routers">Router</a><a href="#import">Import sources</a><a href="#telemetry">Telemetry</a><a href="#notifications">Notifications</a><a href="#git">Git export</a><a href="#backup">Backup</a><a href="#users">Users &amp; sign-in</a></nav>
 <div>
 
 <section class="settings-section" id="general"><header><h2>General</h2><p>The home domain is appended to every hostname to build its DNS name. Use the same domain as the router's local domain.</p></header>
@@ -189,6 +189,50 @@
   </div>
   {% if can_edit %}<div><button class="btn btn-primary" type="submit">Save</button></div>{% endif %}
 </form></section>
+
+{% set bl = backup_last %}
+<section class="settings-section" id="backup"><header><h2>Backup</h2><p>One file with the database (inventory, users, settings, history and traffic) and the config file. Keys and secrets go in only when you ask, encrypted with a passphrase. See the backup docs for what is where and how to rebuild the container from a backup.</p></header>
+  {% if can_edit %}
+  <form method="post" action="{{ url_for('backup.download') }}" class="stack">{{ csrf() }}
+    <h3>Download a backup now</h3>
+    <div class="row"><input class="switch" type="checkbox" id="bd0" name="secrets" value="1"><label for="bd0" class="label">Include the keys and secrets</label></div>
+    <div class="form-grid">
+      <div class="field"><label for="bd1">Passphrase <span class="opt">with keys and secrets</span></label><input class="input" id="bd1" name="passphrase" type="password" autocomplete="new-password" minlength="12"><span class="hint">At least 12 characters. Without it the keys and secrets cannot be restored: keep it in your password manager.</span></div>
+      <div class="field"><label for="bd2">Repeat the passphrase</label><input class="input" id="bd2" name="passphrase2" type="password" autocomplete="new-password"></div>
+    </div>
+    <div><button class="btn" type="submit">{{ icon('download') }}Download backup</button></div>
+  </form>
+  {% endif %}
+  <form method="post" action="{{ url_for('settings.backup_schedule') }}" class="stack">{{ csrf() }}
+    <h3>Scheduled backups</h3>
+    <div class="row row-wrap">
+      {% if s.get('backup.interval') <= 0 %}<span class="badge-soft badge badge-neutral">Off</span>
+      {%- elif bl and not bl.ok %}<span class="badge-soft badge badge-danger">Failed {{ bl.at|ago }}</span>
+      {%- elif bl %}<span class="badge-soft badge badge-ok">Last backup {{ bl.at|ago }} · {{ bl.size|bytes }}</span>
+      {%- else %}<span class="badge-soft badge badge-neutral">No backup yet</span>{% endif %}
+      {% if bl and bl.ok %}<span class="muted mono">{{ bl.file }}</span>{% endif %}</div>
+    {% if bl and not bl.ok %}<div class="error-text">{{ icon('alert', 'icon-sm') }}<span class="mono">{{ bl.error }}</span></div>{% endif %}
+    <div class="form-grid">
+      <div class="field"><label for="b1">Back up every{{ lock('backup.interval') }}</label><div class="input-group"><input class="input num" id="b1" name="backup.interval" value="{{ s.get('backup.interval') }}" inputmode="numeric"{{ ro('backup.interval') }}><span class="addon">hours</span></div><span class="hint">0 turns scheduled backups off. 24 is once a day.</span></div>
+      <div class="field"><label for="b2">Keep{{ lock('backup.keep') }}</label><div class="input-group"><input class="input num" id="b2" name="backup.keep" value="{{ s.get('backup.keep') }}" inputmode="numeric"{{ ro('backup.keep') }}><span class="addon">backups</span></div><span class="hint">Older ones in the folder are deleted.</span></div>
+      <div class="field full"><label for="b3">Folder{{ lock('backup.dir') }} <span class="opt">optional</span></label><input class="input mono" id="b3" name="backup.dir" value="{{ s.get('backup.dir') }}" placeholder="{{ backup_dir }}"{{ ro('backup.dir') }}><span class="hint">Use storage outside this container, such as a mount point, so a backup outlives it. The service needs write access there (see the docs).</span></div>
+      <div class="field full"><div class="row"><input class="switch" type="checkbox" id="b4" name="backup.secrets" value="1"{% if s.get('backup.secrets') %} checked{% endif %}{{ dis('backup.secrets') }}><label for="b4" class="label">Include the keys and secrets{{ lock('backup.secrets') }}</label></div>
+        <span class="hint">{% if backup_phrase %}Encrypted with the passphrase from <span class="mono">{{ backup_phrase }}</span>.{% else %}Needs a passphrase: put it in <span class="mono">{{ backup_phrase_path }}</span>, readable by the service only, or set <span class="mono">IPM_BACKUP_PASSPHRASE</span> in its environment.{% endif %}</span></div>
+    </div>
+    {% if can_edit %}<div><button class="btn btn-primary" type="submit">Save</button></div>{% endif %}
+  </form>
+  {% if can_edit %}
+  <form method="post" action="{{ url_for('backup.restore_check') }}" enctype="multipart/form-data" class="stack">{{ csrf() }}
+    <h3>Restore</h3>
+    <div class="form-grid">
+      <div class="field"><label for="br1">Backup file</label><input class="input" id="br1" type="file" name="archive" accept=".gz,application/gzip" required style="padding-top:6px"></div>
+      <div class="field"><label for="br2">Passphrase <span class="opt">optional</span></label><input class="input" id="br2" name="passphrase" type="password" autocomplete="off"><span class="hint">Only to restore the keys and secrets too.</span></div>
+    </div>
+    <div><button class="btn" type="submit">{{ icon('upload') }}Check the backup</button></div>
+    <p class="note">{{ icon('info', 'icon-sm') }}<span>Nothing changes yet: the next page shows what the restore would change.</span></p>
+  </form>
+  {% endif %}
+</section>
 
 <section class="settings-section" id="users"><header><h2>Users &amp; sign-in</h2><p>Admins can change everything. Read-only users can look but not change anything.</p></header>
   <div class="table-wrap"><table class="table table-cards"><thead><tr><th>User</th><th>Role</th><th>Last active</th><th></th></tr></thead><tbody>
