@@ -51,7 +51,7 @@ Each channel gets only the events ticked for it.
 | Event | When | Title example |
 |---|---|---|
 | **New device in the inbox** | A scan finds devices that are not in the inventory. One message per scan of a source: the device, or a list when it finds several (the first scan of a network finds them all at once) | `New device: esp32-kitchen` |
-| **Host offline or back online** | After each successful router lease scan, IP Manager compares which hosts are online (heard from within `offline_after` minutes, Settings › General) with the previous scan | `nas is offline`, `nas is back online` |
+| **Host offline or back online** | After each successful router lease scan, IP Manager compares which hosts are online (heard from within `offline_after` minutes, Settings › General) with how each was last reported. All changes of one scan go in one message | `nas is offline`, `nas is back online`, `3 hosts offline, 1 host back online` |
 | **Sync failed** | A dry run or an apply fails, from the Sync page or from `ip-manager sync` | `Sync with openwrt-main failed` |
 | **Traffic spike** | After a traffic reading, a host moved more than the spike limit (needs [telemetry](telemetry.md)) | `Traffic spike: nas` |
 
@@ -60,8 +60,13 @@ Details:
 - **Offline**: a host goes offline when the router has not heard from it for `offline_after` minutes,
   so the message comes at the first lease scan after that (by default within 20 minutes). If the lease
   scan fails, for example because the router cannot be reached, nothing is checked, so an unreachable
-  router does not make every host look offline. The very first check only takes note. Hosts
-  the router never sees (see [last seen](import-sources.md#router-leases-lease)) are never reported.
+  router does not make every host look offline. The very first check, and a host that starts being
+  watched, only take note. Hosts the router never sees (see
+  [last seen](import-sources.md#router-leases-lease)) are never reported.
+- **Nothing is left wrong**: each host's state is remembered as it was last *sent*. A change that was
+  skipped (quiet hours, a repeat, the hourly limit, every channel failing) goes out at the first scan
+  that allows it, if the host is still in that state; if it came back meanwhile, nothing is sent.
+  When one channel gets the message and another fails, the failed one misses that change.
 - **Only some hosts**: phones that leave home go offline every day. Tag the hosts you care about,
   for example `watch`, and set *Offline alerts for hosts tagged* to that tag; empty means every host.
 - **Traffic spike**: the rate is a host's download plus upload between two readings. A spike is a
@@ -77,7 +82,7 @@ All in **Settings › Notifications**, or the config file and environment:
 
 | Setting | Key | Default | Meaning |
 |---|---|---|---|
-| Same message again after | `notify.cooldown` | 60 | Minutes. The same event about the same thing (this host offline, this device new, a sync with this router failing) is sent once per channel in this time; repeats are skipped. A device that keeps dropping off and coming back sends one *offline* and one *back online*, not one per change |
+| Same message again after | `notify.cooldown` | 60 | Minutes. The same event about the same thing (this host offline, this device new, a sync with this router failing) is sent once per channel in this time; repeats are skipped. A host that keeps dropping off and coming back sends one *offline* and one *back online* in this time, then its state as it is when the time is up |
 | At most | `notify.max_per_hour` | 20 | Messages one channel tries in an hour; more are skipped |
 | Quiet from / until | `notify.quiet_start`, `notify.quiet_end` | none | `HH:MM` in the server's local time (in quotes in the config file); the window may run past midnight (`22:00` to `07:00`). Messages in it are skipped, not delayed. Set both or neither |
 | Offline alerts for hosts tagged | `notify.watch_tag` | none | See above |
@@ -105,11 +110,11 @@ The webhook gets a `POST` with `Content-Type: application/json`:
 {
   "event": "presence",
   "title": "nas is offline",
-  "message": "10.0.10.10 in Servers. Last seen 18 Dec, 09:12.",
-  "key": "offline:12",
+  "message": "10.0.10.10 in Servers, last seen 18 Dec, 09:12.",
+  "key": "presence:12-",
   "high": true,
   "at": "2026-12-18T09:31:05+00:00",
-  "data": {}
+  "data": {"hosts": [{"id": 12, "hostname": "nas", "ip": "10.0.10.10", "online": false}]}
 }
 ```
 
@@ -119,6 +124,7 @@ that deserve attention (a host offline, a failed sync). `data` holds details for
 | Event | `data` |
 |---|---|
 | `new_device` | `source`, and `devices`: a list of `{mac, ip, name}` |
+| `presence` | `hosts`: a list of `{id, hostname, ip, online}`, one per host that changed |
 | `sync_failed` | `run` (its ID in the sync history), `router`, `dry_run`, `actor`, `error` |
 | `traffic_spike` | `device` (MAC, or address), `ip`, `host` (hostname or null), `bits_per_second` |
 

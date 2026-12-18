@@ -304,32 +304,48 @@ def notify_new(con: sqlite3.Connection, settings: Settings, source: str, devices
 
 
 def notify_presence(con: sqlite3.Connection, settings: Settings, at: datetime | None = None) -> None:
-    """Compare which hosts are online with the last check and send a message for each change.
+    """Send the hosts that went offline or came back since they were last reported, in one message.
 
     Runs after a source that sets "last seen" scanned successfully, so a router that cannot be
-    reached does not make every host look offline. The first check only takes note.
+    reached does not make every host look offline. ``notify.online`` keeps the state each host was
+    last reported in, so a change that was skipped (quiet hours, a repeat) goes out at a later check
+    if it still holds. A host seen for the first time, at the first check or when it starts being
+    watched, only takes note.
     """
     at = at or datetime.now(UTC)
     tag = settings.get("notify.watch_tag")
     hosts = [h for h in Inventory(con).hosts() if not tag or tag in h["tags"].split(",")]
     mark_online(hosts, settings.get("offline_after"), at)
-    before = settings.state("notify.online")
-    settings.set_state("notify.online", {str(h["id"]): h["online"] for h in hosts})
-    if before is None:
-        return
-    for h in hosts:
-        if before.get(str(h["id"]), h["online"]) == h["online"]:
-            continue  # unchanged, or not watched at the last check
-        where = f"{h['ip']} in {h['subnet_name']}"
+    known = settings.state("notify.online") or {}
+    state = {str(h["id"]): known.get(str(h["id"]), h["online"]) for h in hosts}
+    changed = [h for h in hosts if state[str(h["id"])] != h["online"]]
+    if changed and notify.emit(con, settings, _presence_message(changed), at):
+        state.update({str(h["id"]): h["online"] for h in changed})
+    settings.set_state("notify.online", state)
+
+
+def _presence_message(hosts: list[dict]) -> Message:
+    """One message for every change, so a switch taking 30 hosts down does not use up the hourly limit."""
+
+    def where(h: dict) -> str:
         if h["online"]:
-            msg = Message("presence", f"{h['hostname']} is back online", f"{where}.", f"online:{h['id']}")
-        else:
-            seen = (
-                datetime.fromisoformat(h["last_seen"]).astimezone().strftime("%d %b, %H:%M") if h["last_seen"] else ""
-            )
-            body = f"{where}. Last seen {seen or 'never'}."
-            msg = Message("presence", f"{h['hostname']} is offline", body, f"offline:{h['id']}", high=True)
-        notify.emit(con, settings, msg, at)
+            return f"{h['ip']} in {h['subnet_name']}"
+        seen = datetime.fromisoformat(h["last_seen"]).astimezone().strftime("%d %b, %H:%M") if h["last_seen"] else ""
+        return f"{h['ip']} in {h['subnet_name']}, last seen {seen or 'never'}"
+
+    def state(h: dict) -> str:
+        return "back online" if h["online"] else "offline"
+
+    down = sum(not h["online"] for h in hosts)
+    if len(hosts) == 1:
+        title, body = f"{hosts[0]['hostname']} is {state(hosts[0])}", where(hosts[0]) + "."
+    else:
+        counts = [(down, "offline"), (len(hosts) - down, "back online")]
+        title = ", ".join(f"{n} host{'s' if n != 1 else ''} {label}" for n, label in counts if n)
+        body = "\n".join(f"{h['hostname']} {state(h)}: {where(h)}" for h in hosts)
+    key = "presence:" + ",".join(f"{h['id']}{'+' if h['online'] else '-'}" for h in hosts)
+    data = {"hosts": [{k: h[k] for k in ("id", "hostname", "ip", "online")} for h in hosts]}
+    return Message("presence", title, body, key, high=bool(down), data=data)
 
 
 def due(settings: Settings, at: datetime) -> list[str]:

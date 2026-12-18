@@ -271,6 +271,15 @@ def test_the_same_key_is_sent_once_per_cooldown_on_each_channel(con, settings, s
     assert len(sent) == 4
 
 
+def test_emit_says_whether_the_message_went_out(con, settings, sent):
+    assert notify.emit(con, settings, MSG, NOON)  # no channel takes it: nothing to wait for
+    add(con)
+    assert notify.emit(con, settings, MSG, NOON)
+    assert not notify.emit(con, settings, MSG, NOON)  # a repeat
+    Capture.fail = NotifyError("down")
+    assert not notify.emit(con, settings, Message("sync_failed", "a", "b"), NOON)
+
+
 def test_a_channel_sends_at_most_the_hourly_limit(con, settings, sent):
     add(con)
     settings.set("notify.max_per_hour", 2)
@@ -387,12 +396,44 @@ def test_hosts_going_offline_and_coming_back(con, settings, lab, sent):
     notify_presence(con, settings, NOON)  # the first check only takes note
     assert sent == []
     notify_presence(con, settings, NOON + timedelta(minutes=16))
-    assert [(m.title, m.key, m.high) for m in sent] == [("nas is offline", f"offline:{nas['id']}", True)]
-    assert sent[0].body.startswith("10.0.10.10 in Servers. Last seen ")
+    assert [(m.title, m.key, m.high) for m in sent] == [("nas is offline", f"presence:{nas['id']}-", True)]
+    assert sent[0].body.startswith("10.0.10.10 in Servers, last seen ")
     seen(con, nas, NOON + timedelta(minutes=20))
     seen(con, tv, NOON + timedelta(minutes=20))
     notify_presence(con, settings, NOON + timedelta(minutes=20))
-    assert [m.title for m in sent[1:]] == ["nas is back online", "tv is back online"]
+    assert [(m.title, m.high) for m in sent[1:]] == [("2 hosts back online", False)]  # one message per check
+    assert sent[1].body == "nas back online: 10.0.10.10 in Servers\ntv back online: 10.0.10.11 in Servers"
+    assert [h["hostname"] for h in sent[1].data["hosts"] if h["online"]] == ["nas", "tv"]
+
+
+def test_a_change_that_was_skipped_goes_out_once_it_may(con, settings, lab, sent):
+    nas, _ = lab
+    add(con, events=["presence"])
+    settings.set("notify.watch_tag", "watch")
+    seen(con, nas, NOON)
+    notify_presence(con, settings, NOON)
+    notify_presence(con, settings, NOON + timedelta(minutes=16))  # offline
+    seen(con, nas, NOON + timedelta(minutes=17))
+    notify_presence(con, settings, NOON + timedelta(minutes=17))  # back online
+    for minutes in (33, 60, 90, 120):  # offline again, first within the cooldown of the first "offline"
+        notify_presence(con, settings, NOON + timedelta(minutes=minutes))
+    assert [m.title for m in sent] == ["nas is offline", "nas is back online", "nas is offline"]
+    assert [s for _, s, _ in history(con)] == ["sent", "sent", "skipped", "skipped", "sent"]
+
+
+def test_a_host_that_went_offline_in_quiet_hours_is_reported_after(con, settings, lab, sent):
+    nas, _ = lab
+    add(con, events=["presence"])
+    settings.set("notify.watch_tag", "watch")
+    local = datetime.now().replace(hour=12, minute=0, second=0, microsecond=0).astimezone(UTC)
+    seen(con, nas, local)
+    notify_presence(con, settings, local)
+    settings.set("notify.quiet_start", "12:10")
+    settings.set("notify.quiet_end", "13:00")
+    notify_presence(con, settings, local + timedelta(minutes=20))
+    assert sent == []
+    notify_presence(con, settings, local + timedelta(minutes=65))
+    assert [m.title for m in sent] == ["nas is offline"]
 
 
 def test_offline_alerts_can_be_limited_to_a_tag(con, settings, lab, sent):

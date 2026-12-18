@@ -173,18 +173,23 @@ def _clean(msg: Message) -> Message:
     return Message(msg.event, " ".join(msg.title.split())[:200], msg.body.strip(), msg.key, msg.high, msg.data)
 
 
-def emit(con: sqlite3.Connection, settings: Settings, msg: Message, at: datetime | None = None) -> None:
-    """Send ``msg`` to the channels subscribed to its event, within the rules above. Never raises."""
+def emit(con: sqlite3.Connection, settings: Settings, msg: Message, at: datetime | None = None) -> bool:
+    """Send ``msg`` to the channels subscribed to its event, within the rules above. Never raises.
+
+    Returns whether it went out on a channel, or no channel takes the event; False when every
+    channel skipped it (quiet hours, a repeat, the hourly limit) or failed."""
     try:
-        _emit(con, settings, _clean(msg), at or datetime.now(UTC))
+        return _emit(con, settings, _clean(msg), at or datetime.now(UTC))
     except Exception:
         log.exception("Sending the %s notification failed", msg.event)
+        return False
 
 
-def _emit(con: sqlite3.Connection, settings: Settings, msg: Message, at: datetime) -> None:
+def _emit(con: sqlite3.Connection, settings: Settings, msg: Message, at: datetime) -> bool:
     targets = [c for c in channels(con) if c["enabled"] and msg.event in c["events"]]
     if not targets:
-        return
+        return True
+    sent = False
     cooldown = settings.get("notify.cooldown")
     since, hour_ago = _stamp(at - timedelta(minutes=cooldown)), _stamp(at - timedelta(hours=1))
     quiet = is_quiet(settings, at.astimezone())
@@ -207,11 +212,13 @@ def _emit(con: sqlite3.Connection, settings: Settings, msg: Message, at: datetim
         else:
             status, note = _deliver(settings, c, msg)
         _record(con, at, c, msg, status, note)
+        sent = sent or status == "sent"
     with con:
         con.execute(
             "DELETE FROM notifications WHERE at < ?",
             (_stamp(at - timedelta(days=settings.get("notify.history_days"))),),
         )
+    return sent
 
 
 def send_test(con: sqlite3.Connection, settings: Settings, row: Mapping) -> str | None:
