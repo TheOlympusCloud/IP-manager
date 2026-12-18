@@ -91,6 +91,7 @@ a.status-pill:hover { text-decoration: none; border-color: var(--color-border-st
 .dot-pending { background: var(--color-warning); box-shadow: 0 0 0 3px var(--color-warning-soft); }
 .dot-error { background: var(--color-danger); box-shadow: 0 0 0 3px var(--color-danger-soft); }
 .dot-off { background: transparent; border: 1.5px solid var(--color-text-subtle); }
+.dot-inline { display: inline-block; vertical-align: middle; margin-left: 4px; }
 
 .tabbar { display: none; }
 
@@ -455,6 +456,13 @@ a.subnet-row:hover { text-decoration: none; background: color-mix(in srgb, var(-
 .chart-tip time { display: block; color: var(--color-text-subtle); font-size: var(--text-xs); margin-bottom: 2px; }
 .chart-tip b { font-weight: var(--weight-semibold); font-variant-numeric: tabular-nums; }
 .chart-legend { display: flex; gap: var(--space-5); font-size: var(--text-sm); color: var(--color-text-muted); }
+/* Uptime: latency per quarter hour over a day, with a band where a check failed. */
+.uptime-now .dot-inline { margin: 0 6px 0 0; }
+.spark { margin: 0; }
+.spark svg { display: block; width: 100%; height: 56px; overflow: visible; border-bottom: 1px solid var(--color-border-strong); }
+.spark-line { fill: none; stroke: var(--chart-down); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.spark-down, .spark-key { fill: var(--color-danger); background: var(--color-danger); opacity: 0.2; }
+.spark-key { display: inline-block; width: 10px; height: 10px; border-radius: 2px; vertical-align: -1px; opacity: 0.35; }
 .traffic-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-10); align-items: start; }
 .traffic-grid h3 { font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--color-text-muted); padding-bottom: var(--space-2); border-bottom: 1px solid var(--color-border); display: flex; justify-content: space-between; }
 .note { display: flex; gap: 6px; align-items: flex-start; font-size: var(--text-sm); color: var(--color-text-subtle); }

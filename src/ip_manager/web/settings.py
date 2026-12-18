@@ -1,5 +1,5 @@
-"""The Settings page: general, router, import sources, telemetry, notifications, git export, backup,
-audit log, API tokens, users; and the notification history."""
+"""The Settings page: general, router, import sources, telemetry, uptime checks, notifications, git export,
+backup, audit log, API tokens, users; and the notification history."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from pathlib import Path
 
 from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
 
-from .. import auth, backup, db, export, notify, sources, tokens
+from .. import auth, backup, db, export, notify, sources, tokens, uptime
 from .. import telemetry as tm
 from .. import validation as val
 from ..config import FIELDS, coerce
@@ -26,6 +26,13 @@ TELEMETRY_DAYS = {
     "telemetry.minute_days": "Keep per-minute samples for",
     "telemetry.hourly_days": "Keep hourly totals for",
     "telemetry.daily_days": "Keep daily totals for",
+}
+UPTIME_FIELDS = {
+    "uptime.timeout": "Wait for an answer for",
+    "uptime.flap_threshold": "Down or back up after",
+    "uptime.concurrency": "Hosts checked at once",
+    "uptime.minute_days": "Keep per-minute results for",
+    "uptime.hourly_days": "Keep hourly results for",
 }
 DOMAIN_RE = re.compile(r"(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*")
 
@@ -88,6 +95,11 @@ def render(channel_form: dict | None = None, problems=(), status: int = 200):
         config_source=config().source,
         intervals=_intervals(s.get("telemetry.interval")),
         telemetry_status=s.state("telemetry.status"),
+        uptime_status=s.state("uptime.status"),
+        uptime_intervals=[
+            (0, "Off"),
+            *(_intervals(s.get("uptime.interval")) if s.get("uptime.interval") else INTERVALS),
+        ],
         traffic_rows=con().execute("SELECT COUNT(*) FROM traffic").fetchone()[0],
         db_size=sum(p.stat().st_size for p in config().database.parent.glob(config().database.name + "*")),
         channels=channels,
@@ -253,6 +265,19 @@ def telemetry_delete():
         pass  # busy: the freed space is reused by new rows anyway
     flash("Deleted the collected traffic.")
     return _back("telemetry")
+
+
+@bp.post("/settings/uptime")
+def uptime_settings():
+    form, s = request.form, settings()
+    problem = _whole_numbers(form, {"uptime.interval": "Check every"}, 0) or _whole_numbers(form, UPTIME_FIELDS, 1)
+    if not problem and not s.locked("uptime.interval") and 0 < int(form["uptime.interval"]) < uptime.MIN_INTERVAL:
+        problem = f"Check every: {uptime.MIN_INTERVAL} seconds or more, or off."
+    if problem:
+        flash(problem, "error")
+    else:
+        _flash_saved(_save(["uptime.interval", *UPTIME_FIELDS], form))
+    return _back("uptime")
 
 
 @bp.post("/settings/notify")

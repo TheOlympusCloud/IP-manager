@@ -398,6 +398,22 @@ def test_the_openapi_description_matches_the_routes(app, web, con, admin):
                 assert op["x-scope"] == scope, f"{method} {path}"
     described = {(p, m) for p, ops in spec["paths"].items() for m in ops if m != "parameters"}
     assert described == routes
+    assert set(spec["components"]["schemas"]["HostInput"]["properties"]) == set(api.HOST_FIELDS)
+
+
+def test_hosts_take_uptime_checks_and_a_patch_keeps_them(web, con, admin, servers):
+    h = token(con, admin)
+    r = web.post("/api/v1/hosts", json=host_json(servers, check_ping=True, check_ports=[443, 22]), headers=h)
+    host = r.get_json()["host"]
+    assert r.status_code == 201 and host["check_ping"] is True and host["check_ports"] == [443, 22]
+    url = f"/api/v1/hosts/{host['id']}"
+    host = web.patch(url, json={"notes": "rack 2"}, headers=h).get_json()["host"]
+    assert host["check_ping"] is True and host["check_ports"] == [443, 22]
+    assert web.patch(url, json={"check_ping": "yes"}, headers=h).status_code == 400
+    r = web.patch(url, json={"check_ports": [70000]}, headers=h)
+    assert r.status_code == 422 and r.get_json()["problems"][0]["field"] == "check_ports"
+    host = web.patch(url, json={"check_ping": False, "check_ports": []}, headers=h).get_json()["host"]
+    assert host["check_ping"] is False and host["check_ports"] == []
 
 
 def test_api_errors_are_json_and_pages_stay_html(app, web, client, monkeypatch):

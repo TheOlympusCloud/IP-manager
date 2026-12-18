@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import icon, type_badge, source, chart, traffic_note, amount, private_mac_note %}
+{% from "_macros.html" import icon, type_badge, source, chart, traffic_note, amount, private_mac_note, uptime_dot %}
 {% set active = "hosts" %}
 {% block title %}{{ host.hostname }}{% endblock %}
 {% block main %}
@@ -18,6 +18,34 @@
   {% if host.aliases %}<div><dt>DNS aliases</dt><dd class="mono">{% for a in host.aliases.split(",") %}{{ a }}{% if domain %}.{{ domain }}{% endif %}{{ ", " if not loop.last }}{% endfor %}</dd></div>{% endif %}
 </dl>
 {% if private %}<div style="margin-top:var(--space-5)">{{ private_mac_note("Then reconnect it: it shows up in the inbox with its real MAC. Merge it into " ~ host.hostname ~ " to move the reservation to that MAC.") }}</div>{% endif %}
+
+<section class="section" style="margin-top:var(--space-8)" id="uptime">
+  <div class="section-head"><h2>Uptime</h2>
+  {% if check %}<span class="subtle" style="font-size:var(--text-sm)">{{ ("Ping" if host.check_ping else "") ~ (" and " if host.check_ping and check.ports else "") ~ ("TCP " ~ check.ports|join(", ") if check.ports else "") }}{% if check.interval > 0 %}, every {{ check.interval }} s{% endif %}</span>{% endif %}</div>
+{% if not check %}
+  <div class="panel panel-pad"><div class="spread row-wrap"><span class="muted">No uptime check for this host. Edit it to ping it, try its TCP ports, or both.</span>
+    {% if can_edit %}<a class="btn btn-sm" href="{{ url_for('inventory.host_edit', host_id=host.id) }}">{{ icon('edit') }}Edit</a>{% endif %}</div></div>
+{% else %}
+  {% set st, sp = check.state, check.spark %}
+  {% if check.interval <= 0 %}<div class="banner banner-warn" style="margin-bottom:var(--space-3)">{{ icon('info') }}<div class="banner-body"><b>Uptime checks are off.</b> Choose how often to check in <a href="{{ url_for('settings.page') }}#uptime">Settings</a>.</div></div>{% endif %}
+  <div class="panel panel-pad stack" style="gap:var(--space-5)">
+    <div class="traffic-stats">
+      <div class="traffic-stat"><div class="fact-label">Now</div><b class="uptime-now">{{ uptime_dot(st) }}
+        {%- if st is none %}Waiting <small>for the first check</small>{% elif st.up is none %}Unknown{% elif st.up %}Up <small>since {{ st.since|when }}</small>{% else %}Down <small>since {{ st.since|when }}</small>{% endif %}</b></div>
+      {% for r, pct in check.percent.items() %}<div class="traffic-stat"><div class="fact-label">{{ r }}</div><b>{% if pct is none %}<span class="subtle">—</span>{% else %}{{ "%.2f"|format(pct) if pct < 100 else "100" }} <small>%</small>{% endif %}</b></div>{% endfor %}
+      <div class="traffic-stat"><div class="fact-label">Latency</div><b>{% if st and st.up and st.latency is not none %}{{ st.latency|round(1) }} <small>ms</small>{% else %}<span class="subtle">—</span>{% endif %}</b></div>
+    </div>
+    {% if st and st.error %}<div class="{{ 'error-text' if st.up == 0 else 'warn-text' }}">{{ icon('alert', 'icon-sm') }}<span>{% if st.up == 0 %}Last check: {% endif %}<span class="mono">{{ st.error }}</span></span></div>{% endif %}
+    {% if st and st.streak %}<p class="muted" style="font-size:var(--text-sm)">The last {{ st.streak }} check{{ "s" if st.streak != 1 }} {{ "answered" if st.up == 0 else "failed" }}. It counts as {{ "back up" if st.up == 0 else "down" }} after {{ check.threshold }} in a row.</p>{% endif %}
+    {% if sp.checked %}
+    <figure class="spark" role="img" aria-label="Latency over the last 24 hours, in 15-minute averages: {% if sp.avg is not none %}average {{ sp.avg|round(1) }} ms, highest {{ sp.max|round(1) }} ms{% else %}no answers{% endif %}. A check failed in {{ sp.down }} of the {{ sp.checked }} quarter hours checked.">
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">{% for x in sp.bands %}<rect class="spark-down" x="{{ x }}" y="0" width="{{ sp.width }}" height="100"/>{% endfor %}<path class="spark-line" d="{{ sp.line }}"/></svg>
+      <div class="chart-x" aria-hidden="true"><span>24 h ago</span><span>12 h ago</span><span>Now</span></div></figure>
+    <span class="subtle" style="font-size:var(--text-xs)">Latency, 15-minute averages{% if sp.avg is not none %}: {{ sp.avg|round(1) }} ms on average, {{ sp.max|round(1) }} ms at most{% endif %}.{% if sp.down %} <span class="spark-key"></span> a check failed.{% endif %}</span>
+    {% endif %}
+  </div>
+{% endif %}
+</section>
 
 <section class="section" style="margin-top:var(--space-8)">
   <div class="section-head"><h2>Traffic</h2>

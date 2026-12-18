@@ -29,10 +29,10 @@ from .common import changed, con, config, ext, inv, mark_online, syncer
 
 bp = Blueprint("api_v1", __name__, url_prefix="/api/v1")
 SUBNET_FIELDS = ("name", "cidr", "vlan", "gateway", "dhcp_start", "dhcp_end", "notes")
-HOST_FIELDS = ("hostname", "subnet_id", "ip", "mac", "type", "tags", "aliases", "notes")
+HOST_FIELDS = ("hostname", "subnet_id", "ip", "mac", "type", "tags", "aliases", "notes", "check_ping", "check_ports")
 APPROVE_FIELDS = ("hostname", "subnet_id", "ip", "type", "tags")
 SYNC_FIELDS = ("replace_clashing", "fingerprint")
-BOOLEANS = {"replace_clashing"}
+BOOLEANS = {"replace_clashing", "check_ping"}
 
 
 def scope(name: str):
@@ -133,6 +133,8 @@ def _host(h: dict) -> dict:
         "subnet": h["subnet_name"],
         "tags": [t for t in h["tags"].split(",") if t],
         "aliases": val.split_aliases(h["aliases"]),
+        "check_ping": bool(h["check_ping"]),
+        "check_ports": [int(p) for p in h["check_ports"].split(",") if p],
         "online": h.get("online", False),
         **{k: h[k] for k in ("last_seen", "missing_since", "created_at", "updated_at")},
     }

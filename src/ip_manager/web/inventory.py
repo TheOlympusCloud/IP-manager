@@ -9,7 +9,7 @@ import time
 
 from flask import Blueprint, Response, abort, flash, jsonify, redirect, render_template, request, url_for
 
-from .. import devices, netbox, sources
+from .. import devices, netbox, sources, uptime
 from .. import telemetry as tm
 from .. import validation as val
 from ..inbox import Inbox
@@ -37,6 +37,10 @@ def overview():
         traffic["top"] = traffic["top"][:6]
         traffic["chart"] = chart_view(tm.series(con(), "24h", now))
         traffic["status"] = settings().state("telemetry.status")
+    checked = [h for h in hosts if uptime.checked(h)]
+    checking = checked and settings().get("uptime.interval") > 0
+    states = uptime.states(con())
+    down = [(h, states[h["id"]]) for h in checked if states.get(h["id"], {}).get("up") == 0]
     found = [d["source"] for d in Inbox(con()).grouped("pending")]
     labels = {n: k.label for n, k in sources.SOURCES.items()}
     return render_template(
@@ -53,6 +57,7 @@ def overview():
         total=sum(u["size"] for _, u in rows),
         used=sum(u["used"] for _, u in rows),
         traffic=traffic,
+        uptime={"checked": len(checked), "down": sorted(down, key=lambda x: x[1]["since"])} if checking else None,
     )
 
 
@@ -192,6 +197,7 @@ def _render_hosts(drawer=None, form=None, problems=(), host=None):
         problems=by_field(problems),
         traffic=traffic,
         traffic_max=max((traffic or {}).values(), default=0) or 1,
+        states=uptime.states(con()),
     )
     return page, 422 if val.errors(problems) else 200
 
@@ -206,7 +212,18 @@ def host_detail(host_id: int):
     i = inv()
     host = i.host(host_id) or abort(404)
     range_ = range_arg()
-    view = chart_view(tm.series(con(), range_, time.time(), host, i.hosts())) if telemetry_on() else None
+    now = time.time()
+    view = chart_view(tm.series(con(), range_, now, host, i.hosts())) if telemetry_on() else None
+    check, every = None, settings().get("uptime.interval")
+    if uptime.checked(host):
+        check = {
+            "state": uptime.states(con()).get(host_id),
+            "ports": uptime.ports(host),
+            "percent": {r: uptime.percent(con(), host_id, r, now) for r in uptime.RANGES},
+            "spark": uptime.spark_view(uptime.spark(con(), host_id, now)),
+            "interval": max(every, uptime.MIN_INTERVAL) if every > 0 else 0,
+            "threshold": settings().get("uptime.flap_threshold"),
+        }
     return render_template(
         "host.html",
         host=mark_online([host])[0],
@@ -214,6 +231,7 @@ def host_detail(host_id: int):
         range=range_,
         ranges=RANGE_LABELS,
         status=settings().state("telemetry.status"),
+        check=check,
     )
 
 

@@ -14,6 +14,7 @@ from dataclasses import asdict, dataclass
 HOSTNAME_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
 TAG_RE = re.compile(r"[^a-z0-9_.-]+")
 MIN_PREFIX, MAX_PREFIX = 16, 30
+MAX_CHECK_PORTS = 8
 
 
 @dataclass
@@ -242,6 +243,8 @@ def validate_host(form: Mapping, subnets: Mapping[int, Mapping], others: list[Ma
         "tags": clean_tags(form.get("tags", "") or ""),
         "aliases": split_aliases(str(form.get("aliases", "") or "")),
         "notes": str(form.get("notes", "") or "").strip(),
+        "check_ping": str(form.get("check_ping", "")).lower() in ("1", "true", "on"),
+        "check_ports": "",
     }
     used = [h["ip"] for h in others]
     alias_of = {a: h["hostname"] for h in others for a in split_aliases(h.get("aliases"))}
@@ -340,4 +343,14 @@ def validate_host(form: Mapping, subnets: Mapping[int, Mapping], others: list[Ma
 
     if len(v["notes"]) > 2000:
         p.append(Problem("notes", "Keep notes under 2000 characters."))
+
+    raw = [x for x in re.split(r"[\s,]+", str(form.get("check_ports", "") or "")) if x]
+    bad = next((x for x in raw if not (re.fullmatch(r"[0-9]{1,5}", x) and 1 <= int(x) <= 65535)), None)
+    ports = list(dict.fromkeys(int(x) for x in raw)) if bad is None else []
+    if bad is not None:
+        p.append(Problem("check_ports", f"“{bad}” is not a TCP port. Use numbers from 1 to 65535."))
+    elif len(ports) > MAX_CHECK_PORTS:
+        p.append(Problem("check_ports", f"Check at most {MAX_CHECK_PORTS} ports."))
+    else:
+        v["check_ports"] = ",".join(map(str, ports))
     return v, p

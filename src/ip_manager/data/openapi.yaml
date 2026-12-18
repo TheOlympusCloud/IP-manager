@@ -556,6 +556,8 @@ components:
         tags: {type: array, items: {type: string}}
         aliases: {type: array, items: {type: string}, examples: [[jellyfin, media]]}
         notes: {type: string}
+        check_ping: {type: boolean, description: Ping the host in the uptime checks}
+        check_ports: {type: array, items: {type: integer, minimum: 1, maximum: 65535}, maxItems: 8, description: TCP ports the uptime checks try, examples: [[22, 443]]}
     Host:
       type: object
       properties:
@@ -569,6 +571,8 @@ components:
         tags: {type: array, items: {type: string}}
         aliases: {type: array, items: {type: string}}
         notes: {type: string}
+        check_ping: {type: boolean}
+        check_ports: {type: array, items: {type: integer}}
         source: {type: string, examples: [manual, import, lease, proxmox]}
         online: {type: boolean, description: The router heard from it within the offline_after setting}
         last_seen: {type: [string, "null"], format: date-time}

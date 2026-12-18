@@ -9,7 +9,7 @@ import logging
 import sys
 from pathlib import Path
 
-from . import __version__, audit, auth, backup, db, devices, export, inbox, netbox, sources, telemetry
+from . import __version__, audit, auth, backup, db, devices, export, inbox, netbox, sources, telemetry, uptime
 from .config import Config, write_private
 from .inventory import Inventory
 from .sources import SourceError
@@ -149,6 +149,7 @@ def _main(argv: list[str] | None) -> int:
         host, _, port = config.get("listen").rpartition(":")
         inbox.start_scheduler(config)
         telemetry.start_poller(config)
+        uptime.start_checker(config)
         backup.start_scheduler(config)
         serve(
             create_app(config),

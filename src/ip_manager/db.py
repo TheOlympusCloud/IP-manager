@@ -161,6 +161,32 @@ MIGRATIONS = [
         UNIQUE (user_id, name)
     );
     """,
+    # Uptime checks per host: what to check, each host's state, and the results per minute and hour
+    # (see ip_manager.uptime). ``latency`` adds up the milliseconds of the checks that answered.
+    """
+    ALTER TABLE hosts ADD COLUMN check_ping INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE hosts ADD COLUMN check_ports TEXT NOT NULL DEFAULT '';
+    CREATE TABLE uptime_state (
+        host_id INTEGER PRIMARY KEY REFERENCES hosts(id) ON DELETE CASCADE,
+        up INTEGER,
+        since TEXT,
+        streak INTEGER NOT NULL DEFAULT 0,
+        streak_at TEXT,
+        sent INTEGER,
+        checked_at TEXT NOT NULL,
+        latency REAL,
+        error TEXT NOT NULL DEFAULT ''
+    );
+    CREATE TABLE uptime (
+        host_id INTEGER NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+        step INTEGER NOT NULL,
+        at INTEGER NOT NULL,
+        checks INTEGER NOT NULL,
+        up INTEGER NOT NULL,
+        latency REAL NOT NULL,
+        PRIMARY KEY (host_id, step, at)
+    ) WITHOUT ROWID;
+    """,
 ]
 
 

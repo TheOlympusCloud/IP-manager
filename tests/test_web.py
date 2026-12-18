@@ -323,7 +323,8 @@ def test_concurrent_duplicate_is_a_problem_not_a_crash(inv, servers, monkeypatch
     form = {"hostname": "nas", "subnet_id": servers["id"], "ip": "10.0.10.10", "type": "static"}
     assert inv.save_host(form)[0]
     # Pretend validation ran before the other save landed.
-    monkeypatch.setattr(inv, "check_host", lambda f, i=None: (dict(f, mac=None, tags="", aliases="", notes=""), []))
+    values = dict(form, mac=None, tags="", aliases="", notes="", check_ping=False, check_ports="")
+    monkeypatch.setattr(inv, "check_host", lambda f, i=None: (values, []))
     host, problems = inv.save_host(form)
     assert host is None and "just saved" in problems[0].message
 

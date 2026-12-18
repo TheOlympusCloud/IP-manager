@@ -9,7 +9,7 @@
 <main class="page">
 <div class="page-head"><div><h1>Settings</h1><p>Everything here can also be set in the config file{% if config_source %} (<span class="mono">{{ config_source }}</span>){% endif %} or the environment. Values set there are locked here.</p></div></div>
 <div class="settings">
-<nav class="settings-nav" aria-label="Settings sections"><a href="#general" aria-current="true">General</a><a href="#routers">Router</a><a href="#import">Import sources</a><a href="#telemetry">Telemetry</a><a href="#notifications">Notifications</a><a href="#git">Git export</a><a href="#backup">Backup</a><a href="#audit">Audit log</a><a href="#api">API tokens</a><a href="#users">Users &amp; sign-in</a></nav>
+<nav class="settings-nav" aria-label="Settings sections"><a href="#general" aria-current="true">General</a><a href="#routers">Router</a><a href="#import">Import sources</a><a href="#telemetry">Telemetry</a><a href="#uptime">Uptime checks</a><a href="#notifications">Notifications</a><a href="#git">Git export</a><a href="#backup">Backup</a><a href="#audit">Audit log</a><a href="#api">API tokens</a><a href="#users">Users &amp; sign-in</a></nav>
 <div>
 
 <section class="settings-section" id="general"><header><h2>General</h2><p>The home domain is appended to every hostname to build its DNS name. Use the same domain as the router's local domain.</p></header>
@@ -114,13 +114,35 @@
   {{ traffic_note() }}
 </section>
 
+{% set us, every = uptime_status, s.get('uptime.interval') %}
+<section class="settings-section" id="uptime"><header><h2>Uptime checks</h2><p>This server pings hosts or tries their TCP ports on a schedule. Turn a check on for a host in its edit form. A host counts as down, or back up, only once several checks in a row agree, and each change is sent as the uptime notification.</p></header>
+  {% if us and us.ping == false %}<div class="banner banner-warn">{{ icon('alert') }}<div class="banner-body"><b>This server may not send pings.</b> Hosts that also have TCP ports are checked on those alone; the others stay unknown. Allow unprivileged ping as root with <span class="mono">sysctl -w net.ipv4.ping_group_range="0 2147483647"</span>, and keep it in <span class="mono">/etc/sysctl.d/</span> (see the uptime docs).</div></div>{% endif %}
+  <form method="post" action="{{ url_for('settings.uptime_settings') }}" class="stack">{{ csrf() }}
+  <div class="row row-wrap"><span class="label">Status</span>
+    {% if every <= 0 %}<span class="badge-soft badge badge-neutral">Off</span>
+    {%- elif not us %}<span class="badge-soft badge badge-neutral">No check yet</span>
+    {%- elif not us.hosts %}<span class="badge-soft badge badge-neutral">No host has a check</span>
+    {%- elif us.down %}<span class="badge-soft badge badge-danger">{{ us.down }} of {{ us.hosts }} down · checked {{ us.at|ago }}</span>
+    {%- else %}<span class="badge-soft badge badge-ok">{{ us.hosts }} host{{ "s" if us.hosts != 1 }} up · checked {{ us.at|ago }}</span>{% endif %}</div>
+  <div class="form-grid">
+    <div class="field"><label for="u1">Check every{{ lock('uptime.interval') }}</label><select class="select" id="u1" name="uptime.interval"{{ dis('uptime.interval') }}>{% for sec, label in uptime_intervals %}<option value="{{ sec }}"{% if every == sec %} selected{% endif %}>{{ label }}</option>{% endfor %}</select><span class="hint">Off stops every check, and keeps the results.</span></div>
+    <div class="field"><label for="u2">Wait for an answer for{{ lock('uptime.timeout') }}</label><div class="input-group"><input class="input num" id="u2" name="uptime.timeout" value="{{ s.get('uptime.timeout') }}" inputmode="numeric"{{ ro('uptime.timeout') }}><span class="addon">seconds</span></div><span class="hint">Per ping or port. A slower answer counts as none.</span></div>
+    <div class="field"><label for="u3">Down or back up after{{ lock('uptime.flap_threshold') }}</label><div class="input-group"><input class="input num" id="u3" name="uptime.flap_threshold" value="{{ s.get('uptime.flap_threshold') }}" inputmode="numeric"{{ ro('uptime.flap_threshold') }}><span class="addon">checks in a row</span></div><span class="hint">So one lost ping does not send a message.</span></div>
+    <div class="field"><label for="u4">Hosts checked at once{{ lock('uptime.concurrency') }}</label><input class="input num" id="u4" name="uptime.concurrency" value="{{ s.get('uptime.concurrency') }}" inputmode="numeric"{{ ro('uptime.concurrency') }}><span class="hint">At most. The others wait their turn.</span></div>
+    <div class="field"><label for="u5">Keep per-minute results for{{ lock('uptime.minute_days') }}</label><div class="input-group"><input class="input num" id="u5" name="uptime.minute_days" value="{{ s.get('uptime.minute_days') }}" inputmode="numeric"{{ ro('uptime.minute_days') }}><span class="addon">days</span></div><span class="hint">Used by the 24 h uptime and the latency chart.</span></div>
+    <div class="field"><label for="u6">Keep hourly results for{{ lock('uptime.hourly_days') }}</label><div class="input-group"><input class="input num" id="u6" name="uptime.hourly_days" value="{{ s.get('uptime.hourly_days') }}" inputmode="numeric"{{ ro('uptime.hourly_days') }}><span class="addon">days</span></div><span class="hint">Used by the 7 d and 30 d uptime. Older results are deleted.</span></div>
+  </div>
+  {% if can_edit %}<div><button class="btn btn-primary" type="submit">Save</button></div>{% endif %}
+  </form>
+</section>
+
 {% macro channel_state(c) -%}
 {%- if not c.enabled %}<span class="badge-soft badge badge-neutral">Off</span>
 {%- elif c.last and c.last.status == "failed" %}<span class="badge-soft badge badge-danger">Failed {{ c.last.at|ago }}</span>
 {%- elif c.last %}<span class="badge-soft badge badge-ok">Sent {{ c.last.at|ago }}</span>
 {%- else %}<span class="badge-soft badge badge-neutral">Nothing sent yet</span>{% endif %}
 {%- endmacro %}
-<section class="settings-section" id="notifications"><header><h2>Notifications</h2><p>Messages about new devices, hosts that go offline or come back, failed syncs and traffic spikes, sent to your phone, a chat or your inbox. Nothing is sent until you add a channel.</p></header>
+<section class="settings-section" id="notifications"><header><h2>Notifications</h2><p>Messages about new devices, hosts that go offline, down or come back, failed syncs and traffic spikes, sent to your phone, a chat or your inbox. Nothing is sent until you add a channel.</p></header>
   {% if channels %}
   <div class="panel">
   {% for c in channels %}

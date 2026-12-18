@@ -71,6 +71,14 @@ FIELDS: dict[str, Field] = {
     "telemetry.minute_days": Field(2, int, ui=True, help="Days to keep per-minute traffic"),
     "telemetry.hourly_days": Field(30, int, ui=True, help="Days to keep hourly traffic totals"),
     "telemetry.daily_days": Field(365, int, ui=True, help="Days to keep daily traffic totals"),
+    "uptime.interval": Field(60, int, ui=True, help="Seconds between uptime checks, at least 10; 0 turns them off"),
+    "uptime.timeout": Field(2, int, ui=True, help="Seconds to wait for a ping or a TCP port to answer"),
+    "uptime.flap_threshold": Field(
+        3, int, ui=True, help="Checks in a row that must agree before a host counts as down or back up"
+    ),
+    "uptime.concurrency": Field(16, int, ui=True, help="Hosts checked at the same time, at most"),
+    "uptime.minute_days": Field(2, int, ui=True, help="Days to keep per-minute check results"),
+    "uptime.hourly_days": Field(31, int, ui=True, help="Days to keep hourly check results"),
     "oui_file": Field("", str, help="MAC vendor list from ip-manager update-oui; default <data_dir>/oui.tsv"),
     "api_token_file": Field(
         "", str, help="Deprecated: file with a shared token for the traffic API; or IPM_API_TOKEN. Use API tokens"

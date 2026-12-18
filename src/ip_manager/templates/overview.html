@@ -34,6 +34,18 @@
     <div class="fact-note">{% if domain %}e.g. <span class="mono">nas.{{ domain }}</span>{% else %}<a href="{{ url_for('settings.page') }}#general">Set it in Settings</a>{% endif %}</div></div>
 </div>
 
+{% if uptime %}
+<section class="section" style="margin-top:var(--space-8)" id="down">
+  <div class="section-head"><h2>Down now</h2><span class="subtle" style="font-size:var(--text-sm)">uptime checks on {{ uptime.checked }} host{{ "s" if uptime.checked != 1 }}</span></div>
+  {% if uptime.down %}<div class="panel">
+  {%- for h, st in uptime.down %}
+    <div class="conn"><div><div class="conn-title"><i class="dot dot-error"></i><a href="{{ url_for('inventory.host_detail', host_id=h.id) }}#uptime" style="color:inherit">{{ h.hostname }}</a><span class="mono subtle" style="font-weight:var(--weight-regular)">{{ h.ip }}</span></div>
+      <div class="inbox-meta"><span>Down since {{ st.since|when }} ({{ st.since|ago }})</span><span class="mono">{{ st.error }}</span></div></div></div>
+  {%- endfor %}</div>
+  {% else %}<p class="muted"><span class="online"><i class="dot dot-ok"></i>Every checked host answers.</span></p>{% endif %}
+</section>
+{% endif %}
+
 <section class="section" style="margin-top:var(--space-8)">
   <div class="section-head"><h2>Subnets</h2>
     <div class="legend">{{ badge('static') }}{{ badge('reserved') }}</div></div>

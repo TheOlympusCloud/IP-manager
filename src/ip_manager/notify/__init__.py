@@ -35,6 +35,7 @@ log = logging.getLogger(__name__)
 EVENTS = {
     "new_device": "New device in the inbox",
     "presence": "Host offline or back online",
+    "uptime": "Uptime check: host down or back up",
     "sync_failed": "Sync failed",
     "traffic_spike": "Traffic spike",
     "backup_failed": "Scheduled backup failed",

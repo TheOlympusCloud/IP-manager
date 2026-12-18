@@ -35,6 +35,10 @@
       <span class="hint">More names for this host{% if domain %}, each under .{{ domain }}{% endif %}. The router answers them with a CNAME.</span>{{ problems_for(problems, 'aliases') }}</div>
     <div class="field" data-field="tags"><label for="t">Tags <span class="opt">optional, comma separated</span></label>
       <input class="input" id="t" name="tags" value="{{ (form.tags or '')|replace(',', ', ') }}" placeholder="media, proxmox" autocomplete="off"></div>
+    <div class="field" data-field="check_ports"><span class="label">Uptime check <span class="opt">optional</span></span>
+      <label class="row" for="cping" style="font-weight:var(--weight-regular)"><input class="check" type="checkbox" id="cping" name="check_ping" value="1"{% if form.check_ping and form.check_ping not in ("0", "false") %} checked{% endif %}>Ping it</label>
+      <div class="input-group"><input class="input mono" id="cports" name="check_ports" value="{{ (form.check_ports or '')|replace(',', ', ') }}" placeholder="e.g. 22, 443" autocomplete="off" aria-label="TCP ports to try, comma separated"{{ invalid(problems, 'check_ports') }}><span class="addon">TCP ports</span></div>
+      <span class="hint">Shows whether it is up, and sends the uptime notification when it goes down or comes back.</span>{{ problems_for(problems, 'check_ports') }}</div>
     <div class="field" data-field="notes"><label for="n">Notes <span class="opt">optional</span></label>
       <textarea class="textarea" id="n" name="notes" placeholder="Where it is, who owns it, anything worth remembering">{{ form.notes or '' }}</textarea>{{ problems_for(problems, 'notes') }}</div>
   </div>

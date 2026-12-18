@@ -85,6 +85,14 @@
 <p class="note">{{ icon("info", "icon-sm") }}<span>{{ lead }}: only traffic to and from the internet is counted. Traffic between your own subnets, or between two devices in one subnet, is not.</span></p>
 {%- endmacro %}
 
+{# The uptime state of a host with checks (a row of uptime_state, or None before its first result). #}
+{% macro uptime_dot(st) -%}
+{%- if st is none or st.up is none %}{% set cls, text = "", "Uptime check: no result yet" if st is none else "Uptime check: " ~ st.error %}
+{%- elif st.up %}{% set cls, text = "dot-ok", "Up" ~ (", " ~ st.latency|round(1) ~ " ms" if st.latency is not none else "") %}
+{%- else %}{% set cls, text = "dot-error", "Down since " ~ st.since|when ~ ": " ~ st.error %}{% endif -%}
+<i class="dot {{ cls }} dot-inline" role="img" aria-label="{{ text }}" title="{{ text }}"></i>
+{%- endmacro %}
+
 {# A rate chart from web.traffic.chart_view. data-points feeds the hover readout in app.js. #}
 {% macro chart(v, label, small=false) -%}
 <figure class="chart{{ ' chart-sm' if small }}" role="img" aria-label="{{ label }}: download and upload over time, in {{ v.unit }}" data-points='{{ v.points|tojson }}'>
