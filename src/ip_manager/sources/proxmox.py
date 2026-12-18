@@ -19,6 +19,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from .. import http_client
 from ..db import Settings
 from ..validation import normalize_mac
 from . import Device, Report, Source, SourceError
@@ -38,11 +39,6 @@ def check_settings(url: str, token_id: str) -> str | None:
     return None
 
 
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *args, **kwargs):
-        return None  # a redirect would send the token to another address; fail instead
-
-
 class ProxmoxAPI:
     def __init__(self, url: str, token_id: str, secret: str, verify: bool = True, ca_file: str = "", timeout=10):
         self.base = url.rstrip("/") + "/api2/json"
@@ -55,7 +51,7 @@ class ProxmoxAPI:
         if not verify:
             ctx.check_hostname = False
             ctx.verify_mode = ssl.CERT_NONE
-        self.opener = urllib.request.build_opener(_NoRedirect, urllib.request.HTTPSHandler(context=ctx))
+        self.opener = http_client.opener(ctx)
 
     def get(self, path: str) -> Any:
         """GET /api2/json<path> and return its ``data``. Raises SourceError."""

@@ -20,6 +20,7 @@ from datetime import UTC, datetime
 from email.message import EmailMessage
 from typing import Any
 
+from .. import http_client
 from ..validation import Problem
 
 EMAIL_RE = re.compile(r"[^@\s,<>\"]+@[^@\s,<>\"]+")
@@ -108,12 +109,7 @@ class Channel:
         return {"Authorization": f"Bearer {self.secret}"} if self.secret else {}
 
 
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *args, **kwargs):
-        return None  # a redirect would send the token to another address; fail instead
-
-
-_opener = urllib.request.build_opener(_NoRedirect)
+_opener = http_client.opener()
 
 
 def post_json(url: str, payload: dict, headers: Mapping[str, str], timeout: float) -> None:
