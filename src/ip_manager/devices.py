@@ -81,7 +81,7 @@ def oui_path(config: Config) -> Path:
     return path if path.is_file() else BUNDLED
 
 
-@lru_cache(maxsize=4)
+@lru_cache(maxsize=2)  # the bundled list and a refreshed one
 def _table(path: str, mtime_ns: int) -> dict[str, str]:
     """Keyed on the file's mtime too, so a refresh is picked up without a restart."""
     out = {}
