@@ -4,9 +4,10 @@ from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
+from conftest import PASSWORD, Client
 from fake_router import FakeRouter
 
-from ip_manager import notify
+from ip_manager import auth, notify
 from ip_manager import telemetry as tm
 from ip_manager.inbox import notify_presence, scan
 from ip_manager.notify import Channel, Message, NotifyError
@@ -495,3 +496,117 @@ def test_a_traffic_reading_checks_for_spikes(con, settings, sent):
     router.nlbw = router.nlbw.replace("0, 0]", "60000000, 0]")
     assert tm.poll(con, settings, adapter, at=T0 + 60)["ok"]
     assert [m.title for m in sent] == ["Traffic spike: 10.0.10.10"]
+
+
+# --- Settings page and history ------------------------------------------------------------------
+
+
+def page(client, url="/settings"):
+    return client.get(url).get_data(as_text=True)
+
+
+def test_adding_a_channel_from_the_settings_page(client, con, sent):
+    assert 'href="/settings?add=ntfy#notifications"' in page(client)
+    html = page(client, "/settings?add=ntfy")
+    assert 'value="https://ntfy.sh"' in html and 'name="events" value="new_device" checked' in html
+    r = client.post(
+        "/settings/notify/channels",
+        {"kind": "ntfy", "name": "phone", "server": "https://ntfy.sh", "topic": "bad topic", "events": ["presence"]},
+    )
+    html = r.get_data(as_text=True)
+    assert r.status_code == 422 and "Topic: Letters, digits" in html and 'value="bad topic"' in html
+    assert 'name="events" value="presence" checked' in html and 'name="events" value="new_device" checked' not in html
+    r = client.post(
+        "/settings/notify/channels",
+        {
+            "kind": "ntfy",
+            "name": "phone",
+            "server": "https://ntfy.sh",
+            "topic": "home-7f3a",
+            "enabled": "1",
+            "events": ["presence", "sync_failed"],
+        },
+    )
+    assert r.status_code == 302
+    (row,) = notify.channels(con)
+    assert (row["name"], row["kind"], row["events"], row["enabled"]) == (
+        "phone",
+        "ntfy",
+        ["presence", "sync_failed"],
+        1,
+    )
+    html = page(client)
+    assert "ntfy.sh/home-7f3a" in html and "Host offline or back online · Sync failed" in html
+
+
+def test_editing_and_deleting_a_channel(client, con, sent):
+    row = add(con)
+    assert 'value="phone"' in page(client, f"/settings?channel={row['id']}")
+    r = client.post(f"/settings/notify/channels/{row['id']}", {"name": "phone", "events": ["sync_failed"]})
+    assert r.status_code == 302 and notify.channel(con, row["id"])["enabled"] == 0
+    assert client.post(f"/settings/notify/channels/{row['id']}/delete").status_code == 302
+    assert notify.channels(con) == []
+    assert client.post(f"/settings/notify/channels/{row['id']}").status_code == 404
+    assert client.post("/settings/notify/channels", {"kind": "pager", "name": "x"}).status_code == 400
+
+
+def test_send_test_shows_the_result_and_lands_in_the_history(client, con, sent):
+    row = add(con)
+    client.post(f"/settings/notify/channels/{row['id']}/test")
+    assert "Sent a test message to phone." in page(client)
+    Capture.fail = NotifyError("401 Unauthorized")
+    client.post(f"/settings/notify/channels/{row['id']}/test")
+    html = page(client)
+    assert "phone: 401 Unauthorized" in html and "Failed just now" in html
+    html = page(client, "/settings/notifications")
+    assert html.count("Test from Home network") == 2 and "Test message" in html and "401 Unauthorized" in html
+
+
+def test_a_missing_secret_is_shown_where_it_is_needed(client, con, tmp_path):
+    add(con, "gotify", kind="gotify", server="https://gotify.example.org")
+    html = page(client)
+    assert '<span class="warn-text">Application token not set</span>' in html
+    (tmp_path / "notify").mkdir()
+    (tmp_path / "notify" / "gotify").write_text("tk")
+    assert f'Application token from <span class="mono">{tmp_path}/notify/gotify</span>' in page(client)
+
+
+def test_the_rules_are_checked_and_saved(client, settings):
+    form = {
+        "notify.cooldown": "30",
+        "notify.max_per_hour": "10",
+        "notify.quiet_start": "22:00",
+        "notify.quiet_end": "07:30",
+        "notify.watch_tag": " Watch ",
+        "notify.spike_mbps": "200",
+        "notify.spike_factor": "5",
+        "notify.history_days": "14",
+    }
+    for bad in (
+        {"notify.quiet_end": ""},
+        {"notify.quiet_start": "7pm"},
+        {"notify.max_per_hour": "0"},
+        {"notify.watch_tag": "a, b"},
+    ):
+        client.post("/settings/notify", {**form, **bad})
+        assert 'class="toast is-error"' in page(client), bad
+        assert settings.get("notify.cooldown") == 60
+    client.post("/settings/notify", form)
+    assert [settings.get(k) for k in form] == [30, 10, "22:00", "07:30", "watch", 200, 5, 14]
+
+
+def test_read_only_users_see_the_history_but_cannot_change_channels(app, con, sent):
+    row = add(con)
+    auth.Users(con).add("viewer", PASSWORD, "viewer")
+    c = Client(app.test_client())
+    c.get("/login")
+    c.post("/login", {"username": "viewer", "password": PASSWORD})
+    c.get("/")
+    assert "Send test" not in c.get("/settings").get_data(as_text=True)
+    assert c.get("/settings/notifications").status_code == 200
+    for url in ("/settings/notify", "/settings/notify/channels", f"/settings/notify/channels/{row['id']}/test"):
+        assert c.post(url, {"name": "x"}).status_code == 403
+
+
+def test_an_empty_history(client):
+    assert "Nothing sent yet" in page(client, "/settings/notifications")

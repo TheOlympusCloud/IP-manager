@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, empty_art %}
+{% set active = "settings" %}
+{% block title %}Notification history{% endblock %}
+{% block main %}
+<main class="page page-narrow">
+<nav class="crumb" aria-label="Breadcrumb"><a href="{{ url_for('settings.page') }}#notifications">Settings</a>{{ icon('chev', 'icon-sm') }}<span>Notifications</span></nav>
+<div class="page-head"><div><h1>Notification history</h1><p>Every message IP Manager sent, or skipped and why, over the last {{ days }} day{{ "s" if days != 1 }}. Newest first.</p></div></div>
+{% if rows %}
+<div class="table-wrap"><div class="table-scroll"><table class="table table-cards"><thead><tr><th>When</th><th>Message</th><th>Event</th><th>Channel</th><th>Result</th></tr></thead><tbody>
+{% for r in rows %}
+{% set label, cls = {"sent": ("Sent", "ok"), "failed": ("Failed", "danger"), "skipped": ("Skipped", "neutral")}[r.status] %}
+<tr><td class="muted" data-m="end2">{{ r.at|when }}</td>
+<td data-m="title"><b>{{ r.title }}</b>{% if r.body %}<div class="subtle" style="white-space:pre-line;font-size:var(--text-sm)">{{ r.body }}</div>{% endif %}</td>
+<td class="muted">{{ events.get(r.event, "Test message") }}</td>
+<td class="mono" data-m="meta">{{ r.channel }}</td>
+<td data-m="end"><span class="badge badge-soft badge-{{ cls }}">{{ label }}</span>{% if r.note and r.status == "skipped" %}<div class="subtle" style="font-size:var(--text-sm)">{{ r.note }}</div>{% endif %}</td></tr>
+{% if r.status == "failed" %}<tr class="row-note"><td colspan="5" class="mono" style="white-space:normal;color:var(--color-danger);background:var(--color-danger-soft)">{{ r.note }}</td></tr>{% endif %}
+{% endfor %}
+</tbody></table></div></div>
+{% else %}
+<div class="empty">{{ empty_art([3, 4, 9, 10]) }}<h2>Nothing sent yet</h2><p>Messages show up here once a channel is set up and something happens: a new device, a host going offline, a failed sync or a traffic spike.</p>
+  <div class="row"><a class="btn btn-primary" href="{{ url_for('settings.page') }}#notifications">Set up a channel</a></div></div>
+{% endif %}
+</main>
+{% endblock %}

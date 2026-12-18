@@ -1,4 +1,5 @@
-"""The Settings page: general, router, import sources, git export, users."""
+"""The Settings page: general, router, import sources, telemetry, notifications, git export, users;
+and the notification history."""
 
 from __future__ import annotations
 
@@ -8,14 +9,15 @@ from pathlib import Path
 
 from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
 
-from .. import auth, db, export, sources
+from .. import auth, db, export, notify, sources
 from .. import telemetry as tm
+from .. import validation as val
 from ..config import FIELDS, coerce
 from ..sources.proxmox import check_settings
 from ..sync import ADAPTERS, AdapterError
 from ..sync.openwrt import WAN_NAME
 from ..sync.ssh import check_target
-from .common import changed, con, config, ext, settings, syncer
+from .common import by_field, changed, con, config, ext, settings, syncer
 from .inbox import set_up
 
 bp = Blueprint("settings", __name__)
@@ -61,8 +63,15 @@ def _flash_saved(errs: list[str]) -> None:
 
 @bp.get("/settings")
 def page():
+    return render()
+
+
+def render(channel_form: dict | None = None, problems=(), status: int = 200):
+    """The Settings page, with the notification channel form from the query (?add=kind, ?channel=id)
+    or, after a failed save, with what was entered and its ``problems``."""
     s = settings()
-    return render_template(
+    channels = _channels(s)
+    page = render_template(
         "settings.html",
         s=s,
         sources=sources.SOURCES,
@@ -79,7 +88,47 @@ def page():
         telemetry_status=s.state("telemetry.status"),
         traffic_rows=con().execute("SELECT COUNT(*) FROM traffic").fetchone()[0],
         db_size=sum(p.stat().st_size for p in config().database.parent.glob(config().database.name + "*")),
+        channels=channels,
+        kinds=notify.KINDS,
+        events=notify.EVENTS,
+        channel_form=channel_form or _channel_form(channels),
+        problems=by_field(problems),
+        secret_dir=notify.secret_path(s, "<name>").parent,
     )
+    return page, status
+
+
+def _channels(s) -> list[dict]:
+    last = notify.last_results(con())
+    out = []
+    for c in notify.channels(con()):
+        kind = notify.KINDS[c["kind"]]
+        try:
+            _, found = notify.secret(s, c["name"])
+        except notify.NotifyError as e:
+            found = str(e)
+        out.append(
+            {**c, "type": kind, "target": kind(c["params"]).target(), "secret_at": found, "last": last.get(c["id"])}
+        )
+    return out
+
+
+def _channel_form(channels: list[dict]) -> dict | None:
+    edit, add = request.args.get("channel", type=int), request.args.get("add", "")
+    c = next((c for c in channels if c["id"] == edit), None)
+    if c:
+        return {
+            "id": c["id"],
+            "kind": c["kind"],
+            "fields": {**c["params"], "name": c["name"]},
+            "events": c["events"],
+            "enabled": c["enabled"],
+        }
+    if add in notify.KINDS:
+        kind = notify.KINDS[add]
+        values = {"name": add, **{p.name: p.default for p in kind.params}}
+        return {"id": None, "kind": add, "fields": values, "events": list(notify.EVENTS), "enabled": True}
+    return None
 
 
 def _intervals(current: int) -> list[tuple[int, str]]:
@@ -192,6 +241,98 @@ def telemetry_delete():
         pass  # busy: the freed space is reused by new rows anyway
     flash("Deleted the collected traffic.")
     return _back("telemetry")
+
+
+@bp.post("/settings/notify")
+def notify_rules():
+    form, s = request.form, settings()
+    problem = _whole_numbers(
+        form,
+        {
+            "notify.cooldown": "Same message again after",
+            "notify.spike_mbps": "Spike above",
+            "notify.spike_factor": "And above",
+        },
+        0,
+    ) or _whole_numbers(form, {"notify.max_per_hour": "At most", "notify.history_days": "Keep the history for"}, 1)
+    quiet = [form.get(k, "").strip() for k in ("notify.quiet_start", "notify.quiet_end")]
+    if not problem and not (s.locked("notify.quiet_start") or s.locked("notify.quiet_end")):
+        if any(quiet) and not all(notify.TIME_RE.fullmatch(t) for t in quiet):
+            problem = "Quiet hours: give both times, such as 22:00 and 07:30, or neither."
+    tag = val.clean_tags(form.get("notify.watch_tag", ""))
+    if not problem and "," in tag:
+        problem = "Offline alerts for hosts tagged: one tag only."
+    if problem:
+        flash(problem, "error")
+        return _back("notifications")
+    keys = [
+        "notify.cooldown",
+        "notify.max_per_hour",
+        "notify.quiet_start",
+        "notify.quiet_end",
+        "notify.spike_mbps",
+        "notify.spike_factor",
+        "notify.history_days",
+    ]
+    errs = _save(keys, form)
+    if not s.locked("notify.watch_tag"):
+        s.set("notify.watch_tag", tag)
+    _flash_saved(errs)
+    return _back("notifications")
+
+
+@bp.post("/settings/notify/channels", defaults={"channel_id": None})
+@bp.post("/settings/notify/channels/<int:channel_id>")
+def notify_save(channel_id: int | None):
+    old = notify.channel(con(), channel_id) if channel_id else None
+    if channel_id and old is None:
+        abort(404)
+    kind = old["kind"] if old else request.form.get("kind", "")
+    if kind not in notify.KINDS:
+        abort(400, "Unknown channel type.")
+    events = request.form.getlist("events")
+    saved, problems = notify.save_channel(con(), request.form, events, channel_id)
+    if saved:
+        flash(f"Saved {saved['name']}. Send a test to check it.")
+        return _back("notifications")
+    flash("Check the channel form.", "error")
+    form = {
+        "id": channel_id,
+        "kind": kind,
+        "fields": request.form.to_dict(),
+        "events": events,
+        "enabled": bool(request.form.get("enabled")),
+    }
+    return render(form, problems, 422)
+
+
+@bp.post("/settings/notify/channels/<int:channel_id>/test")
+def notify_test(channel_id: int):
+    c = notify.channel(con(), channel_id) or abort(404)
+    error = notify.send_test(con(), settings(), c)
+    if error:
+        flash(f"{c['name']}: {error}", "error")
+    else:
+        flash(f"Sent a test message to {c['name']}.")
+    return _back("notifications")
+
+
+@bp.post("/settings/notify/channels/<int:channel_id>/delete")
+def notify_delete(channel_id: int):
+    c = notify.channel(con(), channel_id) or abort(404)
+    notify.delete_channel(con(), channel_id)
+    flash(f"Deleted {c['name']}. Its history is kept.")
+    return _back("notifications")
+
+
+@bp.get("/settings/notifications")
+def notify_history():
+    return render_template(
+        "notifications.html",
+        rows=notify.history(con()),
+        events=notify.EVENTS,
+        days=settings().get("notify.history_days"),
+    )
 
 
 @bp.post("/settings/git")

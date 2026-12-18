@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import icon, csrf, traffic_note %}
+{% from "_macros.html" import icon, csrf, traffic_note, problems_for, invalid %}
 {% set active = "settings" %}
 {% block title %}Settings{% endblock %}
 {% macro lock(key) %}{% if s.locked(key) %} <span class="locked">{{ icon('lock', 'icon-sm') }}set in config file</span>{% endif %}{% endmacro %}
@@ -9,7 +9,7 @@
 <main class="page">
 <div class="page-head"><div><h1>Settings</h1><p>Everything here can also be set in the config file{% if config_source %} (<span class="mono">{{ config_source }}</span>){% endif %} or the environment. Values set there are locked here.</p></div></div>
 <div class="settings">
-<nav class="settings-nav" aria-label="Settings sections"><a href="#general" aria-current="true">General</a><a href="#routers">Router</a><a href="#import">Import sources</a><a href="#telemetry">Telemetry</a><a href="#git">Git export</a><a href="#users">Users &amp; sign-in</a></nav>
+<nav class="settings-nav" aria-label="Settings sections"><a href="#general" aria-current="true">General</a><a href="#routers">Router</a><a href="#import">Import sources</a><a href="#telemetry">Telemetry</a><a href="#notifications">Notifications</a><a href="#git">Git export</a><a href="#users">Users &amp; sign-in</a></nav>
 <div>
 
 <section class="settings-section" id="general"><header><h2>General</h2><p>The home domain is appended to every hostname to build its DNS name. Use the same domain as the router's local domain.</p></header>
@@ -112,6 +112,67 @@
     {% if s.get('router.host') %}<form method="post" action="{{ url_for('settings.telemetry_check') }}">{{ csrf() }}<button class="btn btn-sm" type="submit">Check the router now</button></form>{% endif %}
     <form method="post" action="{{ url_for('settings.telemetry_delete') }}">{{ csrf() }}<button class="btn btn-sm btn-danger" type="submit" data-confirm="Delete all collected traffic? Charts start again from the next reading.">Delete collected data</button></form></div>{% endif %}
   {{ traffic_note() }}
+</section>
+
+{% macro channel_state(c) -%}
+{%- if not c.enabled %}<span class="badge-soft badge badge-neutral">Off</span>
+{%- elif c.last and c.last.status == "failed" %}<span class="badge-soft badge badge-danger">Failed {{ c.last.at|ago }}</span>
+{%- elif c.last %}<span class="badge-soft badge badge-ok">Sent {{ c.last.at|ago }}</span>
+{%- else %}<span class="badge-soft badge badge-neutral">Nothing sent yet</span>{% endif %}
+{%- endmacro %}
+<section class="settings-section" id="notifications"><header><h2>Notifications</h2><p>Messages about new devices, hosts that go offline or come back, failed syncs and traffic spikes, sent to your phone, a chat or your inbox. Nothing is sent until you add a channel.</p></header>
+  {% if channels %}
+  <div class="panel">
+  {% for c in channels %}
+    <div class="conn"><div><div class="conn-title">{{ c.name }} {{ channel_state(c) }}</div>
+      <div class="inbox-meta"><span>{{ c.type.label }} · <span class="mono">{{ c.target }}</span></span><span>{% for e in c.events %}{{ events[e] }}{{ " · " if not loop.last }}{% else %}No events chosen{% endfor %}</span>
+        {% if c.secret_at %}<span>{{ c.type.credential }} from <span class="mono">{{ c.secret_at }}</span></span>{% elif c.type.credential_required %}<span class="warn-text">{{ c.type.credential }} not set</span>{% elif c.type.credential %}<span>No {{ c.type.credential|lower }}</span>{% endif %}</div>
+      {% if c.last and c.last.status == "failed" %}<div class="error-text" style="margin-top:6px">{{ icon('alert', 'icon-sm') }}<span class="mono">{{ c.last.note }}</span></div>{% endif %}</div>
+      {% if can_edit %}<div class="row row-wrap">
+        <form method="post" action="{{ url_for('settings.notify_test', channel_id=c.id) }}">{{ csrf() }}<button class="btn btn-sm" type="submit">Send test</button></form>
+        <a class="btn btn-sm btn-ghost" href="{{ url_for('settings.page', channel=c.id) }}#notifications">{{ icon('edit') }}Edit</a>
+        <form method="post" action="{{ url_for('settings.notify_delete', channel_id=c.id) }}">{{ csrf() }}<button class="btn btn-sm btn-danger" type="submit" data-confirm="Delete the {{ c.name }} channel? Its history is kept.">Delete</button></form></div>{% endif %}</div>
+  {% endfor %}
+  </div>
+  {% endif %}
+  {% if can_edit and channel_form %}
+  {% set f, kind = channel_form, kinds[channel_form.kind] %}
+  <form method="post" action="{{ url_for('settings.notify_save', channel_id=f.id) if f.id else url_for('settings.notify_save') }}#notifications" class="panel panel-pad stack">{{ csrf() }}
+    <h3>{{ "Edit " ~ f.fields.name if f.id else "New " ~ kind.label ~ " channel" }}</h3>
+    <input type="hidden" name="kind" value="{{ f.kind }}">
+    <div class="form-grid">
+      <div class="field"><label for="nc-name">Name</label><input class="input mono" id="nc-name" name="name" value="{{ f.fields.name }}" required autocomplete="off"{{ invalid(problems, 'name') }}><span class="hint">Lowercase letters, digits and -. The secret is found by this name.</span>{{ problems_for(problems, 'name') }}</div>
+      {% for p in kind.params %}
+      <div class="field{{ ' full' if p.type in ('url', 'emails') }}"><label for="nc-{{ p.name }}">{{ p.label }}{% if not p.required %} <span class="opt">optional</span>{% endif %}</label>
+        {%- if p.type == "select" %}<select class="select" id="nc-{{ p.name }}" name="{{ p.name }}">{% for v, label in p.options %}<option value="{{ v }}"{% if f.fields.get(p.name) == v %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+        {%- else %}<input class="input{{ ' mono' if p.type != 'text' or p.pattern }}{{ ' num' if p.type == 'port' }}" id="nc-{{ p.name }}" name="{{ p.name }}" value="{{ f.fields.get(p.name, '') }}" placeholder="{{ p.placeholder }}" autocomplete="off"{% if p.type == 'port' %} inputmode="numeric"{% elif p.type == 'url' %} inputmode="url"{% elif p.type in ('email', 'emails') %} inputmode="email"{% endif %}{% if p.required %} required{% endif %}{{ invalid(problems, p.name) }}>{% endif %}
+        {%- if p.hint %}<span class="hint">{{ p.hint }}</span>{% endif %}{{ problems_for(problems, p.name) }}</div>
+      {% endfor %}
+      {% if kind.credential %}<div class="field full"><span class="label">{{ kind.credential }} <span class="locked">{{ icon('lock', 'icon-sm') }}file or environment only</span>{% if not kind.credential_required %} <span class="opt">optional</span>{% endif %}</span>
+        <span class="hint">Put it in <span class="mono">{{ secret_dir }}/{{ f.fields.name or "<name>" }}</span>, readable by the service only, or set <span class="mono">IPM_NOTIFY_{{ (f.fields.name or "<name>")|upper|replace("-", "_") }}_SECRET</span> in its environment.</span></div>{% endif %}
+      <div class="field full"><span class="label">Send</span><div class="stack" style="gap:var(--space-2)">
+        {% for e, label in events.items() %}<label class="row"><input class="check" type="checkbox" name="events" value="{{ e }}"{% if e in f.events %} checked{% endif %}> {{ label }}</label>{% endfor %}</div></div>
+      <div class="field full"><div class="row"><input class="switch" type="checkbox" id="nc-on" name="enabled" value="1"{% if f.enabled %} checked{% endif %}><label for="nc-on" class="label">Turned on</label></div></div>
+    </div>
+    <div class="row"><button class="btn btn-primary" type="submit">Save</button><a class="btn btn-ghost" href="{{ url_for('settings.page') }}#notifications">Cancel</a></div>
+  </form>
+  {% elif can_edit %}
+  <div class="row row-wrap"><span class="label">Add a channel</span>{% for k, kind in kinds.items() %}<a class="btn btn-sm" href="{{ url_for('settings.page', add=k) }}#notifications">{{ icon('plus') }}{{ kind.label }}</a>{% endfor %}</div>
+  {% endif %}
+  <form method="post" action="{{ url_for('settings.notify_rules') }}" class="stack">{{ csrf() }}
+  <div class="form-grid">
+    <div class="field"><label for="n1">Same message again after{{ lock('notify.cooldown') }}</label><div class="input-group"><input class="input num" id="n1" name="notify.cooldown" value="{{ s.get('notify.cooldown') }}" inputmode="numeric"{{ ro('notify.cooldown') }}><span class="addon">minutes</span></div><span class="hint">A device that keeps dropping off and coming back is reported once in this time.</span></div>
+    <div class="field"><label for="n2">At most{{ lock('notify.max_per_hour') }}</label><div class="input-group"><input class="input num" id="n2" name="notify.max_per_hour" value="{{ s.get('notify.max_per_hour') }}" inputmode="numeric"{{ ro('notify.max_per_hour') }}><span class="addon">per channel an hour</span></div></div>
+    <div class="field"><label for="n3">Quiet from{{ lock('notify.quiet_start') }} <span class="opt">optional</span></label><input class="input num" type="time" id="n3" name="notify.quiet_start" value="{{ s.get('notify.quiet_start') }}"{{ ro('notify.quiet_start') }}><span class="hint">Nothing is sent from this time…</span></div>
+    <div class="field"><label for="n4">Quiet until{{ lock('notify.quiet_end') }}</label><input class="input num" type="time" id="n4" name="notify.quiet_end" value="{{ s.get('notify.quiet_end') }}"{{ ro('notify.quiet_end') }}><span class="hint">…until this one, in the server's time. Skipped messages stay in the history.</span></div>
+    <div class="field"><label for="n5">Offline alerts for hosts tagged{{ lock('notify.watch_tag') }} <span class="opt">optional</span></label><input class="input mono" id="n5" name="notify.watch_tag" value="{{ s.get('notify.watch_tag') }}" placeholder="watch"{{ ro('notify.watch_tag') }}><span class="hint">Empty: every host. A tag keeps phones that leave home out of it.</span></div>
+    <div class="field"><label for="n8">Keep the history for{{ lock('notify.history_days') }}</label><div class="input-group"><input class="input num" id="n8" name="notify.history_days" value="{{ s.get('notify.history_days') }}" inputmode="numeric"{{ ro('notify.history_days') }}><span class="addon">days</span></div></div>
+    <div class="field"><label for="n6">Spike above{{ lock('notify.spike_mbps') }}</label><div class="input-group"><input class="input num" id="n6" name="notify.spike_mbps" value="{{ s.get('notify.spike_mbps') }}" inputmode="numeric"{{ ro('notify.spike_mbps') }}><span class="addon">Mbit/s</span></div><span class="hint">A host's download plus upload between two traffic readings. 0 turns spike alerts off. Needs telemetry.</span></div>
+    <div class="field"><label for="n7">And above{{ lock('notify.spike_factor') }}</label><div class="input-group"><input class="input num" id="n7" name="notify.spike_factor" value="{{ s.get('notify.spike_factor') }}" inputmode="numeric"{{ ro('notify.spike_factor') }}><span class="addon">× its usual rate</span></div><span class="hint">Usual: its average over the hours it was active in the last 7 days. 0 uses the limit alone.</span></div>
+  </div>
+  {% if can_edit %}<div><button class="btn btn-primary" type="submit">Save</button></div>{% endif %}
+  </form>
+  <p class="note">{{ icon('info', 'icon-sm') }}<span>Every message, sent or skipped, is in the <a href="{{ url_for('settings.notify_history') }}">notification history</a>.</span></p>
 </section>
 
 <section class="settings-section" id="git"><header><h2>Git export</h2><p>Commits a YAML copy of the inventory after every change, for history and backup.</p></header>
