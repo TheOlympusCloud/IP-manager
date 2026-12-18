@@ -137,9 +137,6 @@ def _host_out(h: dict) -> dict:
     return _host(mark_online([h])[0])
 
 
-# Subnets
-
-
 @bp.get("/subnets")
 def subnets():
     return jsonify(subnets=inv().subnets())
@@ -184,9 +181,6 @@ def subnet_delete(subnet_id: int):
 def next_free(subnet_id: int):
     subnet = inv().subnet(subnet_id) or abort(404, "No such subnet.")
     return jsonify(ip=val.next_free(subnet, [h["ip"] for h in inv().hosts()]))
-
-
-# Hosts and their aliases
 
 
 @bp.get("/hosts")
@@ -261,9 +255,6 @@ def alias_delete(host_id: int, name: str):
     return out if host is None else jsonify(host=_host_out(host), warnings=out)
 
 
-# Inbox
-
-
 def _device(d: dict) -> dict:
     out = {k: d[k] for k in ("id", "source", "mac", "ip", "name", "label", "first_seen", "last_seen", "ignored_at")}
     out["dhcp"] = bool(d["dhcp"])
@@ -335,9 +326,6 @@ def inbox_restore(device_id: int):
     return "", 204
 
 
-# Sync
-
-
 def _change(c) -> dict:
     return {"op": c.op, "old": asdict(c.old) if c.old else None, "new": asdict(c.new) if c.new else None}
 
@@ -392,9 +380,6 @@ def sync_dry_run():
 @scope("sync")
 def sync_apply():
     return _sync(dry_run=False)
-
-
-# The description of all this
 
 
 @cache

@@ -98,7 +98,7 @@
 <div class="table-wrap"><table class="table table-cards"><thead><tr><th>Token</th><th>Scopes</th><th>Expires</th><th>Last used</th><th></th></tr></thead><tbody>
 {% for t in tokens %}<tr><td data-m="title">{% if owner %}<span class="muted">{{ t.username }} /</span> {% endif %}<b>{{ t.name }}</b> <span class="mono subtle">{{ t.prefix }}…</span></td>
   <td data-m="meta">{% for s in t.scopes %}<span class="badge badge-soft badge-{{ 'neutral' if s == 'read' else 'accent' }}">{{ s }}</span> {% endfor %}</td>
-  <td data-m="end">{% if t.expired %}<span class="badge badge-soft badge-danger">Expired</span>{% elif t.expires_at %}<span class="muted">until</span> <span class="num">{{ t.expires_at[:10] }}</span>{% else %}Never{% endif %}</td>
+  <td data-m="end">{% if t.expired %}<span class="badge badge-soft badge-danger">Expired</span>{% elif t.expires_at %}<span class="muted">until</span> {{ t.expires_at|day }}{% else %}Never{% endif %}</td>
   <td class="muted">{{ t.last_used|ago if t.last_used else "Not used yet" }}</td>
   <td class="col-num" data-m="end2"><form method="post" action="{{ url_for('account.token_revoke', token_id=t.id) }}">{{ csrf() }}{% if back %}<input type="hidden" name="back" value="{{ back }}">{% endif %}<button class="btn btn-sm btn-danger" type="submit" data-confirm="Revoke {{ t.name }}? Anything using it stops working.">Revoke</button></form></td></tr>
 {% endfor %}

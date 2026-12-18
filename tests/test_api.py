@@ -1,4 +1,5 @@
 import re
+from datetime import datetime
 
 import pytest
 from conftest import PASSWORD, Client, make_config
@@ -34,9 +35,6 @@ def host_json(servers, **extra):
     return {"hostname": "nas", "subnet_id": servers["id"], "ip": "10.0.10.10", "type": "static", **extra}
 
 
-# Tokens on the Account and Settings pages
-
-
 def test_a_token_is_shown_once_and_only_its_hash_is_kept(client, con, tmp_path):
     r = client.post("/account/tokens", {"name": "home-assistant", "scopes": ["read", "sync"], "days": "90"})
     secret = re.search(r'value="(ipm_[A-Za-z0-9_-]{43})"', text(r)).group(1)
@@ -46,6 +44,8 @@ def test_a_token_is_shown_once_and_only_its_hash_is_kept(client, con, tmp_path):
     assert secret not in str(row) and secret.encode() not in (tmp_path / "ip-manager.db").read_bytes()
     page = text(client.get("/account"))
     assert secret not in page and f"{secret[:12]}…" in page and "home-assistant" in page
+    expires = datetime.fromisoformat(row["expires_at"]).astimezone().strftime("%d %b %Y")
+    assert f'<span class="muted">until</span> {expires}' in page  # with the year: 90 days on may be next year
     entry = audit.entries(con, area="token")[0]
     assert entry["summary"] == "Created API token admin/home-assistant" and entry["actor"] == "admin"
     assert "hash" not in entry["after"] and entry["after"]["scopes"] == ["read", "sync"]
@@ -106,9 +106,6 @@ def test_a_restore_revokes_every_token(con, config, settings, admin, web):
     token(con, admin)
     backup.restore(backup.read(backup.create(con, config)), con, settings)  # a backup made with a token in it
     assert tokens.Tokens(con).all() == []
-
-
-# Signing in with a token
 
 
 def test_no_token_or_a_wrong_one_gets_401_in_json(web, admin):
@@ -200,9 +197,6 @@ def test_the_shared_traffic_token_still_reads_traffic_only(tmp_path, router, set
     assert "The shared traffic API token is deprecated" in text(s.get("/account"))
 
 
-# Subnets
-
-
 def test_subnets(web, con, admin):
     h = token(con, admin)
     body = {"name": "Servers", "cidr": "10.0.10.0/24", "vlan": 10, "gateway": "10.0.10.1"}
@@ -222,9 +216,6 @@ def test_subnets(web, con, admin):
     lab = web.post("/api/v1/subnets", json={"name": "Lab", "cidr": "10.0.20.0/24"}, headers=h).get_json()["subnet"]
     assert web.delete(f"/api/v1/subnets/{lab['id']}", headers=h).status_code == 204
     assert web.get(f"/api/v1/subnets/{lab['id']}", headers=h).status_code == 404
-
-
-# Hosts and aliases
 
 
 def test_hosts_are_checked_like_the_form(web, con, admin, servers):
@@ -304,9 +295,6 @@ def test_list_filters_and_delete(web, con, admin, servers):
     assert names("") == ["nas"]
 
 
-# Inbox
-
-
 @pytest.fixture
 def found(con, servers):
     """Two devices from the router's leases: a phone and a camera."""
@@ -349,9 +337,6 @@ def test_inbox_ignore_restore_and_merge(web, con, admin, found, servers):
     assert [d["name"] for d in web.get("/api/v1/inbox", headers=h).get_json()["devices"]] == ["pixel"]
 
 
-# Sync
-
-
 def test_sync_preview_dry_run_and_apply(web, con, admin, servers, router):
     h = token(con, admin, name="cron")
     web.post("/api/v1/hosts", json=host_json(servers, aliases=["media"]), headers=h)
@@ -383,9 +368,6 @@ def test_sync_without_a_router(con, admin, settings):
     r = c.get("/api/v1/sync/preview", headers=h)
     assert r.status_code == 409 and r.get_json()["error"] == "No router is connected. Add one in Settings."
     assert c.post("/api/v1/sync/apply", headers=h).status_code == 409
-
-
-# The description
 
 
 def test_the_openapi_description_matches_the_routes(app, web, con, admin):

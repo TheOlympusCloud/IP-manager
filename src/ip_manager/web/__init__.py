@@ -121,6 +121,7 @@ def create_app(
     app.add_template_filter(val.pool_label, "pool_label")
     app.add_template_filter(_ago, "ago")
     app.add_template_filter(_when, "when")
+    app.add_template_filter(_day, "day")
     app.add_template_filter(traffic.fmt_bytes, "bytes")
     app.add_template_filter(lambda mac: devices.vendor(mac, devices.oui_path(config)), "vendor")
     app.jinja_env.globals["private_mac"] = devices.private
@@ -268,3 +269,7 @@ def _ago(ts: str | None) -> str:
 
 def _when(ts: str | None) -> str:
     return datetime.fromisoformat(ts).astimezone().strftime("%d %b, %H:%M") if ts else ""
+
+
+def _day(ts: str | None) -> str:
+    return datetime.fromisoformat(ts).astimezone().strftime("%d %b %Y") if ts else ""
