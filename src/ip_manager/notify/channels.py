@@ -97,6 +97,11 @@ class Channel:
         self.secret = secret
         self.timeout = timeout
 
+    @classmethod
+    def check(cls, values: Mapping[str, str]) -> list[Problem]:
+        """Problems between fields, once each field passed its own check."""
+        return []
+
     def target(self) -> str:
         """Where messages go, shown on the Settings page."""
         raise NotImplementedError
@@ -208,6 +213,14 @@ class Email(Channel):
         Param("to", "To", "emails", placeholder="me@example.org", hint="Separate several addresses with commas."),
     )
     credential = "Password"
+
+    @classmethod
+    def check(cls, values: Mapping[str, str]) -> list[Problem]:
+        if values["username"] and values["security"] == "none":
+            return [
+                Problem("security", "Encryption: signing in needs STARTTLS or TLS, or the password goes out in clear.")
+            ]
+        return []
 
     def target(self) -> str:
         return self.p["to"]

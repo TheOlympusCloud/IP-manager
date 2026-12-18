@@ -78,6 +78,15 @@ def test_email_settings_are_checked(con):
     assert [p.field for p in problems] == ["port", "security", "sender", "to"]
 
 
+def test_signing_in_to_smtp_needs_encryption(con):
+    form = {"kind": "email", "name": "mail", "host": "relay.lan", "port": "25", "security": "none"}
+    form |= {"username": "me", "sender": "ipm@example.org", "to": "a@example.org"}
+    _, problems = notify.save_channel(con, form, [])
+    assert [p.field for p in problems] == ["security"]
+    row, _ = notify.save_channel(con, {**form, "username": ""}, [])
+    assert row["params"]["security"] == "none"
+
+
 def test_channel_names_are_unique_and_the_kind_cannot_change(con):
     row = add(con, "phone", ["sync_failed"], kind="ntfy", server="https://ntfy.sh", topic="home")
     assert row["params"] == {"server": "https://ntfy.sh", "topic": "home"} and row["events"] == ["sync_failed"]

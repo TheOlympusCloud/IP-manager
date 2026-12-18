@@ -16,7 +16,7 @@ Nothing is sent until you add a channel, and every channel can be turned off on 
 | **ntfy** | Server (`https://ntfy.sh` or your own), topic | Access token, for a protected topic |
 | **Gotify** | Server | Application token (**required**): create an application in Gotify and copy its token |
 | **Webhook (JSON)** | Address | Bearer token, sent as `Authorization: Bearer <token>` |
-| **Email (SMTP)** | SMTP server, port, encryption (STARTTLS, TLS or none), user name, From, To | Password, when a user name is set |
+| **Email (SMTP)** | SMTP server, port, encryption (STARTTLS, TLS, or none for a LAN relay that takes mail without signing in), user name, From, To | Password, when a user name is set. A user name needs STARTTLS or TLS, so the password never goes out in clear |
 
 Give the channel a **name** (lowercase letters, digits and `-`, such as `phone`), tick the events it
 should get, and save. Then press **Send test**: the result shows next to the channel and in the
@@ -153,7 +153,8 @@ KINDS["pushover"] = Pushover
 
 `params` declares the fields; the Settings form, the checks (`type` is `text`, `url`, `port`,
 `select`, `email` or `emails`), the secret lookup, *Send test*, the rules and the history then work
-with no other change. `send` raises `NotifyError` with a short message when delivery fails.
+with no other change. A check across fields goes in the classmethod `check(values)`, as `Email` does
+for a user name without encryption. `send` raises `NotifyError` with a short message when delivery fails.
 `tests/test_notify.py` tests the built-in types against a local HTTP server and a fake SMTP server.
 
 To send a new event, add it to `EVENTS` in `src/ip_manager/notify/__init__.py` and call

@@ -72,7 +72,7 @@ def save_channel(
     name = str(form.get("name", "")).strip().lower()
     problems = [] if NAME_RE.fullmatch(name) else [Problem("name", "Name: lowercase letters, digits and -, up to 32.")]
     params, more = check_params(kind.params, form)
-    problems += more
+    problems += more or kind.check(params)
     if problems:
         return None, problems
     values = (name, json.dumps(params), json.dumps([e for e in EVENTS if e in events]), bool(form.get("enabled")))
