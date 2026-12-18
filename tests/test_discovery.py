@@ -1,5 +1,6 @@
 import random
 import socket
+import sqlite3
 import struct
 import threading
 import time
@@ -258,6 +259,26 @@ def test_a_port_that_cannot_be_opened_is_reported(con, config, settings):
         stop.set()
         t.join(5)
     with pytest.raises(SourceError, match="cannot open UDP ports 5353 and 1900.*Address already in use"):
+        DiscoverySource(settings).scan()
+
+
+def test_a_listener_that_fails_says_so_instead_of_listening(con, config, settings):
+    class Broken(Listener):
+        def flush(self, con, at):
+            raise sqlite3.OperationalError("database is locked")
+
+    settings.set("discovery.enabled", True)
+    stop = threading.Event()
+    t = threading.Thread(
+        target=disc.run_listener, args=(config, stop, 0.01, 0.05, local_sockets, Broken()), daemon=True
+    )
+    t.start()
+    try:
+        assert wait_for(lambda: (settings.state(disc.STATE) or {}).get("ok") is False)
+    finally:
+        stop.set()
+        t.join(5)
+    with pytest.raises(SourceError, match="Unexpected error: database is locked"):
         DiscoverySource(settings).scan()
 
 

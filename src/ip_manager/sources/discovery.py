@@ -22,6 +22,7 @@ import logging
 import re
 import select
 import socket
+import sqlite3
 import struct
 import threading
 import time
@@ -297,8 +298,13 @@ def run_listener(
                         listener.mdns(data)
                     else:
                         listener.ssdp(data, src, now)
-            except Exception:  # keep listening whatever one packet or write does
+            except Exception as e:  # record it, so Settings does not keep showing "Listening"
                 log.exception("The mDNS/SSDP listener failed")
+                try:
+                    error = {"ok": False, "error": f"Unexpected error: {e}", "at": db.now()}
+                    Settings(con, config).set_state(STATE, error)
+                except sqlite3.Error:
+                    pass  # the database itself fails; the next check tries again
                 stop.wait(tick)
     finally:
         for s in socks:
