@@ -10,6 +10,18 @@ from . import audit
 from . import validation as val
 from .db import now
 
+HOSTS_SQL = (
+    "SELECT h.*, s.name AS subnet_name, s.ipv6_prefix AS subnet_ipv6_prefix"
+    " FROM hosts h JOIN subnets s ON s.id = h.subnet_id"
+)
+
+
+def _host(row: sqlite3.Row) -> dict:
+    """A host row, with ``ipv6_address``: its full IPv6 address, or "" while it or its subnet's prefix is unset."""
+    h = dict(row)
+    h["ipv6_address"] = val.ipv6_address(h.pop("subnet_ipv6_prefix"), h["ipv6"])
+    return h
+
 
 class Inventory:
     def __init__(self, con: sqlite3.Connection):
@@ -24,18 +36,14 @@ class Inventory:
         return dict(row) if row else None
 
     def hosts(self, subnet_id: int | None = None) -> list[dict]:
-        sql = "SELECT h.*, s.name AS subnet_name FROM hosts h JOIN subnets s ON s.id = h.subnet_id"
         rows = self.con.execute(
-            sql + (" WHERE h.subnet_id = ?" if subnet_id else ""), (subnet_id,) if subnet_id else ()
+            HOSTS_SQL + (" WHERE h.subnet_id = ?" if subnet_id else ""), (subnet_id,) if subnet_id else ()
         )
-        return sorted((dict(r) for r in rows), key=lambda h: h["hostname"])
+        return sorted(map(_host, rows), key=lambda h: h["hostname"])
 
     def host(self, host_id: int) -> dict | None:
-        row = self.con.execute(
-            "SELECT h.*, s.name AS subnet_name FROM hosts h JOIN subnets s ON s.id = h.subnet_id WHERE h.id = ?",
-            (host_id,),
-        ).fetchone()
-        return dict(row) if row else None
+        row = self.con.execute(HOSTS_SQL + " WHERE h.id = ?", (host_id,)).fetchone()
+        return _host(row) if row else None
 
     def save_subnet(self, form: Mapping, subnet_id: int | None = None) -> tuple[dict | None, list[val.Problem]]:
         others = [s for s in self.subnets() if s["id"] != subnet_id]
@@ -43,6 +51,12 @@ class Inventory:
         if val.errors(problems):
             return None, problems
         old = self.subnet(subnet_id) if subnet_id else None
+        if (
+            values["ipv6_mode"] == "tracked"
+            and old
+            and (old["ipv6_mode"], old["ipv6_iface"]) == ("tracked", values["ipv6_iface"])
+        ):
+            values["ipv6_prefix"] = old["ipv6_prefix"]  # the one last read from the router, until the next read
         try:
             subnet_id = self._write_subnet(values, subnet_id, now())
         except sqlite3.IntegrityError:
@@ -56,13 +70,15 @@ class Inventory:
             if subnet_id:
                 self.con.execute(
                     "UPDATE subnets SET name=:name, cidr=:cidr, vlan=:vlan, gateway=:gateway, dhcp_start=:dhcp_start,"
-                    " dhcp_end=:dhcp_end, notes=:notes, updated_at=:ts WHERE id=:id",
+                    " dhcp_end=:dhcp_end, notes=:notes, ipv6_mode=:ipv6_mode, ipv6_prefix=:ipv6_prefix,"
+                    " ipv6_iface=:ipv6_iface, updated_at=:ts WHERE id=:id",
                     {**values, "ts": ts, "id": subnet_id},
                 )
             else:
                 subnet_id = self.con.execute(
-                    "INSERT INTO subnets (name, cidr, vlan, gateway, dhcp_start, dhcp_end, notes, created_at,"
-                    " updated_at) VALUES (:name, :cidr, :vlan, :gateway, :dhcp_start, :dhcp_end, :notes, :ts, :ts)",
+                    "INSERT INTO subnets (name, cidr, vlan, gateway, dhcp_start, dhcp_end, notes, ipv6_mode,"
+                    " ipv6_prefix, ipv6_iface, created_at, updated_at) VALUES (:name, :cidr, :vlan, :gateway,"
+                    " :dhcp_start, :dhcp_end, :notes, :ipv6_mode, :ipv6_prefix, :ipv6_iface, :ts, :ts)",
                     {**values, "ts": ts},
                 ).lastrowid
         return subnet_id
@@ -95,7 +111,9 @@ class Inventory:
         try:
             host_id = self._write_host(values, host_id, source, source_ref, now())
         except sqlite3.IntegrityError:
-            return None, [val.Problem("ip", "Another host with this name, IP or MAC was just saved. Try again.")]
+            return None, [
+                val.Problem("ip", "Another host with this name, IP, IPv6 address or MAC was just saved. Try again.")
+            ]
         host = self.host(host_id)
         audit.change(self.con, "host", "host", host["hostname"], old, host)
         return host, problems
@@ -104,16 +122,17 @@ class Inventory:
         with self.con:
             if host_id:
                 self.con.execute(
-                    "UPDATE hosts SET hostname=:hostname, subnet_id=:subnet_id, ip=:ip, mac=:mac, type=:type,"
-                    " tags=:tags, aliases=:aliases, notes=:notes, check_ping=:check_ping, check_ports=:check_ports,"
-                    " updated_at=:ts WHERE id=:id",
+                    "UPDATE hosts SET hostname=:hostname, subnet_id=:subnet_id, ip=:ip, ipv6=:ipv6, mac=:mac,"
+                    " type=:type, tags=:tags, aliases=:aliases, notes=:notes, check_ping=:check_ping,"
+                    " check_ports=:check_ports, updated_at=:ts WHERE id=:id",
                     {**values, "ts": ts, "id": host_id},
                 )
             else:
                 host_id = self.con.execute(
-                    "INSERT INTO hosts (hostname, subnet_id, ip, mac, type, tags, aliases, notes, check_ping,"
+                    "INSERT INTO hosts (hostname, subnet_id, ip, ipv6, mac, type, tags, aliases, notes, check_ping,"
                     " check_ports, source, source_ref, created_at, updated_at) VALUES (:hostname, :subnet_id, :ip,"
-                    " :mac, :type, :tags, :aliases, :notes, :check_ping, :check_ports, :source, :ref, :ts, :ts)",
+                    " :ipv6, :mac, :type, :tags, :aliases, :notes, :check_ping, :check_ports, :source, :ref, :ts,"
+                    " :ts)",
                     {**values, "source": source, "ref": source_ref, "ts": ts},
                 ).lastrowid
         return host_id
@@ -130,6 +149,26 @@ class Inventory:
             audit.change(self.con, "host", "host", h["hostname"], h, None)
         return [h["hostname"] for h in old]
 
+    def track_prefixes(self, found: Mapping[str, str]) -> None:
+        """Store the prefix the router reports for each tracked subnet's interface (``found``: interface to /64,
+        an interface without one left out)."""
+        for s in self.subnets():
+            new = found.get(s["ipv6_iface"], "") if s["ipv6_mode"] == "tracked" else s["ipv6_prefix"]
+            if new == s["ipv6_prefix"]:
+                continue
+            with self.con:
+                self.con.execute("UPDATE subnets SET ipv6_prefix = ? WHERE id = ?", (new, s["id"]))
+            summary = f"IPv6 prefix of {s['name']} is now {new or 'unknown'} (was {s['ipv6_prefix'] or 'unknown'})"
+            audit.record(
+                self.con,
+                "subnet",
+                "prefix",
+                s["name"],
+                summary,
+                {"ipv6_prefix": s["ipv6_prefix"]},
+                {"ipv6_prefix": new},
+            )
+
     @staticmethod
     def usage(subnet: Mapping, hosts: list[Mapping]) -> dict:
         net = val.network(subnet)
@@ -143,6 +182,7 @@ class Inventory:
             "used": len(hosts),
             "free": size - len(hosts),
             "pool": val.pool_size(subnet),
+            "ipv6": sum(bool(h.get("ipv6")) for h in hosts),
         }
 
     def cells(self, subnet: Mapping, hosts: list[Mapping], block: int = 0) -> list[dict]:

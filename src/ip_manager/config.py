@@ -54,6 +54,9 @@ FIELDS: dict[str, Field] = {
     "offline_after": Field(15, int, ui=True, help="Minutes without contact before a host shows as offline"),
     "leases.enabled": Field(True, bool, ui=True, help="Read the router's DHCP leases and neighbour table"),
     "leases.interval": Field(5, int, ui=True, help="Minutes between router lease scans; 0 scans only on demand"),
+    "leases.ipv6": Field(
+        False, bool, ui=True, help="Also read DHCPv6 leases, the IPv6 neighbour table and the router's IPv6 prefixes"
+    ),
     "proxmox.url": Field(
         "", str, ui=True, help="Proxmox API address, e.g. https://pve.example.org:8006; empty means off"
     ),

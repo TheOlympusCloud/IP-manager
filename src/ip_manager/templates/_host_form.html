@@ -27,6 +27,9 @@
     <div class="field" data-field="ip"><label for="ip">IP address</label>
       <div class="input-group"><input class="input mono" id="ip" name="ip" value="{{ form.ip or '' }}" autocomplete="off" inputmode="decimal"{{ invalid(problems, 'ip') }}><button type="button" class="btn" data-next-free>{{ icon('wand') }}Next free</button></div>
       {{ problems_for(problems, 'ip') }}</div>
+    <div class="field" data-field="ipv6"><label for="ip6">IPv6 address <span class="opt">optional</span></label>
+      <input class="input mono" id="ip6" name="ipv6" value="{{ form.ipv6 or '' }}" placeholder="::10" autocomplete="off"{{ invalid(problems, 'ipv6') }}>
+      <span class="hint">The interface ID, the part after the subnet's /64 prefix, such as <span class="mono">::10</span>; a full address in the prefix works too. The address follows the prefix when it changes. A reservation also gets it by DHCPv6.</span>{{ problems_for(problems, 'ipv6') }}</div>
     <div class="field" data-field="mac"><label for="m">MAC address <span class="opt" data-mac-opt>optional for static</span></label>
       <input class="input mono" id="m" name="mac" value="{{ form.mac or '' }}" placeholder="aa:bb:cc:dd:ee:ff" autocomplete="off"{{ invalid(problems, 'mac') }}>
       {{ problems_for(problems, 'mac') }}</div>

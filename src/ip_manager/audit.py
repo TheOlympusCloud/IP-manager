@@ -27,6 +27,7 @@ AREAS = {
 # Bookkeeping that changes on every save, and secrets: never stored in the log.
 HIDDEN = {"id", "subnet_id", "created_at", "updated_at", "last_seen", "missing_since"}
 HIDDEN |= {"password_hash", "session_version", "last_active", "hash", "last_used"}
+HIDDEN |= {"ipv6_address"}  # a host's prefix plus its interface ID; a prefix change is logged on the subnet
 
 
 def _stamp(at: datetime) -> str:

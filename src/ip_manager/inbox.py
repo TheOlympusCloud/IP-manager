@@ -45,12 +45,29 @@ def _tracks_removal(source: str) -> bool:
     return bool(kind and kind.tracks_removal)
 
 
-def subnet_of(ip: str, subnets: list[dict]) -> dict | None:
+def subnet_of(ip: str, subnets: list[dict], ipv6: str = "") -> dict | None:
+    """The subnet that holds the IPv4 address ``ip``, or else the one whose IPv6 prefix holds ``ipv6``."""
     try:
         addr = ipaddress.IPv4Address(ip)
+        return next((s for s in subnets if addr in val.network(s)), None)
+    except ValueError:
+        pass
+    try:
+        addr6 = ipaddress.IPv6Address(ipv6)
     except ValueError:
         return None
-    return next((s for s in subnets if addr in val.network(s)), None)
+    return next((s for s in subnets if s["ipv6_prefix"] and addr6 in ipaddress.IPv6Network(s["ipv6_prefix"])), None)
+
+
+def _suggest_ipv6(d: Mapping, subnet: dict | None, hosts: list[dict]) -> str:
+    """The interface ID of the device's IPv6 address, if that is in the subnet's prefix and free there."""
+    if not (subnet and subnet["ipv6_prefix"] and d.get("ipv6")):
+        return ""
+    addr = ipaddress.IPv6Address(d["ipv6"])
+    if addr not in ipaddress.IPv6Network(subnet["ipv6_prefix"]):
+        return ""
+    iid = str(ipaddress.IPv6Address(int(addr) & ((1 << val.IID_BITS) - 1)))
+    return "" if any(h["subnet_id"] == subnet["id"] and h["ipv6"] == iid for h in hosts) else iid
 
 
 def mark_online(hosts: list[dict], minutes: int, at: datetime | None = None) -> list[dict]:
@@ -73,12 +90,17 @@ def suggest(d: Mapping, subnets: list[dict], hosts: list[dict]) -> dict:
     hostname, n = base, 2
     while hostname in names:
         hostname, n = f"{base[:59]}-{n}", n + 1
-    subnet = subnet_of(d["ip"], subnets)
+    subnet = subnet_of(d["ip"], subnets, d.get("ipv6", ""))
     ip, moved = "", False
     if subnet:
         used = {h["ip"] for h in hosts}
         system = val.system_addresses(subnet)
-        if d["ip"] in used or val.in_pool(subnet, d["ip"]) or int(ipaddress.IPv4Address(d["ip"])) in system:
+        if (
+            not d["ip"]  # found only by its IPv6 address
+            or d["ip"] in used
+            or val.in_pool(subnet, d["ip"])
+            or int(ipaddress.IPv4Address(d["ip"])) in system
+        ):
             ip, moved = val.next_free(subnet, used) or "", True
         else:
             ip = d["ip"]
@@ -86,6 +108,7 @@ def suggest(d: Mapping, subnets: list[dict], hosts: list[dict]) -> dict:
         "hostname": hostname,
         "subnet_id": subnet["id"] if subnet else "",
         "ip": ip,
+        "ipv6": _suggest_ipv6(d, subnet, hosts),
         "type": "reservation" if d["mac"] and (d["dhcp"] or moved) else "static",
         "mac": d["mac"],
         "tags": d.get("kind", ""),
@@ -103,6 +126,8 @@ class Inbox:
     def record(self, source: str, report: Report, ts: str | None = None) -> list[Device]:
         """Store one successful scan of ``source``. Returns the devices that are new in the inbox."""
         ts = ts or now()
+        if report.prefixes is not None:
+            self.inv.track_prefixes(report.prefixes)
         tracks = _tracks_removal(source)
         hosts = [dict(r) for r in self.con.execute("SELECT id, mac, source_ref FROM hosts")]
         by_ref: dict[str, list[dict]] = {}
@@ -140,12 +165,12 @@ class Inbox:
                 waiting.add(d.ref)
                 # A failed lookup (a Proxmox node that is down) reports no MAC or IP: keep the last known ones.
                 self.con.execute(
-                    "INSERT INTO discoveries (source, ref, mac, ip, name, label, dhcp, first_seen, last_seen)"
-                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (source, ref) DO UPDATE SET"
+                    "INSERT INTO discoveries (source, ref, mac, ip, ipv6, name, label, dhcp, first_seen, last_seen)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (source, ref) DO UPDATE SET"
                     " mac = COALESCE(NULLIF(excluded.mac, ''), mac), ip = COALESCE(NULLIF(excluded.ip, ''), ip),"
-                    " name = excluded.name, label = excluded.label, dhcp = excluded.dhcp,"
-                    " last_seen = excluded.last_seen",
-                    (source, d.ref, d.mac, d.ip, d.name, d.label, d.dhcp, ts, ts),
+                    " ipv6 = COALESCE(NULLIF(excluded.ipv6, ''), ipv6), name = excluded.name,"
+                    " label = excluded.label, dhcp = excluded.dhcp, last_seen = excluded.last_seen",
+                    (source, d.ref, d.mac, d.ip, d.ipv6, d.name, d.label, d.dhcp, ts, ts),
                 )
             for (ref,) in self.con.execute(
                 "SELECT ref FROM discoveries WHERE source = ? AND status = 'pending'", (source,)
@@ -176,6 +201,7 @@ class Inbox:
             first = by_mac.get(r["mac"]) if r["mac"] else None
             if first:
                 first["ip"] = first["ip"] or r["ip"]
+                first["ipv6"] = first["ipv6"] or r["ipv6"]
                 first["dhcp"] = first["dhcp"] or r["dhcp"]
                 continue
             if r["mac"]:
@@ -189,8 +215,8 @@ class Inbox:
         rows = self.grouped("pending")
         subnets, hosts = self.inv.subnets(), self.inv.hosts()
         for r in rows:
-            r["subnet"] = subnet_of(r["ip"], subnets)
-            r["in_pool"] = bool(r["subnet"] and val.in_pool(r["subnet"], r["ip"]))
+            r["subnet"] = subnet_of(r["ip"], subnets, r["ipv6"])
+            r["in_pool"] = bool(r["subnet"] and r["ip"] and val.in_pool(r["subnet"], r["ip"]))
             r["vendor"] = devices.vendor(r["mac"], oui)
             r["kind"] = devices.guess(r["name"], r["vendor"], r["source"], r["ref"])
             r["suggestion"] = suggest(r, subnets, hosts)
@@ -221,7 +247,7 @@ class Inbox:
         d = self.get(discovery_id)
         if d is None:
             return None, [val.Problem("hostname", "This device is no longer in the inbox.")]
-        fields = {k: form.get(k, "") for k in ("hostname", "subnet_id", "ip", "type", "tags")}
+        fields = {k: form.get(k, "") for k in ("hostname", "subnet_id", "ip", "ipv6", "type", "tags")}
         ref = f"{d['source']}:{d['ref']}" if _tracks_removal(d["source"]) else ""
         host, problems = self.inv.save_host({**fields, "mac": d["mac"]}, source=d["source"], source_ref=ref)
         if host:
@@ -248,7 +274,7 @@ class Inbox:
         return self.inv.host(host_id), problems
 
     def _log(self, d: Mapping, action: str, summary: str) -> None:
-        device = {k: d[k] for k in ("source", "mac", "ip", "name")}
+        device = {k: d[k] for k in ("source", "mac", "ip", "ipv6", "name")}
         audit.record(self.con, "inbox", action, _label(d), summary, before=device)
 
     def _set_status(self, discovery_id: int, old: str, new: str) -> None:
@@ -312,7 +338,7 @@ def notify_new(con: sqlite3.Connection, settings: Settings, source: str, devices
         return
 
     def line(d: Device) -> str:
-        return " · ".join(x for x in (d.name or "no name", d.ip, d.mac, d.label) if x)
+        return " · ".join(x for x in (d.name or "no name", d.ip, d.ipv6, d.mac, d.label) if x)
 
     if len(devices) == 1:
         d = devices[0]
@@ -321,7 +347,7 @@ def notify_new(con: sqlite3.Connection, settings: Settings, source: str, devices
         title, key = f"{len(devices)} new devices", ""
     shown = [line(d) for d in devices[:10]] + ([f"and {len(devices) - 10} more"] if len(devices) > 10 else [])
     body = "\n".join(shown) + f"\nFound by {source}. Approve or ignore in the inbox."
-    data = {"source": source, "devices": [{"mac": d.mac, "ip": d.ip, "name": d.name} for d in devices]}
+    data = {"source": source, "devices": [{"mac": d.mac, "ip": d.ip, "ipv6": d.ipv6, "name": d.name} for d in devices]}
     notify.emit(con, settings, Message("new_device", title, body, key, data=data))
 
 

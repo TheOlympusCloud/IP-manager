@@ -80,7 +80,13 @@ def test_inbox_decisions_are_logged(con, inv, servers):
     assert ignored["summary"] == "Ignored Phone_Kitchen in the inbox"
     assert restored["summary"] == "Put Phone_Kitchen back in the inbox"
     assert approved["summary"] == "Approved Phone_Kitchen from the inbox as host phone"
-    assert approved["before"] == {"source": "lease", "mac": PHONE.mac, "ip": PHONE.ip, "name": "Phone_Kitchen"}
+    assert approved["before"] == {
+        "source": "lease",
+        "mac": PHONE.mac,
+        "ip": PHONE.ip,
+        "ipv6": "",
+        "name": "Phone_Kitchen",
+    }
     assert log(con, area="host")[0]["summary"] == "Added host phone"
     ib.ignore(d["id"])  # gone from the inbox: nothing to log
     assert len(log(con, area="inbox")) == 3

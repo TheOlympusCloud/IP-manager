@@ -8,7 +8,9 @@
 <div class="page-head"><div><h1>{{ host.hostname }}</h1>{% if domain %}<p class="mono">{{ host.hostname }}.{{ domain }}</p>{% endif %}</div>
   {% if can_edit %}<div class="row"><a class="btn" href="{{ url_for('inventory.host_edit', host_id=host.id) }}">{{ icon('edit') }}Edit</a></div>{% endif %}</div>
 <dl class="kv-inline">
-  <div><dt>IP</dt><dd class="mono">{{ host.ip }}</dd></div><div><dt>MAC</dt><dd class="mono">{{ host.mac or "—" }}</dd></div>
+  <div><dt>IP</dt><dd class="mono">{{ host.ip }}</dd></div>
+  {% if host.ipv6 %}<div><dt>IPv6</dt><dd class="mono">{{ host.ipv6_address or host.ipv6 ~ " (prefix not known yet)" }}</dd></div>{% endif %}
+  <div><dt>MAC</dt><dd class="mono">{{ host.mac or "—" }}</dd></div>
   {% set private = private_mac(host.mac, host.source) %}
   <div><dt>Vendor</dt><dd>{% if private %}<span class="badge-soft badge badge-warn">Private MAC</span>{% else %}{{ host.mac|vendor or "—" }}{% endif %}</dd></div>
   <div><dt>Type</dt><dd>{{ type_badge(host.type) }}</dd></div>

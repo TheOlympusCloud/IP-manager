@@ -80,6 +80,8 @@
       <span class="hint">For Proxmox's own certificate, keep this on and set <span class="mono">proxmox.ca_file</span> in the config file to a copy of <span class="mono">/etc/pve/pve-root-ca.pem</span>.</span></div>
     <div class="field"><div class="row"><input class="switch" type="checkbox" id="l1" name="leases.enabled" value="1"{% if s.get('leases.enabled') %} checked{% endif %}{{ dis('leases.enabled') }}><label for="l1" class="label">Read the router's leases{{ lock('leases.enabled') }}</label></div></div>
     <div class="field"><label for="l2">Scan leases every{{ lock('leases.interval') }}</label><div class="input-group"><input class="input num" id="l2" name="leases.interval" value="{{ s.get('leases.interval') }}" inputmode="numeric"{{ ro('leases.interval') }}><span class="addon">minutes</span></div></div>
+    <div class="field full"><div class="row"><input class="switch" type="checkbox" id="l3" name="leases.ipv6" value="1"{% if s.get('leases.ipv6') %} checked{% endif %}{{ dis('leases.ipv6') }}><label for="l3" class="label">Read IPv6 too{{ lock('leases.ipv6') }}</label></div>
+      <span class="hint">DHCPv6 leases from odhcpd and the IPv6 neighbour table, for the inbox and “last seen”, and the router's IPv6 prefixes for subnets that track one. See the IPv6 docs.</span></div>
   </div>
   {% if can_edit %}<div><button class="btn btn-primary" type="submit">Save</button></div>{% endif %}
   </form>

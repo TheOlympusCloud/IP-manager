@@ -45,7 +45,7 @@
 {% if can_edit %}<td class="col-check"><input class="check" type="checkbox" name="ids" value="{{ h.id }}" aria-label="Select {{ h.hostname }}"></td>{% endif %}
 <td data-m="title"><a class="host" href="{{ url_for('inventory.host_detail', host_id=h.id) }}">{{ h.hostname }}</a>{% if h.check_ping or h.check_ports %} {{ uptime_dot(states.get(h.id)) }}{% endif %}</td>
 <td class="mono muted">{% if domain %}{{ h.hostname }}.{{ domain }}{% else %}—{% endif %}{% if h.aliases %} {% set n = h.aliases.split(",")|length %}<span class="tag" title="DNS aliases: {{ h.aliases|replace(',', ', ') }}">+{{ n }} alias{{ "es" if n != 1 }}</span>{% endif %}</td>
-<td class="mono" data-m="end">{{ h.ip }}</td>
+<td class="mono" data-m="end">{{ h.ip }}{% if h.ipv6 %}<br><span class="subtle" title="IPv6">{{ h.ipv6_address or h.ipv6 }}</span>{% endif %}</td>
 <td class="mono muted">{{ h.mac or "—" }}</td>
 <td class="muted">{% if private_mac(h.mac, h.source) %}<span class="badge-soft badge badge-warn" title="A made-up MAC that the device may change. Open the host for how to turn it off.">Private MAC</span>{% else %}{% set v = h.mac|vendor %}<span class="clip" title="{{ v }}">{{ v or "—" }}</span>{% endif %}</td>
 <td class="muted">{{ h.subnet_name }}</td>

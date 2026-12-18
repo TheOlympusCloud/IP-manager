@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ipaddress
 import re
+import secrets
 from collections.abc import Iterable, Mapping
 from dataclasses import asdict, dataclass
 
@@ -15,6 +16,11 @@ HOSTNAME_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
 TAG_RE = re.compile(r"[^a-z0-9_.-]+")
 MIN_PREFIX, MAX_PREFIX = 16, 30
 MAX_CHECK_PORTS = 8
+IPV6_MODES = ("", "static", "ula", "tracked")  # off, a fixed global prefix, a fixed ULA prefix, from the router
+ULA = ipaddress.IPv6Network("fd00::/8")
+GLOBAL = ipaddress.IPv6Network("2000::/3")
+IFACE_RE = re.compile(r"[A-Za-z0-9_]{1,15}")  # an OpenWrt interface name, such as lan
+IID_BITS = 64
 
 
 @dataclass
@@ -96,6 +102,36 @@ def pool_size(subnet: Mapping) -> int:
     return p[1] - p[0] + 1 if p else 0
 
 
+def ipv6_address(prefix: str, iid: str) -> str:
+    """A host's full IPv6 address: the subnet's /64 ``prefix`` with the host's interface ID ``iid``, or ""."""
+    if not prefix or not iid:
+        return ""
+    return str(ipaddress.IPv6Network(prefix).network_address + int(ipaddress.IPv6Address(iid)))
+
+
+def hostid(iid: str) -> str:
+    """An interface ID as OpenWrt's ``hostid`` option: hex digits without colons, which odhcpd reads as a number."""
+    return format(int(ipaddress.IPv6Address(iid)), "x")
+
+
+def ula_prefix(others: Iterable[Mapping], vlan: int | None = None) -> str:
+    """A free /64 in the site's ULA /48: the /48 other subnets already use, or a random one (RFC 4193).
+
+    The subnet ID reads like the VLAN number when it is free (VLAN 10 gives ``…:10::/64``), else the lowest free one.
+    """
+    others = [o for o in others if o.get("ipv6_prefix")]
+    used = {ipaddress.IPv6Network(o["ipv6_prefix"]) for o in others}
+    site = next((n.supernet(new_prefix=48) for n in used if n.subnet_of(ULA)), None)
+    if site is None:
+        site = ipaddress.IPv6Network((int(ULA.network_address) | secrets.randbits(40) << 80, 48))
+    first = [int(str(vlan), 16)] if vlan else []
+    for sid in [*first, *range(1 << 16)]:
+        net = ipaddress.IPv6Network((int(site.network_address) | sid << IID_BITS, 64))
+        if not any(net.overlaps(u) for u in used):
+            return str(net)
+    return ""
+
+
 def system_addresses(subnet: Mapping) -> dict[int, str]:
     """Addresses no host may take: network, broadcast and gateway, by integer value."""
     net = network(subnet)
@@ -132,6 +168,72 @@ def next_free(subnet: Mapping, used: Iterable[str], after: str | None = None) ->
     return None
 
 
+def _validate_ipv6(v: dict, others: list[Mapping], hosts: Iterable[Mapping]) -> list[Problem]:
+    """The subnet's IPv6 fields in ``v``, normalised in place. A tracked subnet's prefix is not taken from the
+    form: it is read from the router (``Inventory.save_subnet`` keeps the last one read)."""
+    p: list[Problem] = []
+    mode = v["ipv6_mode"]
+    if mode != "tracked":
+        v["ipv6_iface"] = ""
+    if mode not in ("static", "ula"):
+        v["ipv6_prefix"] = ""
+    if mode not in IPV6_MODES:
+        p.append(Problem("ipv6_mode", "Choose off, a static prefix, a ULA prefix, or tracked from the router."))
+    elif not mode:
+        with_v6 = [h["hostname"] for h in hosts if h.get("ipv6")]
+        if with_v6:
+            p.append(
+                Problem(
+                    "ipv6_mode",
+                    f"{len(with_v6)} host(s) have an IPv6 address: {', '.join(with_v6[:5])}. Clear them first.",
+                )
+            )
+    elif mode == "tracked":
+        iface = v["ipv6_iface"]
+        if not IFACE_RE.fullmatch(iface):
+            p.append(Problem("ipv6_iface", "Enter the router's name for this subnet's interface, such as lan."))
+        else:
+            other = next((o for o in others if o.get("ipv6_mode") == "tracked" and o["ipv6_iface"] == iface), None)
+            if other:
+                p.append(Problem("ipv6_iface", f"{other['name']} already tracks {iface}."))
+    else:
+        p += _validate_prefix(v, others)
+    return p
+
+
+def _validate_prefix(v: dict, others: list[Mapping]) -> list[Problem]:
+    ula = v["ipv6_mode"] == "ula"
+    raw = v["ipv6_prefix"]
+    if not raw:
+        fix = ula_prefix(others, v["vlan"]) if ula else ""
+        msg = "Enter the /64 prefix, such as fd12:3456:789a:10::/64." if ula else "Enter the /64 your ISP gave you."
+        return [Problem("ipv6_prefix", msg, f"Use {fix}" if fix else "", fix)]
+    try:
+        net = ipaddress.IPv6Network(raw, strict=False)
+    except ValueError:
+        return [Problem("ipv6_prefix", "Enter an IPv6 prefix in CIDR form, such as fd12:3456:789a:10::/64.")]
+    if net.prefixlen != 64:
+        fixed = net.supernet(new_prefix=64) if net.prefixlen > 64 else ipaddress.IPv6Network((net.network_address, 64))
+        msg = "Use a /64: devices only configure themselves (SLAAC) in a /64."
+        return [Problem("ipv6_prefix", msg, f"Use {fixed}", str(fixed))]
+    if ipaddress.IPv6Address(raw.split("/")[0]) != net.network_address:
+        return [Problem("ipv6_prefix", f"{raw} has host bits set.", f"Use {net}", str(net))]
+    if ula and not net.subnet_of(ULA):
+        fix = ula_prefix(others, v["vlan"])
+        return [Problem("ipv6_prefix", "A ULA prefix starts with fd.", f"Use {fix}" if fix else "", fix)]
+    if not ula and net.subnet_of(ULA):
+        return [Problem("ipv6_mode", "That is a ULA prefix.", "Choose ULA", "ula")]
+    if not ula and not net.subnet_of(GLOBAL):
+        return [Problem("ipv6_prefix", "Use a global prefix from your ISP; those start with 2 or 3.")]
+    v["ipv6_prefix"] = str(net)
+    clash = next(
+        (o for o in others if o.get("ipv6_prefix") and net.overlaps(ipaddress.IPv6Network(o["ipv6_prefix"]))), None
+    )
+    if clash:
+        return [Problem("ipv6_prefix", f"Overlaps {clash['name']} ({clash['ipv6_prefix']}).")]
+    return []
+
+
 def validate_subnet(form: Mapping, others: list[Mapping], hosts: list[Mapping] = ()) -> tuple[dict, list[Problem]]:
     """``others``: the other subnets. ``hosts``: hosts already in this subnet (when editing)."""
     p: list[Problem] = []
@@ -143,6 +245,9 @@ def validate_subnet(form: Mapping, others: list[Mapping], hosts: list[Mapping] =
         "dhcp_start": str(form.get("dhcp_start", "")).strip(),
         "dhcp_end": str(form.get("dhcp_end", "")).strip(),
         "notes": str(form.get("notes", "")).strip(),
+        "ipv6_mode": str(form.get("ipv6_mode", "") or "").strip(),
+        "ipv6_prefix": str(form.get("ipv6_prefix", "") or "").strip(),
+        "ipv6_iface": str(form.get("ipv6_iface", "") or "").strip(),
     }
     if not v["name"]:
         p.append(Problem("name", "Give the subnet a name, such as Servers or IoT."))
@@ -179,6 +284,8 @@ def validate_subnet(form: Mapping, others: list[Mapping], hosts: list[Mapping] =
             v["vlan"] = int(vlan)
         else:
             p.append(Problem("vlan", "A VLAN ID is a number from 1 to 4094."))
+
+    p += _validate_ipv6(v, others, hosts)
 
     def address(field: str, label: str) -> ipaddress.IPv4Address | None:
         try:
@@ -231,6 +338,35 @@ def validate_subnet(form: Mapping, others: list[Mapping], hosts: list[Mapping] =
     return v, p
 
 
+def _validate_host_ipv6(v: dict, subnet: Mapping, others: list[Mapping]) -> list[Problem]:
+    """``v["ipv6"]`` is an interface ID (``::10``) or a full address in the subnet's prefix; it is stored as the ID."""
+    if not subnet.get("ipv6_mode"):
+        return [Problem("ipv6", f"IPv6 is off in {subnet['name']}. Turn it on in the subnet first.")]
+    prefix = subnet.get("ipv6_prefix")
+    try:
+        a = ipaddress.IPv6Address(v["ipv6"])
+    except ValueError:
+        return [Problem("ipv6", "Enter an interface ID such as ::10, or a full IPv6 address in the subnet's prefix.")]
+    iid = int(a) & ((1 << IID_BITS) - 1)
+    short = str(ipaddress.IPv6Address(iid))
+    if int(a) >> IID_BITS:
+        if not prefix:
+            msg = f"The prefix of {subnet['name']} is not known yet. Enter only the interface ID."
+            return [Problem("ipv6", msg, f"Use {short}", short)]
+        if a not in ipaddress.IPv6Network(prefix):
+            return [Problem("ipv6", f"{a} is outside {subnet['name']} ({prefix}).", f"Use {short}", short)]
+    if not iid:
+        return [Problem("ipv6", "The interface ID ::0 is the subnet's own address. Use another one.")]
+    v["ipv6"] = short
+    owner = next((h for h in others if h["subnet_id"] == subnet["id"] and h.get("ipv6") == short), None)
+    if owner:
+        return [Problem("ipv6", f"{short} already belongs to {owner['hostname']} in {subnet['name']}.")]
+    if iid == 1:
+        msg = "OpenWrt gives itself ::1 in each prefix it hands out, unless its IPv6 suffix setting says otherwise."
+        return [Problem("ipv6", msg, warning=True)]
+    return []
+
+
 def validate_host(form: Mapping, subnets: Mapping[int, Mapping], others: list[Mapping]) -> tuple[dict, list[Problem]]:
     """``subnets``: all subnets by id. ``others``: every other host (not the one being edited)."""
     p: list[Problem] = []
@@ -245,6 +381,7 @@ def validate_host(form: Mapping, subnets: Mapping[int, Mapping], others: list[Ma
         "notes": str(form.get("notes", "") or "").strip(),
         "check_ping": str(form.get("check_ping", "")).lower() in ("1", "true", "on"),
         "check_ports": "",
+        "ipv6": str(form.get("ipv6", "") or "").strip(),
     }
     used = [h["ip"] for h in others]
     alias_of = {a: h["hostname"] for h in others for a in split_aliases(h.get("aliases"))}
@@ -318,6 +455,9 @@ def validate_host(form: Mapping, subnets: Mapping[int, Mapping], others: list[Ma
             owner = next((h for h in others if h["ip"] == str(ip)), None)
             if owner:
                 p.append(Problem("ip", f"{ip} already belongs to {owner['hostname']}.", *fix))
+
+    if v["ipv6"] and subnet is not None:
+        p += _validate_host_ipv6(v, subnet, others)
 
     if v["mac"]:
         mac = normalize_mac(v["mac"])

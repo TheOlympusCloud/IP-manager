@@ -33,6 +33,10 @@ def inventory_yaml(inv: Inventory, domain: str) -> str:
                     "vlan": s["vlan"],
                     "gateway": s["gateway"],
                     "dhcp_pool": f"{s['dhcp_start']}-{s['dhcp_end']}" if s["dhcp_start"] else "",
+                    "ipv6": s["ipv6_mode"],
+                    # A tracked prefix comes from the router and is left out, so an ISP change makes no commit.
+                    "ipv6_prefix": s["ipv6_prefix"] if s["ipv6_mode"] != "tracked" else "",
+                    "ipv6_interface": s["ipv6_iface"],
                     "notes": s["notes"],
                 }.items()
                 if v not in ("", None)
@@ -47,6 +51,7 @@ def inventory_yaml(inv: Inventory, domain: str) -> str:
                     "aliases": h["aliases"].split(",") if h["aliases"] else [],
                     "subnet": names[h["subnet_id"]],
                     "ip": h["ip"],
+                    "ipv6": h["ipv6"],
                     "mac": h["mac"],
                     "type": h["type"],
                     "tags": h["tags"].split(",") if h["tags"] else [],

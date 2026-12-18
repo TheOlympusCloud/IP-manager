@@ -143,6 +143,16 @@
     plot.addEventListener("pointerleave", function () { parts.forEach(function (el) { el.remove(); }); });
   });
 
+  // Subnet form: only the IPv6 fields the chosen mode uses
+  var v6mode = $("[data-v6-mode]");
+  if (v6mode) {
+    var showV6 = function () {
+      $$("[data-v6]").forEach(function (el) { el.hidden = el.dataset.v6.split(" ").indexOf(v6mode.value) < 0; });
+    };
+    v6mode.addEventListener("change", showV6);
+    showV6();
+  }
+
   // Host form: next free IP and inline validation
   var form = $("[data-host-form]");
   if (!form) return;

@@ -4,6 +4,8 @@
   IP to the MAC and resolves the name.
 - A static host becomes ``config domain`` (name, ip): a DNS record only.
 - A DNS alias becomes ``config cname`` (cname, target): a CNAME to the host's FQDN.
+- A host's IPv6 address becomes a second ``config domain`` (name, ip), an AAAA record, and a
+  reservation's IPv6 interface ID its ``hostid``, which odhcpd uses for the DHCPv6 address.
 - IP Manager owns the named sections whose id starts with ``ipm_`` and replaces
   them as a set. Every other section is left alone.
 """
@@ -15,7 +17,7 @@ import json
 import re
 import shlex
 
-from ..validation import normalize_mac
+from ..validation import GLOBAL, ULA, normalize_mac
 from . import AdapterError, Counter, Entry, Lease, Leases, RouterAdapter, RouterState, Traffic, Unsupported
 
 PREFIX = "ipm_"
@@ -36,6 +38,12 @@ RELOAD_CMD = "/etc/init.d/dnsmasq reload"
 LEASES_CMD = (
     "f=$(uci -q get 'dhcp.@dnsmasq[0].leasefile'); cat \"${f:-/tmp/dhcp.leases}\" 2>/dev/null; "
     f"echo {SPLIT}; ip -4 neigh show 2>/dev/null || cat /proc/net/arp"
+)
+PREFIXES_CMD = "ubus call network.interface dump"
+# With IPv6 on: odhcpd's DHCPv6 leases, the IPv6 neighbour table, and every interface's prefixes.
+LEASES6_CMD = (
+    f"{LEASES_CMD}; echo {SPLIT}; ubus call dhcp ipv6leases 2>/dev/null; "
+    f"echo {SPLIT}; ip -6 neigh show 2>/dev/null; echo {SPLIT}; {PREFIXES_CMD} 2>/dev/null"
 )
 NO_NLBW = "----no-nlbw----"
 WAN_NAME = re.compile(r"[A-Za-z0-9_.-]{1,15}")
@@ -60,7 +68,8 @@ _SAFE = re.compile(r"^[A-Za-z0-9_.:-]*$")
 
 
 def section_id(entry: Entry) -> str:
-    return PREFIX + entry.name.split(".")[0].replace("-", "_")
+    # A hostname has no capitals, so the AAAA record's id cannot be another host's.
+    return PREFIX + entry.name.split(".")[0].replace("-", "_") + ("_AAAA" if entry.kind == "dns6" else "")
 
 
 def parse_show(text: str) -> dict[str, dict]:
@@ -91,7 +100,11 @@ def to_entry(section: dict) -> Entry | None:
     kind = {"host": "reservation", "domain": "dns"}.get(section.get(".type"))
     if not kind:
         return None
-    return Entry(kind, _first(section.get("name")), _first(section.get("ip")), _first(section.get("mac")).lower())
+    ip = _first(section.get("ip"))
+    if kind == "dns" and ":" in ip:
+        kind = "dns6"
+    hostid = _first(section.get("hostid")).lower() if kind == "reservation" else ""
+    return Entry(kind, _first(section.get("name")), ip, _first(section.get("mac")).lower(), hostid=hostid)
 
 
 def _ipv4(value: str) -> bool:
@@ -115,8 +128,8 @@ def parse_leases(text: str) -> list[Lease]:
     return out
 
 
-def parse_neighbours(text: str) -> list[tuple[str, str]]:
-    """(mac, ip) of recently heard neighbours, from `ip neigh show` or /proc/net/arp."""
+def _neighbours(text: str) -> list[tuple[str, str, bool]]:
+    """(mac, ip, heard from just now) of every neighbour, from `ip neigh show` or /proc/net/arp."""
     out = []
     for line in text.splitlines():
         parts = line.split()
@@ -127,8 +140,71 @@ def parse_neighbours(text: str) -> list[tuple[str, str]]:
         else:
             continue
         mac = normalize_mac(mac)
-        if recent and mac and _ipv4(ip):
-            out.append((mac, ip))
+        if mac:
+            out.append((mac, ip, recent))
+    return out
+
+
+def parse_neighbours(text: str) -> list[tuple[str, str]]:
+    """(mac, ip) of recently heard IPv4 neighbours, from `ip -4 neigh show` or /proc/net/arp."""
+    return [(mac, ip) for mac, ip, recent in _neighbours(text) if recent and _ipv4(ip)]
+
+
+def _ipv6(value: str) -> str:
+    """``value`` in the short form, or "" if it is not an IPv6 address."""
+    try:
+        return str(ipaddress.IPv6Address(value))
+    except ValueError:
+        return ""
+
+
+def duid_mac(duid: str) -> str:
+    """The MAC address in an Ethernet DUID-LLT or DUID-LL (RFC 8415, hex as odhcpd prints it), or ""."""
+    d = duid.lower()
+    if len(d) == 28 and d.startswith("00010001"):  # type 1, hardware 1, 4 bytes of time, MAC
+        mac = d[16:]
+    elif len(d) == 20 and d.startswith("00030001"):  # type 3, hardware 1, MAC
+        mac = d[8:]
+    else:
+        return ""
+    mac = normalize_mac(mac)
+    return "" if mac in (None, "00:00:00:00:00:00") else mac
+
+
+def parse_ipv6_leases(text: str, macs: dict[str, str]) -> list[Lease]:
+    """``ubus call dhcp ipv6leases`` from odhcpd: a Lease per address. The MAC comes from the neighbour
+    table (``macs``: address to MAC) or else from the DUID; a lease with neither is skipped."""
+    if not text.strip():
+        return []  # odhcpd is not running
+    out = []
+    try:
+        # {"device": {"br-lan": {"leases": [...]}}} in older odhcpd, {"interface": {"lan": {..., "leases"}}} later
+        for group in json.loads(text).values():
+            for iface in group.values():
+                for lease in iface.get("leases") or []:
+                    for a in lease.get("ipv6-addr") or []:
+                        ip = _ipv6(a["address"])
+                        mac = macs.get(ip) or duid_mac(str(lease.get("duid", "")))
+                        if ip and mac:
+                            out.append(Lease(mac, ip, str(lease.get("hostname") or "")))
+    except (ValueError, KeyError, TypeError, AttributeError) as e:
+        raise AdapterError(f"odhcpd did not answer as expected: {text.strip()[:300]}") from e
+    return out
+
+
+def parse_prefixes(text: str) -> dict[str, str]:
+    """``ubus call network.interface dump``: the first global (not ULA) IPv6 prefix assigned to each
+    interface, as its first /64."""
+    out = {}
+    try:
+        for i in json.loads(text)["interface"]:
+            for a in i.get("ipv6-prefix-assignment") or []:
+                net = ipaddress.IPv6Network((a["address"], int(a["mask"])), strict=False)
+                if net.prefixlen <= 64 and net.subnet_of(GLOBAL) and not net.subnet_of(ULA):
+                    out[str(i["interface"])] = str(ipaddress.IPv6Network((net.network_address, 64)))
+                    break
+    except (ValueError, KeyError, TypeError, AttributeError) as e:
+        raise AdapterError(f"The router did not list its interfaces as expected: {text.strip()[:300]}") from e
     return out
 
 
@@ -158,7 +234,8 @@ def _q(value: str) -> str:
 
 def _options(e: Entry) -> list[tuple[str, str]]:
     if e.kind == "reservation":
-        return [("name", e.name), ("mac", e.mac), ("ip", e.ip), ("dns", "1")]
+        opts = [("name", e.name), ("mac", e.mac), ("ip", e.ip), ("dns", "1")]
+        return opts + [("hostid", e.hostid)] if e.hostid else opts
     if e.kind == "cname":
         return [("cname", e.name), ("target", e.target)]
     return [("name", e.name), ("ip", e.ip)]
@@ -190,9 +267,10 @@ class OpenWrtAdapter(RouterAdapter):
     label = "OpenWrt (SSH + UCI)"
     config_path = "/etc/config/dhcp"
 
-    def __init__(self, transport, wan: str = "wan"):
+    def __init__(self, transport, wan: str = "wan", ipv6_leases: bool = False):
         self.t = transport
         self.wan = wan
+        self.ipv6_leases = ipv6_leases
 
     def test(self) -> str:
         return self.t.run(TEST_CMD).strip().splitlines()[0]
@@ -212,10 +290,22 @@ class OpenWrtAdapter(RouterAdapter):
         return RouterState(sorted(e for _, e in managed), foreign, raw, bool(pending.strip()), managed)
 
     def leases(self) -> Leases:
-        parts = self.t.run(LEASES_CMD).split(SPLIT + "\n")
-        if len(parts) != 2:
+        parts = self.t.run(LEASES6_CMD if self.ipv6_leases else LEASES_CMD).split(SPLIT + "\n")
+        if len(parts) != (5 if self.ipv6_leases else 2):
             raise AdapterError("Unexpected answer from the router while reading the DHCP leases")
-        return Leases(parse_leases(parts[0]), parse_neighbours(parts[1]))
+        got = Leases(parse_leases(parts[0]), parse_neighbours(parts[1]))
+        if self.ipv6_leases:
+            neigh = [(mac, ip, recent) for mac, ip, recent in _neighbours(parts[3]) if _ipv6(ip)]
+            got.leases += parse_ipv6_leases(parts[2], {_ipv6(ip): mac for mac, ip, _ in neigh})
+            got.seen += [(mac, ip) for mac, ip, recent in neigh if recent]
+            try:  # a failed read leaves the tracked prefixes as they are; the next sync reports it
+                got.prefixes = parse_prefixes(parts[4]) if parts[4].strip() else None
+            except AdapterError:
+                got.prefixes = None
+        return got
+
+    def prefixes(self) -> dict[str, str]:
+        return parse_prefixes(self.t.run(PREFIXES_CMD))
 
     def traffic(self) -> Traffic:
         if not WAN_NAME.fullmatch(self.wan):  # checked here, so a bad name cannot stop the sync

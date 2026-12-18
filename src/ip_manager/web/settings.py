@@ -227,7 +227,7 @@ def import_sources():
         flash(problem, "error")
         return _back("import")
     keys = ["proxmox.url", "proxmox.token_id", "proxmox.verify_tls", "proxmox.interval"]
-    _flash_saved(_save([*keys, "leases.enabled", "leases.interval"], form))
+    _flash_saved(_save([*keys, "leases.enabled", "leases.interval", "leases.ipv6"], form))
     return _back("import")
 
 

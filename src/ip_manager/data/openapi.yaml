@@ -288,6 +288,7 @@ paths:
                 hostname: {type: string}
                 subnet_id: {type: integer}
                 ip: {type: string}
+                ipv6: {type: string}
                 type: {type: string, enum: [static, reservation]}
                 tags: {type: array, items: {type: string}}
       responses:
@@ -561,6 +562,17 @@ components:
         dhcp_start: {type: string, examples: [10.0.10.200]}
         dhcp_end: {type: string, examples: [10.0.10.249]}
         notes: {type: string}
+        ipv6_mode:
+          type: string
+          enum: ["", static, ula, tracked]
+          description: >-
+            IPv6 off (""), a fixed /64 from the ISP (static) or a local one (ula) in ipv6_prefix, or the /64 the
+            router interface ipv6_iface gets from the ISP (tracked)
+        ipv6_prefix:
+          type: string
+          examples: ["fd12:3456:789a:10::/64"]
+          description: "static and ula: the /64. tracked: read only, the prefix last read from the router, or empty"
+        ipv6_iface: {type: string, examples: [lan], description: "tracked: the router's interface name"}
     Subnet:
       allOf:
         - {$ref: "#/components/schemas/SubnetInput"}
@@ -581,6 +593,12 @@ components:
         hostname: {type: string, examples: [nas]}
         subnet_id: {type: integer}
         ip: {type: string, examples: [10.0.10.10]}
+        ipv6:
+          type: string
+          examples: ["::10"]
+          description: >-
+            The IPv6 interface ID, or a full address in the subnet's prefix (stored as the ID); empty for none.
+            The subnet needs IPv6 turned on
         mac: {type: [string, "null"], examples: ["aa:bb:cc:00:00:10"]}
         type: {type: string, enum: [static, reservation], description: "static: set on the device, DNS only. reservation: DHCP reservation and DNS"}
         tags: {type: array, items: {type: string}}
@@ -596,6 +614,8 @@ components:
         subnet_id: {type: integer}
         subnet: {type: string}
         ip: {type: string}
+        ipv6: {type: string, description: "The IPv6 interface ID, such as ::10, or empty"}
+        ipv6_address: {type: [string, "null"], description: "The full IPv6 address; null while the ID or the subnet's prefix is unknown"}
         mac: {type: [string, "null"]}
         type: {type: string, enum: [static, reservation]}
         tags: {type: array, items: {type: string}}
@@ -626,6 +646,7 @@ components:
         source: {type: string, examples: [lease, proxmox]}
         mac: {type: string}
         ip: {type: string}
+        ipv6: {type: string, description: An IPv6 address from its DHCPv6 lease, if any}
         name: {type: string, description: The name the device gave, if any}
         label: {type: string}
         dhcp: {type: boolean, description: It took its address from DHCP}
@@ -641,6 +662,7 @@ components:
             hostname: {type: string}
             subnet_id: {type: [integer, "null"]}
             ip: {type: [string, "null"]}
+            ipv6: {type: [string, "null"], description: The interface ID of its IPv6 address, when it is in the subnet's prefix}
             type: {type: string}
             tags: {type: [string, "null"]}
             ok: {type: boolean, description: It can be approved as it is}
@@ -648,11 +670,12 @@ components:
     Entry:
       type: object
       properties:
-        kind: {type: string, enum: [reservation, dns, cname]}
+        kind: {type: string, enum: [reservation, dns, dns6, cname], description: "dns6: an IPv6 (AAAA) record"}
         name: {type: string}
         ip: {type: string}
         mac: {type: string}
         target: {type: string}
+        hostid: {type: string, description: "A reservation's IPv6 interface ID in hex, for DHCPv6; empty for none"}
     Change:
       type: object
       properties:

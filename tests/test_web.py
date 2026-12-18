@@ -323,7 +323,7 @@ def test_concurrent_duplicate_is_a_problem_not_a_crash(inv, servers, monkeypatch
     form = {"hostname": "nas", "subnet_id": servers["id"], "ip": "10.0.10.10", "type": "static"}
     assert inv.save_host(form)[0]
     # Pretend validation ran before the other save landed.
-    values = dict(form, mac=None, tags="", aliases="", notes="", check_ping=False, check_ports="")
+    values = dict(form, mac=None, tags="", aliases="", notes="", check_ping=False, check_ports="", ipv6="")
     monkeypatch.setattr(inv, "check_host", lambda f, i=None: (values, []))
     host, problems = inv.save_host(form)
     assert host is None and "just saved" in problems[0].message
@@ -407,7 +407,7 @@ def test_aliases_from_the_form_to_the_sync_page(client, inv, servers, router):
     hid = inv.hosts()[0]["id"]
     assert "media.home.arpa, tv.home.arpa" in text(client.get(f"/hosts/{hid}"))
     assert "+2 aliases" in text(client.get("/hosts?q=tv"))
-    assert text(client.get("/hosts/export.csv")).splitlines()[1].endswith(',"media,tv"')
+    assert text(client.get("/hosts/export.csv")).splitlines()[1].endswith(',"media,tv",')
     page = text(client.get("/sync"))
     assert "Alias" in page and "option cname &#39;media.home.arpa&#39;" in page
     r = client.post("/hosts/new", {"hostname": "media", "subnet_id": servers["id"], "ip": "10.0.10.11"})

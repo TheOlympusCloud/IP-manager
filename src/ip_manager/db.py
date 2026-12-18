@@ -187,6 +187,18 @@ MIGRATIONS = [
         PRIMARY KEY (host_id, step, at)
     ) WITHOUT ROWID;
     """,
+    # IPv6 (see docs/ipv6.md). A subnet's /64 prefix is fixed (static or ULA) or tracked from a router
+    # interface's delegated prefix. A host keeps only its interface ID (the last 64 bits, as "::10"),
+    # so its address follows the prefix when the ISP changes it.
+    """
+    ALTER TABLE subnets ADD COLUMN ipv6_mode TEXT NOT NULL DEFAULT ''
+        CHECK (ipv6_mode IN ('', 'static', 'ula', 'tracked'));
+    ALTER TABLE subnets ADD COLUMN ipv6_prefix TEXT NOT NULL DEFAULT '';
+    ALTER TABLE subnets ADD COLUMN ipv6_iface TEXT NOT NULL DEFAULT '';
+    ALTER TABLE hosts ADD COLUMN ipv6 TEXT NOT NULL DEFAULT '';
+    CREATE UNIQUE INDEX hosts_ipv6 ON hosts(subnet_id, ipv6) WHERE ipv6 != '';
+    ALTER TABLE discoveries ADD COLUMN ipv6 TEXT NOT NULL DEFAULT '';
+    """,
 ]
 
 

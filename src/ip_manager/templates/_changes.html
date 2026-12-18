@@ -5,11 +5,12 @@
   {%- set e = c.new or c.old %}
   <div class="change change-{{ {'add': 'add', 'remove': 'del', 'change': 'mod'}[c.op] }}">
     <span class="change-sign">{{ {'add': '+', 'remove': '−', 'change': '~'}[c.op] }}</span>
-    <span class="muted">{{ {"reservation": "Reservation", "cname": "Alias"}.get(e.kind, "DNS name") }}</span>
+    <span class="muted">{{ {"reservation": "Reservation", "cname": "Alias", "dns6": "IPv6 name"}.get(e.kind, "DNS name") }}</span>
     <span><b>{{ e.name }}</b>
       {%- if e.kind == "cname" %} → {% if c.op == "change" %}<span class="mono was">{{ c.old.target }}</span> → {% endif %}<span class="mono">{{ e.target }}</span>
       {%- elif c.op == "change" %} · {% if c.old.ip != c.new.ip %}<span class="mono was">{{ c.old.ip }}</span> → {% endif %}<span class="mono">{{ c.new.ip }}</span>{% if c.old.mac != c.new.mac %} · <span class="mono was">{{ c.old.mac }}</span> → <span class="mono">{{ c.new.mac }}</span>{% endif %}
-      {%- else %} · <span class="mono">{{ e.ip }}</span>{% if e.mac %} · <span class="mono muted">{{ e.mac }}</span>{% endif %}{% endif %}</span>
+        {%- if (c.old.hostid or "") != (c.new.hostid or "") %} · DHCPv6 hostid <span class="mono was">{{ c.old.hostid or "none" }}</span> → <span class="mono">{{ c.new.hostid or "none" }}</span>{% endif %}
+      {%- else %} · <span class="mono">{{ e.ip }}</span>{% if e.mac %} · <span class="mono muted">{{ e.mac }}</span>{% endif %}{% if e.hostid %} · <span class="muted">DHCPv6 hostid</span> <span class="mono muted">{{ e.hostid }}</span>{% endif %}{% endif %}</span>
     <span class="subtle">{{ {'add': 'New', 'remove': 'Removed', 'change': 'Changed'}[c.op] }}</span>
   </div>
 {%- endfor %}

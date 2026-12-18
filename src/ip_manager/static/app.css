@@ -25,6 +25,7 @@ svg { display: block; flex: none; }
 .num { font-variant-numeric: tabular-nums; }
 .muted { color: var(--color-text-muted); }
 .subtle { color: var(--color-text-subtle); }
+[hidden] { display: none !important; } /* the hidden attribute wins over a class's display */
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .icon { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .icon-sm { width: 14px; height: 14px; }

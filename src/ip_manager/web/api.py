@@ -28,9 +28,32 @@ from . import traffic
 from .common import changed, con, config, ext, inv, mark_online, settings, syncer
 
 bp = Blueprint("api_v1", __name__, url_prefix="/api/v1")
-SUBNET_FIELDS = ("name", "cidr", "vlan", "gateway", "dhcp_start", "dhcp_end", "notes")
-HOST_FIELDS = ("hostname", "subnet_id", "ip", "mac", "type", "tags", "aliases", "notes", "check_ping", "check_ports")
-APPROVE_FIELDS = ("hostname", "subnet_id", "ip", "type", "tags")
+SUBNET_FIELDS = (
+    "name",
+    "cidr",
+    "vlan",
+    "gateway",
+    "dhcp_start",
+    "dhcp_end",
+    "notes",
+    "ipv6_mode",
+    "ipv6_prefix",
+    "ipv6_iface",
+)
+HOST_FIELDS = (
+    "hostname",
+    "subnet_id",
+    "ip",
+    "ipv6",
+    "mac",
+    "type",
+    "tags",
+    "aliases",
+    "notes",
+    "check_ping",
+    "check_ports",
+)
+APPROVE_FIELDS = ("hostname", "subnet_id", "ip", "ipv6", "type", "tags")
 SYNC_FIELDS = ("replace_clashing", "fingerprint")
 BOOLEANS = {"replace_clashing", "check_ping"}
 
@@ -137,9 +160,10 @@ def _hosts(rows: list[dict]) -> list[dict]:
 
 
 def _host(h: dict) -> dict:
-    out = {k: h[k] for k in ("id", "hostname", "subnet_id", "ip", "mac", "type", "notes", "source")}
+    out = {k: h[k] for k in ("id", "hostname", "subnet_id", "ip", "ipv6", "mac", "type", "notes", "source")}
     return {
         **out,
+        "ipv6_address": h["ipv6_address"] or None,
         "subnet": h["subnet_name"],
         "tags": [t for t in h["tags"].split(",") if t],
         "aliases": val.split_aliases(h["aliases"]),
@@ -291,13 +315,14 @@ def alias_delete(host_id: int, name: str):
 
 
 def _device(d: dict) -> dict:
-    out = {k: d[k] for k in ("id", "source", "mac", "ip", "name", "label", "first_seen", "last_seen", "ignored_at")}
+    out = {k: d[k] for k in ("id", "source", "mac", "ip", "ipv6", "name", "label", "first_seen", "last_seen")}
+    out["ignored_at"] = d["ignored_at"]
     out["dhcp"] = bool(d["dhcp"])
     if "suggestion" in d:
         s = d["suggestion"]
         out["vendor"], out["kind"] = d["vendor"], d["kind"]
         out["suggestion"] = {
-            **{k: s[k] or None for k in ("hostname", "subnet_id", "ip", "type", "tags")},
+            **{k: s[k] or None for k in ("hostname", "subnet_id", "ip", "ipv6", "type", "tags")},
             "ok": s["ok"],
             "problems": [p.as_dict() for p in s["problems"]],
         }

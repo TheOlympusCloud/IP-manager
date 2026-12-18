@@ -12,6 +12,7 @@
   <div><dt>VLAN</dt><dd class="num">{{ subnet.vlan or "—" }}</dd></div>
   <div><dt>Gateway</dt><dd class="mono">{{ subnet.gateway or "—" }}</dd></div>
   <div><dt>DHCP pool</dt><dd class="mono">{% if subnet.dhcp_start %}{{ subnet.dhcp_start }} – {{ subnet.dhcp_end }}{% else %}None{% endif %}</dd></div>
+  {% if subnet.ipv6_mode %}<div><dt>IPv6 prefix</dt><dd class="mono">{{ subnet.ipv6_prefix or "Not known yet" }}</dd></div>{% endif %}
 </dl>
 {% if subnet.notes %}<p class="muted" style="margin-top:var(--space-3);white-space:pre-line">{{ subnet.notes }}</p>{% endif %}
 
@@ -73,6 +74,30 @@
     {% endif %}
     </aside>
   </div>
+</section>
+
+<section class="section" id="ipv6">
+  <div class="section-head"><h2>IPv6</h2>{% if subnet.ipv6_mode %}<span class="subtle" style="font-size:var(--text-sm)">{{ usage.ipv6 }} of {{ usage.used }} host{{ "s" if usage.used != 1 }} with an IPv6 address</span>{% endif %}</div>
+{% if not subnet.ipv6_mode %}
+  <div class="panel panel-pad"><div class="spread row-wrap"><span class="muted">IPv6 is off in {{ subnet.name }}. Give it a static, ULA or tracked prefix to add IPv6 addresses and AAAA records to its hosts.</span>
+    {% if can_edit %}<a class="btn btn-sm" href="{{ url_for('inventory.subnet_edit', subnet_id=subnet.id) }}">{{ icon('edit') }}Edit subnet</a>{% endif %}</div></div>
+{% else %}
+  <dl class="kv-inline">
+    <div><dt>Prefix</dt><dd>{{ {"static": "Static, from the ISP", "ula": "ULA, local only", "tracked": "Tracked from the router"}[subnet.ipv6_mode] }}</dd></div>
+    {% if subnet.ipv6_mode == "tracked" %}<div><dt>Router interface</dt><dd class="mono">{{ subnet.ipv6_iface }}</dd></div>{% endif %}
+  </dl>
+  {% if not subnet.ipv6_prefix %}<div class="banner banner-warn" style="margin-top:var(--space-3)">{{ icon('info') }}<div class="banner-body"><b>The router has not reported a prefix for {{ subnet.ipv6_iface }} yet.</b> It is read at every sync, and at every lease scan when Settings › Import sources › Read IPv6 too is on. Until then hosts keep their interface IDs and reservations their DHCPv6 hostid, but get no AAAA record.</div></div>{% endif %}
+  {% if v6 %}
+  <div class="table-wrap" style="margin-top:var(--space-4)"><div class="table-scroll"><table class="table table-cards">
+  <thead><tr><th>Host</th><th>Interface ID</th><th>Address</th><th>Gets</th></tr></thead><tbody>
+  {% for h in v6 %}<tr>
+    <td data-m="title"><a class="host" href="{{ url_for('inventory.host_detail', host_id=h.id) }}">{{ h.hostname }}</a></td>
+    <td class="mono" data-m="meta">{{ h.ipv6 }}</td>
+    <td class="mono" data-m="end">{{ h.ipv6_address or "—" }}</td>
+    <td class="muted">{{ "DHCPv6 reservation and AAAA" if h.type == "reservation" else "AAAA record" }}</td></tr>
+  {% endfor %}</tbody></table></div></div>
+  {% else %}<p class="muted" style="margin-top:var(--space-3)">No host in {{ subnet.name }} has an IPv6 address yet. Edit a host and give it an interface ID such as <span class="mono">::10</span>.</p>{% endif %}
+{% endif %}
 </section>
 </main>
 {% endblock %}

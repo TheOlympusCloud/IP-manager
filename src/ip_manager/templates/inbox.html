@@ -38,9 +38,10 @@
       {% if d.mac %}<span class="mono">{{ d.mac }}</span>{% endif %}
       {% if d.vendor %}<span>{{ d.vendor }}</span>{% endif %}
       {% if d.ip %}<span>{{ "Guest reports" if d.source == "proxmox" and not d.dhcp else "Has" }} <span class="mono">{{ d.ip }}</span>{% if d.in_pool %} from the {{ d.subnet.name }} pool{% elif d.subnet %} in {{ d.subnet.name }}{% endif %}</span>{% endif %}
+      {% if d.ipv6 %}<span>IPv6 <span class="mono">{{ d.ipv6 }}</span>{% if not d.ip and d.subnet %} in {{ d.subnet.name }}{% endif %}</span>{% endif %}
       <span>First seen {{ d.first_seen|ago }}</span></div>
     {% if s.ok and not s.duplicate and edit != d.id %}
-    <div class="inbox-meta"><span>Will be saved as <b style="color:var(--color-text)">{{ s.hostname }}</b> · <span class="mono">{{ s.ip }}</span> · {{ "reservation" if s.type == "reservation" else "static" }}{% if s.tags %} · <span class="tag">{{ s.tags }}</span>{% endif %}</span></div>
+    <div class="inbox-meta"><span>Will be saved as <b style="color:var(--color-text)">{{ s.hostname }}</b> · <span class="mono">{{ s.ip }}</span>{% if s.ipv6 %} · <span class="mono">{{ s.ipv6 }}</span>{% endif %} · {{ "reservation" if s.type == "reservation" else "static" }}{% if s.tags %} · <span class="tag">{{ s.tags }}</span>{% endif %}</span></div>
     {% endif %}
     {% if private_mac(d.mac, d.source) %}<div style="margin-top:var(--space-2)">{{ private_mac_note("Then reconnect it: it shows up here again with its real MAC. Add that one, and ignore this one.") }}</div>{% endif %}
   </div>
@@ -55,7 +56,7 @@
     <a class="btn btn-sm" href="{{ url_for('inbox.page', edit=d.id) }}#d{{ d.id }}">Edit</a>
     {% if s.ok %}
     <form method="post" action="{{ url_for('inbox.approve', discovery_id=d.id) }}">{{ csrf() }}
-      {%- for k in ("hostname", "subnet_id", "ip", "type", "tags") %}<input type="hidden" name="{{ k }}" value="{{ s[k] }}">{% endfor -%}
+      {%- for k in ("hostname", "subnet_id", "ip", "ipv6", "type", "tags") %}<input type="hidden" name="{{ k }}" value="{{ s[k] }}">{% endfor -%}
       <button class="btn btn-sm btn-primary" type="submit">Approve</button></form>
     {% else %}
     <a class="btn btn-sm btn-primary" href="{{ url_for('inbox.page', edit=d.id) }}#d{{ d.id }}">Approve…</a>
@@ -73,6 +74,8 @@
         {%- for sn in subnets %}<option value="{{ sn.id }}"{% if f.subnet_id|string == sn.id|string %} selected{% endif %}>{{ sn.name }}</option>{% endfor %}</select>{{ problems_for(problems, 'subnet_id') }}</div>
     <div class="field"><label for="i{{ d.id }}">IP address</label>
       <input class="input mono" id="i{{ d.id }}" name="ip" value="{{ f.ip }}" autocomplete="off" inputmode="decimal"{{ invalid(problems, 'ip') }}>{{ problems_for(problems, 'ip') }}</div>
+    {% if d.ipv6 or f.ipv6 %}<div class="field"><label for="v{{ d.id }}">IPv6 interface ID <span class="opt">optional</span></label>
+      <input class="input mono" id="v{{ d.id }}" name="ipv6" value="{{ f.ipv6 or '' }}" autocomplete="off"{{ invalid(problems, 'ipv6') }}>{{ problems_for(problems, 'ipv6') }}</div>{% endif %}
     <div class="field"><label for="t{{ d.id }}">Type</label>
       <select class="select" id="t{{ d.id }}" name="type">
         <option value="reservation"{% if f.type == "reservation" %} selected{% endif %}{% if not d.mac %} disabled{% endif %}>Reservation</option>

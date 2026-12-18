@@ -120,6 +120,7 @@ def _render_subnet(subnet_id, drawer=None, form=None, problems=()):
         block=block,
         block_labels=[f"{ipaddress.IPv4Address(int(net.network_address) + b * 256)}/24" for b in range(blocks)],
         pool_label=val.pool_label(subnet),
+        v6=sorted((h for h in hosts if h["ipv6"]), key=lambda h: ipaddress.IPv6Address(h["ipv6"])),
         drawer=drawer,
         form=form or subnet,
         problems=by_field(problems),
@@ -165,7 +166,8 @@ def _filtered_hosts():
         oui = devices.oui_path(config())
 
         def match(h: dict) -> bool:
-            fields = (h["hostname"], h["ip"], h["mac"] or "", h["tags"], h["aliases"], h["notes"].lower())
+            fields = (h["hostname"], h["ip"], h["ipv6_address"] or h["ipv6"], h["mac"] or "", h["tags"], h["aliases"])
+            fields += (h["notes"].lower(),)
             return any(q in x for x in fields) or q in devices.vendor(h["mac"], oui).lower()
 
         hosts = [h for h in hosts if match(h)]
@@ -299,7 +301,7 @@ def hosts_export():
     dom = settings().get("domain")
     buf = io.StringIO()
     w = csv.writer(buf)
-    w.writerow(["hostname", "fqdn", "ip", "mac", "subnet", "type", "source", "tags", "notes", "aliases"])
+    w.writerow(["hostname", "fqdn", "ip", "mac", "subnet", "type", "source", "tags", "notes", "aliases", "ipv6"])
     for h in hosts:
         notes = h["notes"]
         # A leading = + - @ would make spreadsheets run the cell as a formula.
@@ -318,6 +320,7 @@ def hosts_export():
                 h["tags"],
                 notes,
                 h["aliases"],
+                h["ipv6_address"] or h["ipv6"],
             ]
         )
     return Response(

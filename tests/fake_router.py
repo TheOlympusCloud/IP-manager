@@ -26,6 +26,9 @@ class FakeRouter:
         self.lease_file = ""  # dnsmasq's lease file
         self.neighbours = ""  # `ip -4 neigh show`
         self.lease_answer: str | None = None  # replaces the whole answer to the leases command
+        self.ipv6_leases = ""  # `ubus call dhcp ipv6leases`; empty: odhcpd is not running
+        self.neighbours6 = ""  # `ip -6 neigh show`
+        self.interfaces = ""  # `ubus call network.interface dump`
         self.boot_id = "boot-1"
         self.nlbw: str | None = None  # what `nlbw -c json -g mac,ip` prints; None: nlbwmon is not installed
         self.wan_bytes: tuple[int, int] | None = None  # rx and tx of the internet interface; None: no such interface
@@ -67,6 +70,11 @@ class FakeRouter:
             if self.lease_answer is not None:
                 return self.lease_answer
             return f"{self.lease_file}{ow.SPLIT}\n{self.neighbours}"
+        if command == ow.LEASES6_CMD:
+            parts = (self.lease_file, self.neighbours, self.ipv6_leases, self.neighbours6, self.interfaces)
+            return "".join(f"{x}\n{ow.SPLIT}\n" if i < 4 else f"{x}\n" for i, x in enumerate(parts))
+        if command == ow.PREFIXES_CMD:
+            return self.interfaces
         if command == ow.traffic_cmd("wan"):
             nlbw = ow.NO_NLBW + "\n" if self.nlbw is None else self.nlbw
             wan = "".join(f"{n}\n" for n in self.wan_bytes or ())

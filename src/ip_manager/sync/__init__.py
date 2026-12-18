@@ -19,17 +19,20 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from .. import audit, notify
+from .. import validation as val
 from ..config import write_private
 from ..db import Settings, now
 
 
 @dataclass(frozen=True, order=True)
 class Entry:
-    kind: str  # "reservation" (DHCP + DNS), "dns" (DNS only) or "cname" (an alias of another name)
+    # "reservation" (DHCP + DNS), "dns" (DNS only), "dns6" (an IPv6 DNS record) or "cname" (an alias of another name)
+    kind: str
     name: str  # hostname for reservations, FQDN for DNS records and aliases
     ip: str  # "" for an alias
     mac: str = ""
     target: str = ""  # an alias's host, as an FQDN
+    hostid: str = ""  # a reservation's IPv6 interface ID in hex, for DHCPv6 ("10" is ::10)
 
 
 @dataclass
@@ -50,8 +53,9 @@ class Lease:
 
 @dataclass
 class Leases:
-    leases: list[Lease]
+    leases: list[Lease]  # IPv4 and, when asked for, DHCPv6 leases; a device with both has one of each
     seen: list[tuple[str, str]]  # (mac, ip) of devices the router has exchanged traffic with just now
+    prefixes: dict[str, str] | None = None  # IPv6 /64 per router interface, when read with the leases
 
 
 @dataclass(frozen=True)
@@ -111,12 +115,18 @@ class RouterAdapter:
         """Byte counters per device and for the internet link. Feeds the telemetry; see docs/telemetry.md."""
         raise Unsupported(f"{self.label} cannot report traffic per host")
 
+    def prefixes(self) -> dict[str, str]:
+        """The global IPv6 /64 each router interface has now, by interface name. Feeds tracked subnets."""
+        raise Unsupported(f"{self.label} cannot report its IPv6 prefixes")
+
 
 def _openwrt(settings: Settings) -> RouterAdapter:
     from .openwrt import OpenWrtAdapter
     from .ssh import SSHTransport
 
-    return OpenWrtAdapter(SSHTransport.from_settings(settings), settings.get("telemetry.wan_interface"))
+    return OpenWrtAdapter(
+        SSHTransport.from_settings(settings), settings.get("telemetry.wan_interface"), settings.get("leases.ipv6")
+    )
 
 
 ADAPTERS: dict[str, tuple[str, Callable[[Settings], RouterAdapter]]] = {
@@ -134,13 +144,18 @@ def make_adapter(settings: Settings) -> RouterAdapter | None:
 
 
 def desired_entries(hosts: list[Mapping], domain: str) -> list[Entry]:
+    """A host's IPv6 record needs its subnet's prefix; a reservation's ``hostid`` does not, so DHCPv6
+    keeps handing out the same interface ID while a tracked prefix is unknown."""
     out = []
     for h in hosts:
         fqdn = f"{h['hostname']}.{domain}"
         if h["type"] == "reservation":
-            out.append(Entry("reservation", h["hostname"], h["ip"], h["mac"]))
+            hostid = val.hostid(h["ipv6"]) if h.get("ipv6") else ""
+            out.append(Entry("reservation", h["hostname"], h["ip"], h["mac"], hostid=hostid))
         else:
             out.append(Entry("dns", fqdn, h["ip"]))
+        if h.get("ipv6_address"):
+            out.append(Entry("dns6", fqdn, h["ipv6_address"]))
         out += [Entry("cname", f"{a}.{domain}", "", target=fqdn) for a in (h.get("aliases") or "").split(",") if a]
     return sorted(out)
 
@@ -235,6 +250,14 @@ class Syncer:
     def desired(self) -> list[Entry]:
         return desired_entries(self.inventory.hosts(), self.settings.get("domain"))
 
+    def refresh_prefixes(self) -> None:
+        """Read the router's IPv6 prefixes into the tracked subnets, if there are any. Raises AdapterError."""
+        if any(s["ipv6_mode"] == "tracked" for s in self.inventory.subnets()):
+            try:
+                self.inventory.track_prefixes(self.adapter.prefixes())
+            except AdapterError as e:
+                raise AdapterError(f"Reading the router's IPv6 prefixes failed: {e}") from e
+
     def last_run(self, kinds: tuple[str, ...] = ("applied", "no_changes", "failed")) -> dict | None:
         marks = ",".join("?" * len(kinds))
         row = self.con.execute(
@@ -252,6 +275,7 @@ class Syncer:
     def preview(self) -> Preview:
         """Compare with the router's live state. Raises AdapterError."""
         self._require_ready()
+        self.refresh_prefixes()
         state = self.adapter.read()
         desired = self.desired()
         clash = conflicts(state.foreign, desired)
@@ -288,6 +312,7 @@ class Syncer:
         error = ""
         try:
             self._require_ready()
+            self.refresh_prefixes()
             desired = self.desired()
             state = self.adapter.read()
             changes = diff(state.entries, desired)
