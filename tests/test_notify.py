@@ -603,6 +603,16 @@ def test_send_test_shows_the_result_and_lands_in_the_history(client, con, sent):
     assert html.count("Test from Home network") == 2 and "Test message" in html and "401 Unauthorized" in html
 
 
+def test_a_channel_of_an_unknown_type_is_shown_and_can_be_deleted(client, con):
+    with con:
+        cid = con.execute(
+            "INSERT INTO notify_channels (name, kind, created_at) VALUES ('old', 'pager', '2026-01-01T00:00:00+00:00')"
+        ).lastrowid
+    assert "Unknown type pager" in page(client)
+    assert "Edit old" not in page(client, f"/settings?channel={cid}")
+    assert client.post(f"/settings/notify/channels/{cid}/delete").status_code == 302
+
+
 def test_a_missing_secret_is_shown_where_it_is_needed(client, con, tmp_path):
     add(con, "gotify", kind="gotify", server="https://gotify.example.org")
     html = page(client)

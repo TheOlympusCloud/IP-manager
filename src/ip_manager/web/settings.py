@@ -102,20 +102,26 @@ def _channels(s) -> list[dict]:
     last = notify.last_results(con())
     out = []
     for c in notify.channels(con()):
-        kind = notify.KINDS[c["kind"]]
+        kind = notify.KINDS.get(c["kind"])  # None for a type this version does not have: shown, deletable
         try:
             _, found = notify.secret(s, c["name"])
         except notify.NotifyError as e:
             found = str(e)
         out.append(
-            {**c, "type": kind, "target": kind(c["params"]).target(), "secret_at": found, "last": last.get(c["id"])}
+            {
+                **c,
+                "type": kind,
+                "target": kind(c["params"]).target() if kind else f"Unknown type {c['kind']}",
+                "secret_at": found,
+                "last": last.get(c["id"]),
+            }
         )
     return out
 
 
 def _channel_form(channels: list[dict]) -> dict | None:
     edit, add = request.args.get("channel", type=int), request.args.get("add", "")
-    c = next((c for c in channels if c["id"] == edit), None)
+    c = next((c for c in channels if c["id"] == edit and c["type"]), None)
     if c:
         return {
             "id": c["id"],
