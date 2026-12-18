@@ -179,14 +179,13 @@ WIFI = {
 
 class FakeUbus:
     """rpcd behind uhttpd as the ubus adapter sees it, over a FakeRouter's state. Staged uci changes
-    belong to this session, as in rpcd; other sessions and the uci command are only file sizes."""
+    belong to this session, as in rpcd; changes staged with the uci command are only a file size."""
 
     def __init__(self, router: FakeRouter | None = None):
         self.router = router or FakeRouter()
         self.session = "f" * 32
         self.staged: dict | None = None
         self.calls: list[tuple[str, str, dict]] = []
-        self.sessions: dict[str, int] = {}  # another session's dir under /var/run/rpcd: size of its dhcp changes
         self.cli_staged: int | None = None  # size of /tmp/.uci/dhcp; None: no such folder
         self.lease_path = "/tmp/dhcp.leases"
         self.has_ip = True  # the `ip` command is installed
@@ -268,13 +267,6 @@ class FakeUbus:
 
     def _file_list(self, p):
         path = p["path"]
-        if path == "/var/run/rpcd":
-            names = ["sessions", "uci-" + self.session, *self.sessions]
-            return {"entries": [{"name": n, "type": "directory", "size": 60} for n in names]}
-        if path == "/var/run/rpcd/uci-" + self.session:
-            return {"entries": [{"name": "dhcp", "type": "file", "size": 99 if self.staged else 0}]}
-        if path.startswith("/var/run/rpcd/") and path.rsplit("/", 1)[1] in self.sessions:
-            return {"entries": [{"name": "dhcp", "type": "file", "size": self.sessions[path.rsplit("/", 1)[1]]}]}
         if path == "/tmp/.uci" and self.cli_staged is not None:
             return {"entries": [{"name": "dhcp", "type": "file", "size": self.cli_staged}]}
         raise self._missing(path)

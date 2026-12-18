@@ -64,10 +64,6 @@ this as `/usr/share/rpcd/acl.d/ip-manager.json` on the router:
         "/tmp/dhcp.leases": ["read"],
         "/proc/sys/kernel/random/boot_id": ["read"],
         "/tmp/.uci": ["list"],
-        "/var/run/rpcd": ["list"],
-        "/var/run/rpcd/uci-*": ["list"],
-        "/tmp/run/rpcd": ["list"],
-        "/tmp/run/rpcd/uci-*": ["list"],
         "/sbin/ip -4 neigh show": ["exec"],
         "/sbin/ip -6 neigh show": ["exec"],
         "/bin/cat /proc/net/arp": ["exec"],
@@ -88,7 +84,8 @@ this as `/usr/share/rpcd/acl.d/ip-manager.json` on the router:
 }
 ```
 
-- `/var/run` is a link to `/tmp/run` on OpenWrt. Newer rpcd versions check the real path, so both spellings are listed.
+- Do not add `/var/run/rpcd` to it. On many rpcd versions the folder names there are other sessions'
+  tokens, and a login that can list them can act as root.
 - `/tmp/dhcp.leases` is dnsmasq's lease file. If you moved it (`leasefile` under Network › DHCP and DNS),
   list that path instead.
 - The `exec` entries match the whole command line, so the login can run exactly these commands with
@@ -132,7 +129,7 @@ certificate check fails with it. You have two options:
 | Job | ubus calls |
 |---|---|
 | Test | `system board`, `uci get dhcp` |
-| Read the config | `uci get dhcp`, `file read /etc/config/dhcp`, `file list` of `/tmp/.uci` and of each other session's `/var/run/rpcd/uci-*` |
+| Read the config | `uci get dhcp`, `file read /etc/config/dhcp`, `file list /tmp/.uci` |
 | Apply | `uci delete` and `uci add` per changed section, `uci commit dhcp`, `file exec /etc/init.d/dnsmasq reload`; `uci revert dhcp` after a failure |
 | Dry run | the same without `commit`, then `uci changes dhcp` and `uci revert dhcp` |
 | Leases and last seen | `file read` of the lease file, `file exec /sbin/ip -4 neigh show` (`/bin/cat /proc/net/arp` when `ip` is missing); with IPv6 also `dhcp ipv6leases`, `/sbin/ip -6 neigh show` and `network.interface dump` |
@@ -141,9 +138,12 @@ certificate check fails with it. You have two options:
 | Wi-Fi clients | `iwinfo devices`, then `iwinfo info` and `iwinfo assoclist` per interface |
 
 Changes are staged in the app's own rpcd session, so unsaved edits in LuCI or from the `uci` command
-are never committed with them. The app still refuses to apply while such edits exist, as over SSH,
-because they would be applied on top later. An expired session (rpcd forgets one after 5 idle
-minutes) is signed in again.
+are never committed with them. Edits staged with the `uci` command still stop the apply, as over SSH,
+because a later `uci commit` would put them on top. **LuCI's unsaved edits cannot be seen over ubus**:
+they sit in LuCI's own rpcd session, which this login is not allowed to look into. Save & Apply or
+Revert them in LuCI before applying from the app, or the next Save & Apply in LuCI may put them on top
+of the app's changes. An expired session (rpcd forgets one after 5 idle minutes) is signed in again.
+If rpcd restarts in the middle of an apply, the apply stops before committing.
 
 ### What it changes
 
@@ -192,7 +192,8 @@ is renamed, its aliases follow it at the next apply.
 
 ### How an apply runs
 
-The steps are over SSH. Over ubus they are the same, made with the calls listed above.
+The steps are over SSH. Over ubus they are the same, made with the calls listed above, except that
+step 2 sees only the edits staged with the `uci` command, not LuCI's.
 
 1. Read the router: `uci -q changes dhcp`, `uci -X show dhcp` and `cat /etc/config/dhcp`, in one SSH call.
 2. If the router has unsaved DHCP changes, stop. That means changes staged with the `uci` command

@@ -489,7 +489,7 @@ class OpenWrtAdapter(RouterAdapter):
 
 
 NEEDS_IWINFO = "The router lists no Wi-Fi on ubus. Install rpcd-mod-iwinfo under System › Software."
-RPCD_DIR = "/var/run/rpcd"  # rpcd keeps each session's staged uci changes in uci-<session> here
+MISSING = object()  # what _call returns for a missing object, file or command when asked to
 # Paths on the router, not on this machine:
 CLI_STAGED = "/tmp/.uci"  # noqa: S108  where the uci command stages changes
 DEFAULT_LEASES = "/tmp/dhcp.leases"  # noqa: S108  dnsmasq's lease file unless dhcp.@dnsmasq[0].leasefile moves it
@@ -518,8 +518,8 @@ class OpenWrtUbusAdapter(OpenWrtAdapter):
 
     def _exec(self, command: str, *args: str, missing: str | None = None) -> str:
         """stdout of ``command``; ``missing`` if it is not installed."""
-        got = self._call("file", "exec", {"command": command, "params": list(args)}, missing={"missing": True})
-        if got.get("missing"):
+        got = self._call("file", "exec", {"command": command, "params": list(args)}, missing=MISSING)
+        if got is MISSING:
             if missing is None:
                 raise AdapterError(f"{command} is not installed on the router")
             return missing
@@ -540,18 +540,10 @@ class OpenWrtUbusAdapter(OpenWrtAdapter):
         return {sid: {".type": v.get(".type"), **{k: x for k, x in v.items() if k[0] != "."}} for sid, v in ordered}
 
     def _pending(self) -> bool:
-        """Unsaved dhcp changes: staged with the uci command, or in another rpcd session such as LuCI's."""
-        ours = "uci-" + self.t.session
-        dirs = [CLI_STAGED] + [
-            f"{RPCD_DIR}/{e['name']}"
-            for e in self._call("file", "list", {"path": RPCD_DIR}, missing={}).get("entries") or []
-            if str(e.get("name", "")).startswith("uci-") and e["name"] != ours
-        ]
-        for d in dirs:
-            entries = self._call("file", "list", {"path": d}, missing={}).get("entries") or []
-            if any(e.get("name") == "dhcp" and e.get("size", 0) > 0 for e in entries):
-                return True
-        return False
+        """Unsaved dhcp changes staged with the uci command. LuCI's stay in its own rpcd session, which
+        this login must not look into: on older rpcd its folder name is the session's token."""
+        entries = self._call("file", "list", {"path": CLI_STAGED}, missing={}).get("entries") or []
+        return any(e.get("name") == "dhcp" and e.get("size", 0) > 0 for e in entries)
 
     def test(self) -> str:
         board = self._call("system", "board")
@@ -568,10 +560,13 @@ class OpenWrtUbusAdapter(OpenWrtAdapter):
 
     def _write(self, state: RouterState, desired: list[Entry], remove: list[str], commit: bool) -> int:
         deletes, writes, n = plan(state, desired, remove)
+        session = self.t.session  # signed in: every apply reads the router first
         for sid in deletes:
             self._call("uci", "delete", {"config": "dhcp", "section": sid})
         for sid, kind, opts in writes:
             self._call("uci", "add", {"config": "dhcp", "type": kind, "name": sid, "values": dict(opts)})
+        if self.t.session != session:  # the transport signed in again: what was staged before is gone
+            raise AdapterError("The router's rpcd restarted while the changes were staged. Nothing was committed.")
         if commit:
             self._call("uci", "commit", {"config": "dhcp"})
         return n
@@ -607,8 +602,8 @@ class OpenWrtUbusAdapter(OpenWrtAdapter):
         return boot, nlbw, wan
 
     def _wifi_raw(self) -> dict[str, tuple[dict, dict]]:
-        got = self._call("iwinfo", "devices", missing={"missing": True})
-        if got.get("missing"):
+        got = self._call("iwinfo", "devices", missing=MISSING)
+        if got is MISSING:
             raise Unsupported(NEEDS_IWINFO)
         return {
             d: (self._call("iwinfo", "info", {"device": d}), self._call("iwinfo", "assoclist", {"device": d}))

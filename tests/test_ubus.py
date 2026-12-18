@@ -184,20 +184,34 @@ def test_read_matches_the_ssh_adapter():
     assert not over_ubus.uncommitted
 
 
-@pytest.mark.parametrize("where", ["luci", "cli"])
-def test_unsaved_changes_elsewhere_block_the_apply(where):
+def test_edits_staged_with_the_uci_command_block_the_apply():
     ad, fake = adapter()
-    fake.sessions["uci-" + "a" * 32] = 0  # a LuCI session with nothing staged does not count
-    fake.cli_staged = 0
+    fake.cli_staged = 0  # the folder exists but holds nothing for dhcp
     assert not ad.read().uncommitted
-    if where == "luci":
-        fake.sessions["uci-" + "a" * 32] = 120
-    else:
-        fake.cli_staged = 40
+    fake.cli_staged = 40
     state = ad.read()
     assert state.uncommitted
     with pytest.raises(AdapterError, match="unsaved DHCP changes"):
         ad.apply(state, [CAM, NAS], [], dry_run=False)
+    # Never rpcd's session folders: on older rpcd their names are the sessions' tokens.
+    assert {p["path"] for obj, m, p in fake.calls if (obj, m) == ("file", "list")} == {"/tmp/.uci"}
+
+
+def test_an_rpcd_restart_while_staging_commits_nothing():
+    ad, fake = adapter()
+    state = ad.read()
+    add = fake._uci_add
+
+    def restart_then_add(params):
+        fake.session, fake.staged = "e" * 32, None  # rpcd forgot the session and what it had staged
+        fake._uci_add = add
+        return add(params)
+
+    fake._uci_add = restart_then_add
+    with pytest.raises(AdapterError, match="rpcd restarted"):
+        ad.apply(state, [CAM, NAS], ["cfg07fe63"], dry_run=False)
+    assert ("uci", "commit", {"config": "dhcp"}) not in fake.calls
+    assert "ipm_nas" not in fake.router.sections and "cfg07fe63" in fake.router.sections
 
 
 def test_apply_writes_in_its_session_commits_reloads_and_checks():
@@ -326,7 +340,7 @@ def test_the_documented_acl_allows_every_call_the_adapter_makes():
     router.interfaces = json.dumps({"interface": [{"interface": "wan", "l3_device": "eth1"}]})
     router.ipv6_leases = json.dumps({"device": {}})
     ad, fake = adapter(router, ipv6_leases=True)
-    fake.sessions["uci-" + "a" * 32], fake.cli_staged = 0, 0
+    fake.cli_staged = 0
     ad.test()
     ad.apply(ad.read(), [CAM, NAS], [], dry_run=True)
     ad.apply(ad.read(), [CAM, NAS], [], dry_run=False)

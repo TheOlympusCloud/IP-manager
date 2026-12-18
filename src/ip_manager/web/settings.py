@@ -242,7 +242,8 @@ def import_sources():
     def on(key):  # a switch: the locked value, or whether the form ticked it
         return s.get(key) if s.locked(key) else bool(form.get(key))
 
-    if not problem and on("wifi.enabled") and not on("leases.enabled"):
+    # Only when the form turns Wi-Fi on: a config file that locks both is for its owner to fix.
+    if not problem and not s.locked("wifi.enabled") and form.get("wifi.enabled") and not on("leases.enabled"):
         problem = "Read Wi-Fi clients needs router leases on: the clients are read at each lease scan."
     if problem:
         flash(problem, "error")

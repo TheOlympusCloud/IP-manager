@@ -1,10 +1,12 @@
 import pytest
+from conftest import PASSWORD, Client, make_config
 from fake_router import WIFI
 
-from ip_manager import db, wifi
+from ip_manager import auth, db, wifi
 from ip_manager.inbox import scan
 from ip_manager.sync import Station, Unsupported
 from ip_manager.sync import openwrt as ow
+from ip_manager.web import create_app
 
 LAPTOP = Station("aa:bb:cc:00:00:10", "phy0-ap0", "phy0", "Home", "2.4 GHz", 6, -48, 72200, 144400, 3725, 1200)
 
@@ -184,3 +186,16 @@ def test_wifi_cannot_be_turned_on_without_router_leases(client, con, config):
     r = client.post("/settings/sources", form, follow_redirects=True)
     assert "Read Wi-Fi clients needs router leases on" in r.get_data(as_text=True)
     assert db.Settings(con, config).get("wifi.enabled") is False
+
+
+def test_a_config_file_locking_wifi_on_and_leases_off_does_not_block_saving(tmp_path):
+    config = make_config(tmp_path, **{"wifi.enabled": True, "leases.enabled": False})
+    app = create_app(config, background=False)
+    con = db.connect(config.database)
+    auth.Users(con).add("admin", PASSWORD, "admin")
+    c = Client(app.test_client())
+    c.get("/login")
+    c.post("/login", {"username": "admin", "password": PASSWORD})
+    c.get("/settings")
+    c.post("/settings/sources", {"leases.interval": "7", "proxmox.interval": "15"})
+    assert db.Settings(con, config).get("leases.interval") == 7
