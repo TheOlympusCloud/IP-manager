@@ -30,7 +30,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import NamedTuple
 
-from . import db, notify
+from . import audit, db, notify
 from .config import Config
 from .db import Settings
 from .inbox import subnet_of
@@ -204,6 +204,7 @@ def delete_all(con: sqlite3.Connection, settings: Settings) -> None:
     with con:
         con.execute("DELETE FROM traffic")
     settings.set_state("telemetry.baseline", None)
+    audit.record(con, "settings", "delete", "traffic", "Deleted the collected traffic")
 
 
 class Owners:

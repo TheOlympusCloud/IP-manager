@@ -375,6 +375,16 @@ def backup_schedule():
     return _back("backup")
 
 
+@bp.post("/settings/audit")
+def audit_settings():
+    problem = _whole_numbers(request.form, {"audit.days": "Keep the audit log for"}, 1)
+    if problem:
+        flash(problem, "error")
+    else:
+        _flash_saved(_save(["audit.days"], request.form))
+    return _back("audit")
+
+
 @bp.post("/settings/users")
 def user_add():
     try:

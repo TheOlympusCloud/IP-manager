@@ -9,7 +9,7 @@
 <main class="page">
 <div class="page-head"><div><h1>Settings</h1><p>Everything here can also be set in the config file{% if config_source %} (<span class="mono">{{ config_source }}</span>){% endif %} or the environment. Values set there are locked here.</p></div></div>
 <div class="settings">
-<nav class="settings-nav" aria-label="Settings sections"><a href="#general" aria-current="true">General</a><a href="#routers">Router</a><a href="#import">Import sources</a><a href="#telemetry">Telemetry</a><a href="#notifications">Notifications</a><a href="#git">Git export</a><a href="#backup">Backup</a><a href="#users">Users &amp; sign-in</a></nav>
+<nav class="settings-nav" aria-label="Settings sections"><a href="#general" aria-current="true">General</a><a href="#routers">Router</a><a href="#import">Import sources</a><a href="#telemetry">Telemetry</a><a href="#notifications">Notifications</a><a href="#git">Git export</a><a href="#backup">Backup</a><a href="#audit">Audit log</a><a href="#users">Users &amp; sign-in</a></nav>
 <div>
 
 <section class="settings-section" id="general"><header><h2>General</h2><p>The home domain is appended to every hostname to build its DNS name. Use the same domain as the router's local domain.</p></header>
@@ -191,7 +191,7 @@
 </form></section>
 
 {% set bl = backup_last %}
-<section class="settings-section" id="backup"><header><h2>Backup</h2><p>One file with the database (inventory, users, settings, history and traffic) and the config file. Keys and secrets go in only when you ask, encrypted with a passphrase. See the backup docs for what is where and how to rebuild the container from a backup.</p></header>
+<section class="settings-section" id="backup"><header><h2>Backup</h2><p>One file with the database (inventory, users, settings, history, traffic and the audit log) and the config file. Keys and secrets go in only when you ask, encrypted with a passphrase. See the backup docs for what is where and how to rebuild the container from a backup.</p></header>
   {% if can_edit %}
   <form method="post" action="{{ url_for('backup.download') }}" class="stack">{{ csrf() }}
     <h3>Download a backup now</h3>
@@ -233,6 +233,14 @@
   </form>
   {% endif %}
 </section>
+
+<section class="settings-section" id="audit"><header><h2>Audit log</h2><p>Every change to hosts, subnets, settings, users, syncs and inbox decisions, with who made it and the values before and after.</p></header>
+<form method="post" action="{{ url_for('settings.audit_settings') }}" class="stack">{{ csrf() }}
+  <div class="form-grid">
+    <div class="field"><label for="a1">Keep the audit log for{{ lock('audit.days') }}</label><div class="input-group"><input class="input num" id="a1" name="audit.days" value="{{ s.get('audit.days') }}" inputmode="numeric"{{ ro('audit.days') }}><span class="addon">days</span></div><span class="hint">Older entries are deleted.</span></div>
+  </div>
+  <div class="row">{% if can_edit %}<button class="btn btn-primary" type="submit">Save</button>{% endif %}<a class="btn" href="{{ url_for('audit.page') }}">Open the audit log</a></div>
+</form></section>
 
 <section class="settings-section" id="users"><header><h2>Users &amp; sign-in</h2><p>Admins can change everything. Read-only users can look but not change anything.</p></header>
   <div class="table-wrap"><table class="table table-cards"><thead><tr><th>User</th><th>Role</th><th>Last active</th><th></th></tr></thead><tbody>

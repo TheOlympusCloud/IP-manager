@@ -30,10 +30,11 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 
 from .. import auth, devices
 from .. import validation as val
+from ..audit import ACTOR
 from ..backup import MAX_UPLOAD
 from ..config import Config
 from ..inbox import Inbox
-from . import account, backup, inbox, inventory, settings, sync, traffic
+from . import account, audit, backup, inbox, inventory, settings, sync, traffic
 from .common import con, ensure_setup_code, ext, syncer
 from .common import settings as current_settings
 
@@ -45,6 +46,7 @@ BLUEPRINTS: list[Blueprint] = [
     sync.bp,
     settings.bp,
     traffic.bp,
+    audit.bp,
     backup.bp,
 ]
 NAV: list[tuple[str, str, str]] = [
@@ -118,6 +120,7 @@ def create_app(
         app.register_blueprint(bp)
 
     app.teardown_appcontext(_close_db)
+    app.teardown_request(_forget_actor)
     app.before_request(_gate)
     app.after_request(_headers)
     app.context_processor(_globals)
@@ -146,6 +149,7 @@ def _gate():
     g.user = None
     if request.endpoint in ("static", "healthz"):
         return None
+    g.actor = ACTOR.set("anonymous")
     users = auth.Users(con())
     if users.count() == 0:
         ensure_setup_code()
@@ -156,6 +160,7 @@ def _gate():
         user = users.get(uid)
         if user and user["session_version"] == session.get("ver"):
             g.user = user
+            ACTOR.set(user["username"])
             users.touch(user)
         else:
             session.clear()
@@ -182,6 +187,13 @@ def _gate():
     ):
         abort(403, "Your account is read only.")
     return None
+
+
+def _forget_actor(_exc):
+    """Waitress reuses its threads: the next request must not inherit this one's user."""
+    token = g.pop("actor", None)
+    if token is not None:
+        ACTOR.reset(token)
 
 
 def _token_ok() -> bool:

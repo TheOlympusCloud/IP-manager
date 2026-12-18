@@ -10,7 +10,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from conftest import PASSWORD, Client, make_config
 
-from ip_manager import auth, backup, cli, db, notify
+from ip_manager import audit, auth, backup, cli, db, notify
 from ip_manager.backup import BackupError
 from ip_manager.config import Config
 from ip_manager.inventory import Inventory
@@ -133,6 +133,7 @@ def test_restore_replaces_the_data_after_keeping_a_copy(tmp_path, con, inv, serv
     done = backup.restore(archive, con, settings)
     assert Inventory(other).hosts() == [] and Inventory(con).hosts() == []
     assert done["safety"].parent == tmp_path / "app-backups" and done["safety"].name.endswith("-pre-restore.tar.gz")
+    assert audit.entries(con, area="backup")[0]["summary"] == f"Restored the backup from {done['created_at']}"
     backup.restore(backup.read(done["safety"].read_bytes()), con, settings)  # the copy undoes the restore
     assert [h["hostname"] for h in Inventory(other).hosts()] == ["tv"]
     other.close()
@@ -151,6 +152,7 @@ def test_restore_upgrades_a_backup_from_an_older_version(tmp_path, monkeypatch, 
     backup.restore(archive, con, settings)
     assert con.execute("PRAGMA user_version").fetchone()[0] == len(db.MIGRATIONS)
     assert [s["name"] for s in Inventory(con).subnets()] == ["Lab"]
+    assert audit.entries(con, area="backup")[0]["action"] == "restore"
 
 
 def test_restore_writes_secrets_where_this_config_keeps_them(tmp_path, con, config, keys):
@@ -239,7 +241,7 @@ def test_due(settings):
     assert backup.due(settings, now), "a failed backup is tried again within the hour"
 
 
-def test_the_scheduler_backs_up_when_due(tmp_path, con, config, settings):
+def test_the_scheduler_prunes_the_audit_log_and_backs_up(tmp_path, con, config, settings):
     class Once:
         n = 0
 
@@ -248,7 +250,12 @@ def test_the_scheduler_backs_up_when_due(tmp_path, con, config, settings):
             return self.n > 1
 
     settings.set("backup.interval", 24)
+    with con:
+        con.execute(
+            "INSERT INTO audit (at, actor, area, action, summary) VALUES ('2000-01-01', 'x', 'host', 'add', 'x')"
+        )
     backup.run_scheduler(config, Once())
+    assert audit.entries(con, actor="x") == []
     assert settings.state("backup.last")["ok"] and len(list((tmp_path / "app-backups").iterdir())) == 1
 
 
@@ -259,10 +266,12 @@ def test_download(client, con, keys):
     r = client.post("/settings/backup/download")
     assert r.status_code == 200 and r.mimetype == "application/gzip"
     assert "secrets.enc" not in members(r.data)
+    assert audit.entries(con, area="backup")[0]["summary"] == "Downloaded a backup"
     r = client.post("/settings/backup/download", {"secrets": "1", "passphrase": PHRASE, "passphrase2": "x" * 12})
     assert r.status_code == 302
     r = client.post("/settings/backup/download", {"secrets": "1", "passphrase": PHRASE, "passphrase2": PHRASE})
     assert "secrets.enc" in members(r.data)
+    assert audit.entries(con, area="backup")[0]["summary"] == "Downloaded a backup with the keys and secrets"
 
 
 def test_viewer_cannot_download_or_restore(app, con):
@@ -343,7 +352,7 @@ def test_cli_backup_and_restore(env, tmp_path, con, inv, servers, capsys, monkey
         cli.main(["restore", str(tmp_path / "b.tar.gz")])
     assert [h["hostname"] for h in inv.hosts()] == ["tv"]
     assert cli.main(["restore", str(tmp_path / "b.tar.gz"), "--yes"]) == 0
-    assert inv.hosts() == []
+    assert inv.hosts() == [] and audit.entries(con, area="backup")[0]["actor"] == "cli"
     with pytest.raises(SystemExit, match="not a .tar.gz"):
         cli.main(["restore", str(tmp_path / "none.yaml"), "--dry-run"])
 

@@ -9,7 +9,7 @@ from pathlib import Path
 
 from flask import Blueprint, Response, flash, redirect, render_template, request, session, url_for
 
-from .. import backup
+from .. import audit, backup
 from ..config import write_private
 from .common import con, config, settings
 
@@ -37,6 +37,9 @@ def download():
     except (backup.BackupError, OSError) as e:
         flash(f"No backup was made. {e}", "error")
         return _back()
+    audit.record(
+        con(), "backup", "download", "", "Downloaded a backup" + (" with the keys and secrets" if phrase else "")
+    )
     name = f"ip-manager-{time.strftime('%Y%m%d-%H%M%S')}.tar.gz"
     return Response(data, mimetype="application/gzip", headers={"Content-Disposition": f"attachment; filename={name}"})
 

@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 
 from flask import Blueprint, flash, g, redirect, render_template, request, session, url_for
 
-from .. import auth
+from .. import audit, auth
 from .common import con, ensure_setup_code, ext, setup_code_path
 
 bp = Blueprint("account", __name__)
@@ -68,6 +68,7 @@ def setup():
             try:
                 pw = request.form.get("password", "")
                 users.check_new_password(pw, request.form.get("password2", ""))
+                audit.ACTOR.set("setup")
                 user = users.add(request.form.get("username", ""), pw, "admin")
                 path.unlink(missing_ok=True)
                 auth.login_user(user)

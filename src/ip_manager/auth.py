@@ -20,6 +20,7 @@ from collections import defaultdict, deque
 
 from flask import session
 
+from . import audit
 from .db import now
 
 MIN_PASSWORD = 12
@@ -110,7 +111,9 @@ class Users:
                 "INSERT INTO users (username, password_hash, role, created_at) VALUES (?, ?, ?, ?)",
                 (username, hash_password(password), role, now()),
             )
-        return self.by_name(username)
+        user = self.by_name(username)
+        audit.change(self.con, "user", "user", username, None, user)
+        return user
 
     def set_password(self, user_id: int, password: str) -> None:
         """Also signs the user out everywhere."""
@@ -120,23 +123,32 @@ class Users:
                 "UPDATE users SET password_hash = ?, session_version = session_version + 1 WHERE id = ?",
                 (hash_password(password), user_id),
             )
+        user = self.get(user_id)
+        if user:
+            audit.record(self.con, "user", "password", user["username"], f"Changed the password of {user['username']}")
 
     def set_role(self, user_id: int, role: str) -> None:
         if role not in ROLES:
             raise UserError("Unknown role.")
         if role != "admin" and self._last_admin(user_id):
             raise UserError("Keep at least one admin.")
+        old = self.get(user_id)
         with self.con:
             self.con.execute(
                 "UPDATE users SET role = ?, session_version = session_version + 1 WHERE id = ?",
                 (role, user_id),
             )
+        if old:
+            audit.change(self.con, "user", "user", old["username"], old, self.get(user_id))
 
     def delete(self, user_id: int) -> None:
         if self._last_admin(user_id):
             raise UserError("Keep at least one admin.")
+        old = self.get(user_id)
         with self.con:
             self.con.execute("DELETE FROM users WHERE id = ?", (user_id,))
+        if old:
+            audit.change(self.con, "user", "user", old["username"], old, None)
 
     def _last_admin(self, user_id: int) -> bool:
         admins = [u["id"] for u in self.all() if u["role"] == "admin"]

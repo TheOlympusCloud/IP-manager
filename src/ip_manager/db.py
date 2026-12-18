@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from . import audit
 from .config import FIELDS, Config
 
 MIGRATIONS = [
@@ -130,6 +131,21 @@ MIGRATIONS = [
     """,
     # Extra DNS names (CNAMEs) per host, comma separated like tags.
     "ALTER TABLE hosts ADD COLUMN aliases TEXT NOT NULL DEFAULT '';",
+    # Who changed what and when, with the values before and after (see ip_manager.audit).
+    """
+    CREATE TABLE audit (
+        id INTEGER PRIMARY KEY,
+        at TEXT NOT NULL,
+        actor TEXT NOT NULL,
+        area TEXT NOT NULL,
+        action TEXT NOT NULL,
+        target TEXT NOT NULL DEFAULT '',
+        summary TEXT NOT NULL,
+        before TEXT,
+        after TEXT
+    );
+    CREATE INDEX audit_at ON audit(at);
+    """,
 ]
 
 
@@ -173,11 +189,14 @@ class Settings:
     def set(self, key: str, value: Any) -> None:
         if not FIELDS[key].ui or self.locked(key):
             raise PermissionError(f"{key} is set in the config file")
+        old = self.get(key)
         with self.con:
             self.con.execute(
                 "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
                 (key, json.dumps(value)),
             )
+        if value != old:
+            audit.record(self.con, "settings", "update", key, f"Changed setting {key}", {key: old}, {key: value})
 
     def state(self, key: str, default: Any = None) -> Any:
         """Internal app state kept in the settings table (keys starting with '_')."""

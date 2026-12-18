@@ -23,7 +23,7 @@ from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from . import db, devices, notify, sources
+from . import audit, db, devices, notify, sources
 from . import validation as val
 from .config import Config
 from .db import Settings, now
@@ -34,6 +34,10 @@ from .sync import AdapterError, RouterAdapter
 
 log = logging.getLogger(__name__)
 _lock = threading.Lock()
+
+
+def _label(d: Mapping) -> str:
+    return d["name"] or d["mac"] or d["ref"]
 
 
 def _tracks_removal(source: str) -> bool:
@@ -222,6 +226,7 @@ class Inbox:
         host, problems = self.inv.save_host({**fields, "mac": d["mac"]}, source=d["source"], source_ref=ref)
         if host:
             self._forget(d)
+            self._log(d, "approve", f"Approved {_label(d)} from the inbox as host {host['hostname']}")
         return host, problems
 
     def merge(self, discovery_id: int, host_id: int) -> tuple[dict | None, list[val.Problem]]:
@@ -239,15 +244,27 @@ class Inbox:
                     (f"{d['source']}:{d['ref']}", host_id),
                 )
         self._forget(d)
+        self._log(d, "merge", f"Merged {_label(d)} from the inbox into host {saved['hostname']}")
         return self.inv.host(host_id), problems
 
+    def _log(self, d: Mapping, action: str, summary: str) -> None:
+        device = {k: d[k] for k in ("source", "mac", "ip", "name")}
+        audit.record(self.con, "inbox", action, _label(d), summary, before=device)
+
     def _set_status(self, discovery_id: int, old: str, new: str) -> None:
+        d = self.get(discovery_id, old)
+        if d is None:
+            return
         with self.con:
             self.con.execute(
                 "UPDATE discoveries SET status = ?, ignored_at = ? WHERE status = ? AND (id = ? OR"
                 " (mac != '' AND mac = (SELECT mac FROM discoveries WHERE id = ?)))",
                 (new, now() if new == "ignored" else None, old, discovery_id, discovery_id),
             )
+        if new == "ignored":
+            self._log(d, "ignore", f"Ignored {_label(d)} in the inbox")
+        else:
+            self._log(d, "restore", f"Put {_label(d)} back in the inbox")
 
     def ignore(self, discovery_id: int) -> None:
         self._set_status(discovery_id, "pending", "ignored")

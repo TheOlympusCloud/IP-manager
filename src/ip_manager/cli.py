@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import argparse
+import contextvars
 import getpass
 import logging
 import sys
 from pathlib import Path
 
-from . import __version__, auth, backup, db, devices, export, inbox, netbox, sources, telemetry
+from . import __version__, audit, auth, backup, db, devices, export, inbox, netbox, sources, telemetry
 from .config import Config, write_private
 from .inventory import Inventory
 from .sources import SourceError
@@ -82,6 +83,13 @@ def _restore(args, con, settings) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Changes made here show as "cli" in the audit log."""
+    ctx = contextvars.copy_context()
+    ctx.run(audit.ACTOR.set, "cli")
+    return ctx.run(_main, argv)
+
+
+def _main(argv: list[str] | None) -> int:
     ap = argparse.ArgumentParser(prog="ip-manager", description=__doc__)
     ap.add_argument("--config", help="config file (default $IPM_CONFIG or /etc/ip-manager/config.yaml)")
     ap.add_argument("--version", action="version", version=__version__)

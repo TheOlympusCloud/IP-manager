@@ -18,7 +18,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from .. import notify
+from .. import audit, notify
 from ..config import write_private
 from ..db import Settings, now
 
@@ -319,6 +319,15 @@ class Syncer:
             if not e.changed:
                 error += " · nothing was changed on the router"
         run_id = self._record(started, t0, actor, dry_run, result, changes, raw, steps, desired, backup, error)
+        if not dry_run:
+            router = self.router_name()
+            summary = {
+                "applied": f"Applied {len(changes)} change{'s' if len(changes) != 1 else ''} to {router}",
+                "no_changes": f"Synced {router}: nothing to change",
+                "failed": f"Apply to {router} failed",
+            }[result]
+            after = {"run": run_id, "result": result, "changes": len(changes), "error": error}
+            audit.record(self.con, "sync", "apply", router, summary, after=after, actor=actor)
         if result == "failed":
             router = self.router_name()
             what = "Dry run" if dry_run else "Apply"

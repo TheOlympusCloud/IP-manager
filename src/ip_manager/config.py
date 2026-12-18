@@ -91,6 +91,7 @@ FIELDS: dict[str, Field] = {
     "notify.history_days": Field(30, int, ui=True, help="Days to keep the notification history"),
     "notify.timeout": Field(10, int, help="Seconds to wait for a channel to answer"),
     "notify.secret_dir": Field("", str, help="Folder with one secret file per channel name; default <data_dir>/notify"),
+    "audit.days": Field(365, int, ui=True, help="Days to keep the audit log"),
     "backup.dir": Field("", str, ui=True, help="Folder for scheduled backups; default <data_dir>/app-backups"),
     "backup.interval": Field(0, int, ui=True, help="Hours between scheduled backups; 0 turns them off"),
     "backup.keep": Field(7, int, ui=True, help="Scheduled backups to keep; older ones are deleted"),

@@ -25,6 +25,7 @@ from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from .. import audit
 from ..db import Settings
 from ..validation import Problem
 from .channels import KINDS, Channel, Message, NotifyError, check_params
@@ -95,12 +96,28 @@ def save_channel(
                 ).lastrowid
     except sqlite3.IntegrityError:
         return None, [Problem("name", "Another channel has this name.")]
-    return channel(con, channel_id), []
+    new = channel(con, channel_id)
+    audit.change(con, "settings", "notification channel", name, _flat(old), _flat(new))
+    return new, []
+
+
+def _flat(c: dict | None) -> dict | None:
+    """A channel as the audit log shows it: its settings next to its name."""
+    return c and {
+        "name": c["name"],
+        "kind": c["kind"],
+        "enabled": bool(c["enabled"]),
+        "events": c["events"],
+        **c["params"],
+    }
 
 
 def delete_channel(con: sqlite3.Connection, channel_id: int) -> None:
+    old = channel(con, channel_id)
     with con:
         con.execute("DELETE FROM notify_channels WHERE id = ?", (channel_id,))
+    if old:
+        audit.change(con, "settings", "notification channel", old["name"], _flat(old), None)
 
 
 def secret_env(name: str) -> str:

@@ -7,7 +7,7 @@ The archive is a plain .tar.gz:
 - ``manifest.json``: format, app version, database version, when, and where every key and
   secret file lives, whether it is included or not;
 - ``ip-manager.db``: a consistent copy of the SQLite database: inventory, users, the settings
-  made on the Settings page, sync and notification history, traffic;
+  made on the Settings page, sync and notification history, traffic, the audit log;
 - ``config.yaml``: the config file, if there is one (it never holds secrets);
 - ``secrets.enc``: only with a passphrase: the key and secret files, AES-256-GCM with a key
   derived from the passphrase by scrypt.
@@ -40,7 +40,7 @@ from pathlib import Path
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-from . import __version__, auth, db, notify
+from . import __version__, audit, auth, db, notify
 from .config import Config, write_private
 
 log = logging.getLogger(__name__)
@@ -58,6 +58,7 @@ COUNTS = {
     "notify_channels": "Notification channels",
     "discoveries": "Devices in the inbox",
     "sync_runs": "Sync runs",
+    "audit": "Audit log entries",
     "traffic": "Traffic records",
 }
 
@@ -296,6 +297,14 @@ def restore(archive: Archive, con: sqlite3.Connection, settings: db.Settings, ph
                 written.append(str(target))
         except OSError as e:  # the data is restored already: report the file and go on
             failed.append(f"{target}: {e.strerror}")
+    audit.record(
+        con,
+        "backup",
+        "restore",
+        summary["created_at"],
+        f"Restored the backup from {summary['created_at']}",
+        after={"version": summary["version"], "copy_before": str(safety), "secret_files": written, "failed": failed},
+    )
     return {**summary, "safety": safety, "written": written, "failed": failed}
 
 
@@ -356,11 +365,13 @@ def due(settings: db.Settings, at: datetime) -> bool:
 
 
 def run_scheduler(config: Config, stop: threading.Event, tick: float = 60) -> None:
-    """Every ``tick`` seconds, until ``stop`` is set, take the scheduled backup when it is due."""
+    """Every ``tick`` seconds, until ``stop`` is set: prune the audit log past ``audit.days``, and
+    take the scheduled backup when it is due."""
     while not stop.wait(tick):
         con = db.connect(config.database)
         try:
             settings = db.Settings(con, config)
+            audit.prune(con, settings.get("audit.days"))
             if due(settings, datetime.now(UTC)):
                 run(con, settings)
         except Exception:  # keep the schedule alive whatever one run does

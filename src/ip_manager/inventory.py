@@ -6,6 +6,7 @@ import ipaddress
 import sqlite3
 from collections.abc import Iterable, Mapping
 
+from . import audit
 from . import validation as val
 from .db import now
 
@@ -41,12 +42,14 @@ class Inventory:
         values, problems = val.validate_subnet(form, others, self.hosts(subnet_id) if subnet_id else [])
         if val.errors(problems):
             return None, problems
-        ts = now()
+        old = self.subnet(subnet_id) if subnet_id else None
         try:
-            subnet_id = self._write_subnet(values, subnet_id, ts)
+            subnet_id = self._write_subnet(values, subnet_id, now())
         except sqlite3.IntegrityError:
             return None, [val.Problem("name", "Another subnet with this name or CIDR was just saved. Try again.")]
-        return self.subnet(subnet_id), problems
+        subnet = self.subnet(subnet_id)
+        audit.change(self.con, "subnet", "subnet", subnet["name"], old, subnet)
+        return subnet, problems
 
     def _write_subnet(self, values: dict, subnet_id: int | None, ts: str) -> int:
         with self.con:
@@ -69,8 +72,11 @@ class Inventory:
         n = self.con.execute("SELECT COUNT(*) FROM hosts WHERE subnet_id = ?", (subnet_id,)).fetchone()[0]
         if n:
             return f"Move or delete its {n} host(s) first."
+        old = self.subnet(subnet_id)
         with self.con:
             self.con.execute("DELETE FROM subnets WHERE id = ?", (subnet_id,))
+        if old:
+            audit.change(self.con, "subnet", "subnet", old["name"], old, None)
         return None
 
     def check_host(self, form: Mapping, host_id: int | None = None) -> tuple[dict, list[val.Problem]]:
@@ -85,12 +91,14 @@ class Inventory:
         values, problems = self.check_host(form, host_id)
         if val.errors(problems):
             return None, problems
-        ts = now()
+        old = self.host(host_id) if host_id else None
         try:
-            host_id = self._write_host(values, host_id, source, source_ref, ts)
+            host_id = self._write_host(values, host_id, source, source_ref, now())
         except sqlite3.IntegrityError:
             return None, [val.Problem("ip", "Another host with this name, IP or MAC was just saved. Try again.")]
-        return self.host(host_id), problems
+        host = self.host(host_id)
+        audit.change(self.con, "host", "host", host["hostname"], old, host)
+        return host, problems
 
     def _write_host(self, values: dict, host_id: int | None, source: str, source_ref: str, ts: str) -> int:
         with self.con:
@@ -114,10 +122,12 @@ class Inventory:
         if not ids:
             return []
         marks = ",".join("?" * len(ids))
-        names = [r[0] for r in self.con.execute(f"SELECT hostname FROM hosts WHERE id IN ({marks})", ids)]  # noqa: S608
+        old = [h for h in map(self.host, dict.fromkeys(ids)) if h]
         with self.con:
             self.con.execute(f"DELETE FROM hosts WHERE id IN ({marks})", ids)  # noqa: S608
-        return names
+        for h in old:
+            audit.change(self.con, "host", "host", h["hostname"], h, None)
+        return [h["hostname"] for h in old]
 
     @staticmethod
     def usage(subnet: Mapping, hosts: list[Mapping]) -> dict:
