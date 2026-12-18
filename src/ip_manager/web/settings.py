@@ -238,6 +238,12 @@ def import_sources():
     problem = problem or _whole_numbers(
         form, {"proxmox.interval": "Scan Proxmox every", "leases.interval": "Scan leases every"}, 0
     )
+
+    def on(key):  # a switch: the locked value, or whether the form ticked it
+        return s.get(key) if s.locked(key) else bool(form.get(key))
+
+    if not problem and on("wifi.enabled") and not on("leases.enabled"):
+        problem = "Read Wi-Fi clients needs router leases on: the clients are read at each lease scan."
     if problem:
         flash(problem, "error")
         return _back("import")

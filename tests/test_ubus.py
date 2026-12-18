@@ -28,7 +28,7 @@ class Rpcd(BaseHTTPRequestHandler):
     denied: set[tuple[str, str]] = set()
     log: list[tuple] = []
 
-    def do_POST(self):  # noqa: N802
+    def do_POST(self):
         if self.path == "/moved":
             self.send_response(302)
             self.send_header("Location", "https://elsewhere.example/ubus")

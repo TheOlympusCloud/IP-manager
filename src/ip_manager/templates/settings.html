@@ -90,7 +90,7 @@
     <div class="field full"><div class="row"><input class="switch" type="checkbox" id="l3" name="leases.ipv6" value="1"{% if s.get('leases.ipv6') %} checked{% endif %}{{ dis('leases.ipv6') }}><label for="l3" class="label">Read IPv6 too{{ lock('leases.ipv6') }}</label></div>
       <span class="hint">DHCPv6 leases from odhcpd and the IPv6 neighbour table, for the inbox and “last seen”, and the router's IPv6 prefixes for subnets that track one. See the IPv6 docs.</span></div>
     <div class="field full"><div class="row"><input class="switch" type="checkbox" id="l4" name="wifi.enabled" value="1"{% if s.get('wifi.enabled') %} checked{% endif %}{{ dis('wifi.enabled') }}><label for="l4" class="label">Read Wi-Fi clients{{ lock('wifi.enabled') }}</label></div>
-      <span class="hint">At each lease scan: the access point, band, network and signal of each device, for the hosts table, the host pages and the <a href="{{ url_for('wifi.page') }}">Wi-Fi page</a>. It also counts for “last seen”. Needs rpcd-mod-iwinfo on the router.</span></div>
+      <span class="hint">At each lease scan: the access point, band, network and signal of each device, for the hosts table, the host pages and the <a href="{{ url_for('wifi.page') }}">Wi-Fi page</a>. It also counts for “last seen”. Needs router leases on, and rpcd-mod-iwinfo on the router.</span></div>
   </div>
   {% if can_edit %}<div><button class="btn btn-primary" type="submit">Save</button></div>{% endif %}
   </form>

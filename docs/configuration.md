@@ -40,7 +40,7 @@ IP Manager reads its settings from four places. The first one that has a value w
 | `leases.enabled` | `IPM_LEASES_ENABLED` | `true` | yes | Read the router's DHCP leases and neighbour table (needs a router) |
 | `leases.interval` | `IPM_LEASES_INTERVAL` | `5` | yes | Minutes between router lease scans; `0` scans only on demand |
 | `leases.ipv6` | `IPM_LEASES_IPV6` | `false` | yes | Also read odhcpd's DHCPv6 leases, the IPv6 neighbour table and the router's IPv6 prefixes at each lease scan, see [IPv6](ipv6.md) |
-| `wifi.enabled` | `IPM_WIFI_ENABLED` | `false` | yes | Also read the devices on the router's Wi-Fi at each lease scan, for the [Wi-Fi view](wifi.md) and "last seen" |
+| `wifi.enabled` | `IPM_WIFI_ENABLED` | `false` | yes | Also read the devices on the router's Wi-Fi at each lease scan, for the [Wi-Fi view](wifi.md) and "last seen". Needs `leases.enabled` |
 | `proxmox.url` | `IPM_PROXMOX_URL` | none | yes | Proxmox API address, `https://<node>:8006`. Empty means no Proxmox import |
 | `proxmox.token_id` | `IPM_PROXMOX_TOKEN_ID` | none | yes | API token ID, `user@realm!name` |
 | `proxmox.token_secret_file` | `IPM_PROXMOX_TOKEN_SECRET_FILE` | `<data_dir>/proxmox-token` | no | File with the API token secret, mode 0600 |

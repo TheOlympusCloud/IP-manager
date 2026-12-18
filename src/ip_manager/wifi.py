@@ -52,13 +52,11 @@ def duration(seconds: int | None) -> str:
     """How long a device has been connected, in its two largest units: 3 h 12 min, 40 s."""
     if seconds is None:
         return ""
-    for i, (unit, size) in enumerate(UNITS):
-        if seconds >= size or size == 1:
-            if size == 1:
-                return f"{seconds} s"
-            small, step = UNITS[i + 1]
+    if seconds < 60:
+        return f"{seconds} s"
+    for (unit, size), (small, step) in zip(UNITS, UNITS[1:], strict=False):
+        if seconds >= size:
             return f"{seconds // size} {unit} {seconds % size // step} {small}"
-    return ""
 
 
 def groups(clients: list[dict]) -> list[dict]:

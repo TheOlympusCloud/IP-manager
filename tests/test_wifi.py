@@ -177,3 +177,10 @@ def test_settings_save_the_transport_and_wifi(client, con, config):
         {"leases.enabled": "1", "leases.interval": "5", "proxmox.interval": "15", "wifi.enabled": "1"},
     )
     assert s.get("wifi.enabled") is True
+
+
+def test_wifi_cannot_be_turned_on_without_router_leases(client, con, config):
+    form = {"leases.interval": "5", "proxmox.interval": "15", "wifi.enabled": "1"}
+    r = client.post("/settings/sources", form, follow_redirects=True)
+    assert "Read Wi-Fi clients needs router leases on" in r.get_data(as_text=True)
+    assert db.Settings(con, config).get("wifi.enabled") is False
