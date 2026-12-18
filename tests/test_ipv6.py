@@ -175,7 +175,7 @@ def test_desired_entries_add_aaaa_records_and_hostids():
             "ipv6_address": "",
         },
     ]
-    assert desired_entries(hosts, "home.arpa") == [
+    assert desired_entries(hosts, "home.arpa", {}) == [
         Entry("dns", "nas.home.arpa", "10.0.10.10"),
         Entry("dns6", "nas.home.arpa", "2001:db8::a"),
         Entry("reservation", "cam", "10.0.10.11", CAM_MAC, hostid="b"),  # prefix unknown: hostid only

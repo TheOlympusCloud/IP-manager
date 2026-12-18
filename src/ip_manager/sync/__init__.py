@@ -201,35 +201,39 @@ def _dhcp_options(x: Mapping) -> dict[str, str]:
     return out | {val.option_code(o): o for o in (x.get("dhcp_options") or "").split()}
 
 
+def _effective(host: Mapping, subnet: Mapping) -> tuple[dict[str, tuple[str, bool]], dict[str, tuple[str, bool]]]:
+    """What a reservation gets, as (value, from the subnet): its lease time, boot file and boot server by field,
+    and its options by code. The host's own value wins, and an option it sets replaces the subnet's same code."""
+    fields = {
+        k: (host.get(k) or subnet.get(k) or "", not host.get(k)) for k in ("dhcp_lease", "dhcp_boot", "dhcp_server")
+    }
+    opts = {c: (o, True) for c, o in _dhcp_options(subnet).items()}
+    return fields, opts | {c: (o, False) for c, o in _dhcp_options(host).items()}
+
+
 def dhcp_extras(host: Mapping, subnet: Mapping) -> dict[str, str]:
-    """A reservation's lease time, DHCP options and boot entry, as ``Entry`` fields. Each field is the host's
-    own value or else its subnet's, and an option the host sets replaces the subnet's for the same code."""
-    boot = host.get("dhcp_boot") or subnet.get("dhcp_boot") or ""
-    server = host.get("dhcp_server") or subnet.get("dhcp_server") or ""
+    """A reservation's lease time, DHCP options and boot entry, as ``Entry`` fields."""
+    fields, opts = _effective(host, subnet)
+    boot, server = fields["dhcp_boot"][0], fields["dhcp_server"][0]
     return {
-        "leasetime": host.get("dhcp_lease") or subnet.get("dhcp_lease") or "",
-        "options": " ".join((_dhcp_options(subnet) | _dhcp_options(host)).values()),
+        "leasetime": fields["dhcp_lease"][0],
+        "options": " ".join(o for o, _ in opts.values()),
         "boot": f"{boot},{server}" if boot and server else boot,
     }
 
 
 def dhcp_rows(host: Mapping, subnet: Mapping) -> list[tuple[str, str, bool]]:
     """What a reservation gets from DHCP besides its address, for its page: (label, value, from the subnet)."""
-    lease = [("Lease time", host["dhcp_lease"] or subnet["dhcp_lease"], not host["dhcp_lease"])]
-    opts = {c: (o, True) for c, o in _dhcp_options(subnet).items()}
-    opts |= {c: (o, False) for c, o in _dhcp_options(host).items()}
-    rows = []
+    fields, opts = _effective(host, subnet)
+    rows = [("Lease time", *fields["dhcp_lease"])]
     for code, (o, inherited) in opts.items():
         label = {"3": "Gateway", "6": "DNS servers"}.get(code, f"Option {code}")
         rows.append((label, o.partition(",")[2] or "none", inherited))
-    boot = [
-        (label, host[k] or subnet[k], not host[k])
-        for k, label in (("dhcp_boot", "Boot file"), ("dhcp_server", "Boot server"))
-    ]
-    return [r for r in lease + rows + boot if r[1]]
+    rows += [("Boot file", *fields["dhcp_boot"]), ("Boot server", *fields["dhcp_server"])]
+    return [r for r in rows if r[1]]
 
 
-def desired_entries(hosts: list[Mapping], domain: str, subnets: Mapping[int, Mapping] | None = None) -> list[Entry]:
+def desired_entries(hosts: list[Mapping], domain: str, subnets: Mapping[int, Mapping]) -> list[Entry]:
     """A host's IPv6 record needs its subnet's prefix; a reservation's ``hostid`` does not, so DHCPv6
     keeps handing out the same interface ID while a tracked prefix is unknown. ``subnets`` (by id) give
     the defaults of their reservations' DHCP options."""
@@ -238,7 +242,7 @@ def desired_entries(hosts: list[Mapping], domain: str, subnets: Mapping[int, Map
         fqdn = f"{h['hostname']}.{domain}"
         if h["type"] == "reservation":
             hostid = val.hostid(h["ipv6"]) if h.get("ipv6") else ""
-            extras = dhcp_extras(h, (subnets or {}).get(h.get("subnet_id"), {}))
+            extras = dhcp_extras(h, subnets.get(h.get("subnet_id"), {}))
             out.append(Entry("reservation", h["hostname"], h["ip"], h["mac"], hostid=hostid, **extras))
         else:
             out.append(Entry("dns", fqdn, h["ip"]))

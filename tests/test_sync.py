@@ -37,7 +37,7 @@ def test_desired_entries_and_diff():
         {"hostname": "nas", "ip": "10.0.10.10", "type": "static", "mac": None},
         {"hostname": "cam", "ip": "10.0.10.11", "type": "reservation", "mac": "aa:bb:cc:00:00:02"},
     ]
-    want = desired_entries(hosts, "home.arpa")
+    want = desired_entries(hosts, "home.arpa", {})
     assert want == [
         Entry("dns", "nas.home.arpa", "10.0.10.10"),
         Entry("reservation", "cam", "10.0.10.11", "aa:bb:cc:00:00:02"),
@@ -69,7 +69,7 @@ def test_aliases_become_cnames_to_the_host_and_clash_by_name_only():
         {"hostname": "nas", "ip": "10.0.10.10", "type": "static", "mac": None, "aliases": "media,tv"},
         {"hostname": "cam", "ip": "10.0.10.11", "type": "reservation", "mac": "aa:bb:cc:00:00:02", "aliases": "door"},
     ]
-    want = desired_entries(hosts, "home.arpa")
+    want = desired_entries(hosts, "home.arpa", {})
     assert [e for e in want if e.kind == "cname"] == [
         Entry("cname", "door.home.arpa", "", target="cam.home.arpa"),
         Entry("cname", "media.home.arpa", "", target="nas.home.arpa"),
