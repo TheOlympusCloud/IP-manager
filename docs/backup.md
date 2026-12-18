@@ -118,11 +118,10 @@ It asks for the passphrase when the backup holds keys (press Enter to keep the c
 script, pass it on standard input with `--passphrase-stdin` and confirm with `--yes`. The command runs
 as the service user, so the file must be readable by `ip-manager`.
 
-Everyone signs in again afterwards, with an account from the backup, and makes new [API tokens](api.md#tokens):
-the backup cannot know which of its tokens were revoked after it was made, so a restore revokes them
-all. After keys and secrets were
-restored, run `systemctl restart ip-manager` so the service uses the restored session key and API
-token.
+Everyone signs in again afterwards, with an account from the backup, and makes new
+[API tokens](api.md#tokens): the backup cannot know which of its tokens were revoked after it was
+made, so a restore revokes them all. After keys and secrets were restored, run
+`systemctl restart ip-manager` so the service uses the restored session key and API token.
 
 ### Versions
 

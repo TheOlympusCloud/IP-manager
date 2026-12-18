@@ -1,7 +1,7 @@
 # REST API
 
 Everything the pages do with subnets, hosts, DNS aliases, the inbox and the router sync can be done
-by a script, Ansible, Terraform or Home Assistant, as JSON under `/api/v1`. Changes go through the
+by a script, Ansible or Home Assistant, as JSON under `/api/v1`. Changes go through the
 same checks as the pages, land in the [audit log](audit-log.md) under the token's user, and wait on
 the Sync page like any other change.
 

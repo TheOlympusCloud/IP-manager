@@ -39,7 +39,7 @@ subnets and hosts, and writes them to the router's DHCP and DNS.
   if you want them, encrypted with a passphrase. Download it, or let the app write one on a schedule
   to a folder, keeping the newest few. A restore from the Settings page or the command line shows
   what it would change first and keeps a copy of the data it replaces.
-- **REST API** (`/api/v1`) for scripts, Ansible, Terraform or Home Assistant: subnets, hosts, DNS
+- **REST API** (`/api/v1`) for scripts, Ansible or Home Assistant: subnets, hosts, DNS
   aliases, inbox decisions and sync (preview, dry run, apply), with the same checks as the pages and an
   OpenAPI description. Each user makes their own **API tokens** with scopes (read, write, sync) and an
   expiry; they are shown once, stored as hashes, revocable, and in the audit log. Wrong tokens are
