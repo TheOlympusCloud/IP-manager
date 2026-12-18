@@ -21,7 +21,7 @@ def host(con, hostname):
 
 
 def test_new_device_waits_with_a_suggestion(con, servers):
-    assert Inbox(con).record("lease", Report([PHONE])) == 1
+    assert Inbox(con).record("lease", Report([PHONE])) == [PHONE]
     [d] = pending(con)
     assert (d["mac"], d["ip"], d["name"]) == (PHONE.mac, "10.0.10.231", "Phone_Kitchen")
     s = d["suggestion"]
@@ -33,7 +33,7 @@ def test_new_device_waits_with_a_suggestion(con, servers):
         "reservation",
     )
     assert s["ok"] and s["duplicate"] is None
-    assert Inbox(con).record("lease", Report([PHONE])) == 0  # already waiting
+    assert Inbox(con).record("lease", Report([PHONE])) == []  # already waiting
 
 
 def test_known_mac_is_not_offered(con, inv, servers):

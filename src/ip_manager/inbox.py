@@ -9,7 +9,8 @@
   without ever deleting or changing them;
 - sets "last seen" on hosts the router heard from.
 
-A device is known when a host has its source reference or its MAC address.
+A device is known when a host has its source reference or its MAC address. ``scan`` also
+sends the notifications for new devices and for hosts that went offline or came back.
 """
 
 from __future__ import annotations
@@ -21,12 +22,13 @@ import threading
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 
-from . import db, sources
+from . import db, notify, sources
 from . import validation as val
 from .config import Config
 from .db import Settings, now
 from .inventory import Inventory
-from .sources import Report, SourceError
+from .notify import Message
+from .sources import Device, Report, SourceError
 from .sync import AdapterError, RouterAdapter
 
 log = logging.getLogger(__name__)
@@ -44,6 +46,14 @@ def subnet_of(ip: str, subnets: list[dict]) -> dict | None:
     except ValueError:
         return None
     return next((s for s in subnets if addr in val.network(s)), None)
+
+
+def mark_online(hosts: list[dict], minutes: int, at: datetime | None = None) -> list[dict]:
+    """Set ``online`` on each host: heard from within ``minutes`` before ``at`` (default now)."""
+    since = ((at or datetime.now(UTC)) - timedelta(minutes=minutes)).isoformat(timespec="seconds")
+    for h in hosts:
+        h["online"] = bool(h["last_seen"] and h["last_seen"] >= since)  # same ISO format, so strings compare
+    return hosts
 
 
 def suggest(d: Mapping, subnets: list[dict], hosts: list[dict]) -> dict:
@@ -84,8 +94,8 @@ class Inbox:
         self.con = con
         self.inv = Inventory(con)
 
-    def record(self, source: str, report: Report, ts: str | None = None) -> int:
-        """Store one successful scan of ``source``. Returns how many devices are new in the inbox."""
+    def record(self, source: str, report: Report, ts: str | None = None) -> list[Device]:
+        """Store one successful scan of ``source``. Returns the devices that are new in the inbox."""
         ts = ts or now()
         tracks = _tracks_removal(source)
         hosts = [dict(r) for r in self.con.execute("SELECT id, mac, source_ref FROM hosts")]
@@ -98,7 +108,7 @@ class Inbox:
         reported = {f"{source}:{d.ref}" for d in report.devices}
         confirmed: set[int] = set()  # linked hosts this report shows are still there
         waiting: set[str] = set()
-        new = 0
+        new: list[Device] = []
         with self.con:
             for d in report.devices:
                 ref = f"{source}:{d.ref}"
@@ -119,7 +129,8 @@ class Inbox:
                         confirmed.add(host["id"])
                     self.con.execute("DELETE FROM discoveries WHERE source = ? AND ref = ?", (source, d.ref))
                     continue
-                new += d.ref not in before
+                if d.ref not in before:
+                    new.append(d)
                 waiting.add(d.ref)
                 # A failed lookup (a Proxmox node that is down) reports no MAC or IP: keep the last known ones.
                 self.con.execute(
@@ -256,7 +267,11 @@ def scan(
                 continue
             try:
                 report = kind.make(settings, adapter).scan()
-                result = {"ok": True, "found": len(report.devices), "new": Inbox(con).record(name, report)}
+                new = Inbox(con).record(name, report)
+                result = {"ok": True, "found": len(report.devices), "new": len(new)}
+                notify_new(con, settings, kind.label, new)
+                if kind.reports_seen:
+                    notify_presence(con, settings)
             except (SourceError, AdapterError) as e:
                 result = {"ok": False, "error": str(e)}
             except Exception as e:  # a bug in one source must not break the page or the other sources
@@ -267,6 +282,52 @@ def scan(
         return results
     finally:
         _lock.release()
+
+
+def notify_new(con: sqlite3.Connection, settings: Settings, source: str, devices: list[Device]) -> None:
+    """One message per scan: the device, or the list when there are several (the first scan finds them all)."""
+    if not devices:
+        return
+
+    def line(d: Device) -> str:
+        return " · ".join(x for x in (d.name or "no name", d.ip, d.mac, d.label) if x)
+
+    if len(devices) == 1:
+        d = devices[0]
+        title, key = f"New device: {d.name or d.mac or d.ref}", f"device:{d.mac or source + ':' + d.ref}"
+    else:
+        title, key = f"{len(devices)} new devices", ""
+    shown = [line(d) for d in devices[:10]] + ([f"and {len(devices) - 10} more"] if len(devices) > 10 else [])
+    body = "\n".join(shown) + f"\nFound by {source}. Approve or ignore in the inbox."
+    data = {"source": source, "devices": [{"mac": d.mac, "ip": d.ip, "name": d.name} for d in devices]}
+    notify.emit(con, settings, Message("new_device", title, body, key, data=data))
+
+
+def notify_presence(con: sqlite3.Connection, settings: Settings, at: datetime | None = None) -> None:
+    """Compare which hosts are online with the last check and send a message for each change.
+
+    Runs after a source that sets "last seen" scanned successfully, so a router that cannot be
+    reached does not make every host look offline. The first check only takes note.
+    """
+    at = at or datetime.now(UTC)
+    tag = settings.get("notify.watch_tag")
+    hosts = [h for h in Inventory(con).hosts() if not tag or tag in h["tags"].split(",")]
+    mark_online(hosts, settings.get("offline_after"), at)
+    before = settings.state("notify.online")
+    settings.set_state("notify.online", {str(h["id"]): h["online"] for h in hosts})
+    for h in hosts if before is not None else []:
+        if before.get(str(h["id"]), h["online"]) == h["online"]:
+            continue  # unchanged, or not watched at the last check
+        where = f"{h['ip']} in {h['subnet_name']}"
+        if h["online"]:
+            msg = Message("presence", f"{h['hostname']} is back online", f"{where}.", f"online:{h['id']}")
+        else:
+            seen = (
+                datetime.fromisoformat(h["last_seen"]).astimezone().strftime("%d %b, %H:%M") if h["last_seen"] else ""
+            )
+            body = f"{where}. Last seen {seen or 'never'}."
+            msg = Message("presence", f"{h['hostname']} is offline", body, f"offline:{h['id']}", high=True)
+        notify.emit(con, settings, msg, at)
 
 
 def due(settings: Settings, at: datetime) -> list[str]:

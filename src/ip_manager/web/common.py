@@ -5,12 +5,11 @@ from __future__ import annotations
 import logging
 import secrets
 import threading
-from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from flask import current_app, g
 
-from .. import db, export
+from .. import db, export, inbox
 from ..config import Config, write_private
 from ..inventory import Inventory
 from ..sync import Syncer
@@ -47,10 +46,7 @@ def syncer() -> Syncer:
 
 def mark_online(hosts: list[dict]) -> list[dict]:
     """Set ``online`` on each host: heard from within the last ``offline_after`` minutes."""
-    since = (datetime.now(UTC) - timedelta(minutes=settings().get("offline_after"))).isoformat(timespec="seconds")
-    for h in hosts:
-        h["online"] = bool(h["last_seen"] and h["last_seen"] >= since)  # same ISO format, so strings compare
-    return hosts
+    return inbox.mark_online(hosts, settings().get("offline_after"))
 
 
 def changed(message: str) -> None:

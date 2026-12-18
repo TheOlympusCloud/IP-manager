@@ -15,6 +15,9 @@ MAC, and ``WAN`` for the internet link. Each delta is spread over the minutes it
 and added to the per-minute, hourly and daily rows at once, so downsampling needs no
 separate job; each resolution is pruned after its own number of days. Devices are
 matched to hosts when the data is read, so history follows a device into the inventory.
+
+After each reading, a device that moved more than ``notify.spike_mbps`` (and, when
+``notify.spike_factor`` is set, that many times its usual rate) gets a spike notification.
 """
 
 from __future__ import annotations
@@ -27,16 +30,18 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import NamedTuple
 
-from . import db
+from . import db, notify
 from .config import Config
 from .db import Settings
 from .inbox import subnet_of
+from .inventory import Inventory
 from .sync import AdapterError, RouterAdapter, Traffic, Unsupported, make_adapter
 
 log = logging.getLogger(__name__)
 STEPS = {60: "telemetry.minute_days", 3600: "telemetry.hourly_days", 86400: "telemetry.daily_days"}
 WAN = "wan"
 MIN_INTERVAL = 10
+BASELINE_DAYS = 7  # a device's usual rate is its average over the hours it was active in this many days
 
 
 class Range(NamedTuple):
@@ -142,6 +147,8 @@ def poll(con: sqlite3.Connection, settings: Settings, adapter: RouterAdapter | N
                 store(con, moved, before["at"], at)
             settings.set_state("telemetry.baseline", baseline)  # commits the rows too: one transaction
             prune(con, settings, at)
+            if moved:
+                spikes(con, settings, moved, before["at"], at)
             status = {"ok": True, "devices": len(reading.counters), "wan": reading.wan is not None}
         except AdapterError as e:
             status = {"ok": False, "unsupported": isinstance(e, Unsupported), "error": str(e)}
@@ -154,6 +161,43 @@ def poll(con: sqlite3.Connection, settings: Settings, adapter: RouterAdapter | N
         return status
     finally:
         _lock.release()
+
+
+def usual_rate(con: sqlite3.Connection, dev: str, before: float) -> float:
+    """A device's average bits per second over the hours it moved data in the BASELINE_DAYS before
+    the hour ``before`` falls in; 0 when it has no history."""
+    hour = int(before) - int(before) % 3600
+    total, hours = con.execute(
+        "SELECT SUM(rx + tx), COUNT(*) FROM traffic WHERE step = 3600 AND dev = ? AND at >= ? AND at < ?",
+        (dev, hour - BASELINE_DAYS * 86400, hour),
+    ).fetchone()
+    return total * 8 / (hours * 3600) if hours else 0.0
+
+
+def spikes(con: sqlite3.Connection, settings: Settings, moved: dict, t0: float, t1: float) -> None:
+    """Send a traffic spike notification for every device whose rate between ``t0`` and ``t1`` is too high."""
+    limit, factor = settings.get("notify.spike_mbps") * 1e6, settings.get("notify.spike_factor")
+    if not limit or t1 <= t0:
+        return
+    owner = None
+    for dev, (ip, rx, tx) in moved.items():
+        rate = (rx + tx) * 8 / (t1 - t0)
+        if dev == WAN or rate <= limit:
+            continue
+        usual = usual_rate(con, dev, t1) if factor else 0
+        if usual and rate < factor * usual:
+            continue
+        owner = owner or Owners(Inventory(con).hosts())
+        host = owner(dev, ip)
+        name = host["hostname"] if host else ip or dev
+        body = f"{rate / 1e6:.1f} Mbit/s over the last {round(t1 - t0)} s: {rx * 8 / (t1 - t0) / 1e6:.1f} down, "
+        body += f"{tx * 8 / (t1 - t0) / 1e6:.1f} up."
+        if usual:
+            body += f" Usually {usual / 1e6:.1f} Mbit/s."
+        data = {"device": dev, "ip": ip, "host": host["hostname"] if host else None, "bits_per_second": round(rate)}
+        notify.emit(
+            con, settings, notify.Message("traffic_spike", f"Traffic spike: {name}", body, f"spike:{dev}", data=data)
+        )
 
 
 def delete_all(con: sqlite3.Connection, settings: Settings) -> None:

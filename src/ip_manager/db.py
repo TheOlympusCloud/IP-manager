@@ -102,6 +102,32 @@ MIGRATIONS = [
         PRIMARY KEY (step, at, dev)
     ) WITHOUT ROWID;
     """,
+    # Notification channels and every attempt to send to them (see ip_manager.notify).
+    """
+    CREATE TABLE notify_channels (
+        id INTEGER PRIMARY KEY,
+        name TEXT NOT NULL UNIQUE,
+        kind TEXT NOT NULL,
+        enabled INTEGER NOT NULL DEFAULT 1,
+        params TEXT NOT NULL DEFAULT '{}',
+        events TEXT NOT NULL DEFAULT '[]',
+        created_at TEXT NOT NULL
+    );
+    CREATE TABLE notifications (
+        id INTEGER PRIMARY KEY,
+        at TEXT NOT NULL,
+        event TEXT NOT NULL,
+        key TEXT NOT NULL DEFAULT '',
+        channel_id INTEGER REFERENCES notify_channels(id) ON DELETE SET NULL,
+        channel TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('sent', 'failed', 'skipped')),
+        title TEXT NOT NULL,
+        body TEXT NOT NULL DEFAULT '',
+        note TEXT NOT NULL DEFAULT ''
+    );
+    CREATE INDEX notifications_channel ON notifications(channel_id, at);
+    CREATE INDEX notifications_at ON notifications(at);
+    """,
 ]
 
 

@@ -48,6 +48,7 @@ class Kind:
     make: Callable[[Settings, RouterAdapter | None], Source]  # build it for a scan; may raise SourceError
     interval: str  # settings key: minutes between scheduled scans, 0 for on demand only
     tracks_removal: bool = False  # a device missing from a full report was deleted: flag its host
+    reports_seen: bool = False  # its reports set "last seen", so a scan is when hosts go offline or come back
 
 
 class RouterLeases(Source):
@@ -78,5 +79,6 @@ SOURCES: dict[str, Kind] = {
         lambda s: bool(s.get("leases.enabled") and s.get("router.host")),
         lambda s, adapter: RouterLeases(adapter or make_adapter(s)),
         "leases.interval",
+        reports_seen=True,
     ),
 }

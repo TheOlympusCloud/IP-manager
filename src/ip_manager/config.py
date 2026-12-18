@@ -72,6 +72,24 @@ FIELDS: dict[str, Field] = {
     "telemetry.hourly_days": Field(30, int, ui=True, help="Days to keep hourly traffic totals"),
     "telemetry.daily_days": Field(365, int, ui=True, help="Days to keep daily traffic totals"),
     "api_token_file": Field("", str, help="File with the token for the read-only traffic API; or IPM_API_TOKEN"),
+    "notify.cooldown": Field(
+        60, int, ui=True, help="Minutes before the same event about the same thing goes out again on a channel"
+    ),
+    "notify.max_per_hour": Field(20, int, ui=True, help="Most messages one channel sends in an hour"),
+    "notify.quiet_start": Field("", str, ui=True, help="Start of quiet hours, HH:MM server time; empty means none"),
+    "notify.quiet_end": Field("", str, ui=True, help="End of quiet hours, HH:MM server time"),
+    "notify.watch_tag": Field(
+        "", str, ui=True, help="Offline and back-online alerts only for hosts with this tag; empty means every host"
+    ),
+    "notify.spike_mbps": Field(
+        100, int, ui=True, help="A host moving more than this many Mbit/s (down plus up) is a spike; 0 turns it off"
+    ),
+    "notify.spike_factor": Field(
+        0, int, ui=True, help="A spike must also be this many times the host's usual rate; 0 ignores the usual rate"
+    ),
+    "notify.history_days": Field(30, int, ui=True, help="Days to keep the notification history"),
+    "notify.timeout": Field(10, int, help="Seconds to wait for a channel to answer"),
+    "notify.secret_dir": Field("", str, help="Folder with one secret file per channel name; default <data_dir>/notify"),
     "git_export.enabled": Field(False, bool, ui=True, help="Commit a YAML export after every change"),
     "git_export.path": Field("", str, ui=True, help="Local git repository; default <data_dir>/export"),
     "git_export.branch": Field("main", str, ui=True, help="Branch to commit to"),

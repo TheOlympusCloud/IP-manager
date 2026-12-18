@@ -18,6 +18,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+from .. import notify
 from ..config import write_private
 from ..db import Settings, now
 
@@ -225,6 +226,9 @@ class Syncer:
             self._adapter = make_adapter(self.settings)
         return self._adapter
 
+    def router_name(self) -> str:
+        return self.settings.get("router.name") or self.settings.get("router.host") or "router"
+
     def desired(self) -> list[Entry]:
         return desired_entries(self.inventory.hosts(), self.settings.get("domain"))
 
@@ -311,7 +315,15 @@ class Syncer:
             result, error = "failed", str(e)
             if not e.changed:
                 error += " · nothing was changed on the router"
-        return self._record(started, t0, actor, dry_run, result, changes, raw, steps, desired, backup, error)
+        run_id = self._record(started, t0, actor, dry_run, result, changes, raw, steps, desired, backup, error)
+        if result == "failed":
+            router = self.router_name()
+            what = "Dry run" if dry_run else "Apply"
+            body = f"{what} started by {actor}: {error}"
+            data = {"run": run_id, "router": router, "dry_run": dry_run, "actor": actor, "error": error}
+            msg = notify.Message("sync_failed", f"Sync with {router} failed", body, f"sync:{router}", True, data)
+            notify.emit(self.con, self.settings, msg)
+        return run_id
 
     def _save_backup(self, text: str) -> str:
         path = Path(self.settings.get("data_dir")).resolve() / "backups"
@@ -324,7 +336,7 @@ class Syncer:
             {"op": c.op, "old": asdict(c.old) if c.old else None, "new": asdict(c.new) if c.new else None}
             for c in changes
         ]
-        router = self.settings.get("router.name") or self.settings.get("router.host") or "router"
+        router = self.router_name()
         with self.con:
             return self.con.execute(
                 "INSERT INTO sync_runs (router, kind, result, actor, started_at, duration, changes, summary, diff,"
