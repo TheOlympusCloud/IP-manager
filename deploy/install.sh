@@ -31,6 +31,18 @@ fi
 install -d -m 0700 -o "$APP_USER" -g "$APP_USER" "$DATA_DIR" "$DATA_DIR/ssh"
 install -d -m 0755 "$CONF_DIR"
 
+# Uptime checks ping without root or capabilities, through ICMP echo sockets, which the kernel
+# allows to the groups in net.ipv4.ping_group_range. Where that is closed ("1 0", as in an
+# unprivileged LXC), open it to the service's group only; a wider range is left alone.
+PING_CONF=/etc/sysctl.d/60-ip-manager-ping.conf
+read -r PING_LOW PING_HIGH </proc/sys/net/ipv4/ping_group_range || true
+if [ -f "$PING_CONF" ] || [ "${PING_LOW:-1}" -gt "${PING_HIGH:-0}" ]; then
+    APP_GID=$(id -g "$APP_USER")
+    echo "net.ipv4.ping_group_range = $APP_GID $APP_GID" >"$PING_CONF"
+    sysctl -q -p "$PING_CONF" ||
+        echo "Could not allow ping for $APP_USER: uptime checks can still use TCP ports (docs/uptime.md)." >&2
+fi
+
 echo "Installing the app into $PREFIX/venv..."
 python3 -m venv "$PREFIX/venv"
 "$PREFIX/venv/bin/pip" install --quiet --upgrade pip
