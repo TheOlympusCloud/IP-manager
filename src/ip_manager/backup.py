@@ -291,15 +291,15 @@ def restore(archive: Archive, con: sqlite3.Connection, settings: db.Settings, ph
             safety = write(con, settings, suffix="-pre-restore")
         except (BackupError, OSError) as e:
             raise BackupError(f"No copy of the current data could be written, so nothing was restored. {e}") from e
-        top = _top_session(con)
         try:
             old.backup(con)
         except sqlite3.Error as e:
             raise BackupError(f"Restoring the database failed: {e}. The data before is in {safety}.") from e
-    # Sign everyone out. A session holds a user ID and a version, and that ID may be someone else in the
-    # backup: give every user a version above any a session can hold, from before or from the backup.
-    with con:
-        con.execute("UPDATE users SET session_version = ?", (max(top, _top_session(con)) + 1,))
+    with con:  # sign everyone out: a session's user ID may be someone else in the backup
+        ids = [r[0] for r in con.execute("SELECT id FROM users")]
+        con.executemany(
+            "UPDATE users SET session_version = ? WHERE id = ?", [(auth.new_session_version(), i) for i in ids]
+        )
     written, failed = [], []
     for name, body in secrets.items():
         target = _target(settings.config, name)
@@ -317,10 +317,6 @@ def restore(archive: Archive, con: sqlite3.Connection, settings: db.Settings, ph
     }
     audit.record(con, "backup", "restore", made, f"Restored the backup from {made}", after=after)
     return {"created_at": made, "safety": safety, "written": written, "failed": failed}
-
-
-def _top_session(con: sqlite3.Connection) -> int:
-    return con.execute("SELECT COALESCE(MAX(session_version), 0) FROM users").fetchone()[0]
 
 
 def scheduled_passphrase(settings: db.Settings) -> str:

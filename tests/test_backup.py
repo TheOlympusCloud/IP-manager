@@ -340,19 +340,46 @@ def test_restore_from_the_page(tmp_path, app, client, con, inv, servers, config)
     assert hashlib.sha256(data).hexdigest() == sha
 
 
-def test_a_session_cannot_become_the_backups_user_with_its_id(app, client, con, config):
-    users = auth.Users(con)
-    bob = users.add("bob", PASSWORD, "admin")
-    data = backup.create(con, config)  # bob: an admin, session version 1
-    users.delete(bob["id"])
-    carol = users.add("carol", PASSWORD, "viewer")  # gets bob's ID
-    users.set_password(carol["id"], PASSWORD)  # version 2: one above bob's
-    assert carol["id"] == bob["id"]
+def versions(con, **by_name):
+    """Pin users' session versions to small numbers, as a database from before random versions has."""
+    with con:
+        for name, v in by_name.items():
+            con.execute("UPDATE users SET session_version = ? WHERE username = ?", (v, name))
+
+
+def signed_in(app, username):
     c = Client(app.test_client())
     c.get("/login")
-    c.post("/login", {"username": "carol", "password": PASSWORD})
+    c.post("/login", {"username": username, "password": PASSWORD})
+    return c
+
+
+@pytest.mark.parametrize("delete_carol", [False, True])
+def test_no_session_from_before_a_restore_becomes_the_backups_user(app, con, config, delete_carol):
+    users = auth.Users(con)
+    users.add("admin", PASSWORD)
+    bob = users.add("bob", PASSWORD, "admin")
+    versions(con, admin=3, bob=1)
+    data = backup.create(con, config)
+    users.delete(bob["id"])
+    carol = users.add("carol", PASSWORD, "viewer")
+    assert carol["id"] == bob["id"]  # SQLite gives the newest ID again
+    versions(con, carol=2)  # one above bob's in the backup, below the admin's
+    c = signed_in(app, "carol")
+    if delete_carol:
+        users.delete(carol["id"])  # then nothing in the table remembers her session's version
     backup.restore(backup.read(data), con, db.Settings(con, config))
     assert c.get("/settings").status_code == 302, "carol is signed out, not signed in as bob"
+
+
+def test_a_restore_gives_unpredictable_session_versions(con, config, settings):
+    bob = auth.Users(con).add("bob", PASSWORD, "admin")
+    archive = backup.read(backup.create(con, config))
+    seen = set()
+    for _ in range(2):
+        backup.restore(archive, con, settings)
+        seen.add(auth.Users(con).get(bob["id"])["session_version"])
+    assert len(seen) == 2 and bob["session_version"] not in seen
 
 
 def test_cancel_drops_the_uploaded_backup(tmp_path, client, con, config):
