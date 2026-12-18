@@ -146,6 +146,15 @@ def test_restore_replaces_the_data_after_keeping_a_copy(tmp_path, con, inv, serv
     other.close()
 
 
+def test_restore_stops_when_no_copy_of_the_data_can_be_written(con, inv, servers, config, settings):
+    archive = backup.read(backup.create(con, config))
+    inv.save_host({**TV, "subnet_id": servers["id"]})
+    settings.set("backup.secrets", True)  # with no passphrase anywhere
+    with pytest.raises(BackupError, match="so nothing was restored. Backups include the keys"):
+        backup.restore(archive, con, settings)
+    assert [h["hostname"] for h in inv.hosts()] == ["tv"]
+
+
 def test_restore_upgrades_a_backup_from_an_older_version(tmp_path, monkeypatch, con, config, settings):
     old = sqlite3.connect(tmp_path / "old.db")
     with monkeypatch.context() as m:
@@ -329,6 +338,21 @@ def test_restore_from_the_page(tmp_path, app, client, con, inv, servers, config)
     assert inv.hosts() == [] and not (tmp_path / "restore-upload.tar.gz").exists()
     assert other.get("/hosts").status_code == 302, "every session is signed out"
     assert hashlib.sha256(data).hexdigest() == sha
+
+
+def test_a_session_cannot_become_the_backups_user_with_its_id(app, client, con, config):
+    users = auth.Users(con)
+    bob = users.add("bob", PASSWORD, "admin")
+    data = backup.create(con, config)  # bob: an admin, session version 1
+    users.delete(bob["id"])
+    carol = users.add("carol", PASSWORD, "viewer")  # gets bob's ID
+    users.set_password(carol["id"], PASSWORD)  # version 2: one above bob's
+    assert carol["id"] == bob["id"]
+    c = Client(app.test_client())
+    c.get("/login")
+    c.post("/login", {"username": "carol", "password": PASSWORD})
+    backup.restore(backup.read(data), con, db.Settings(con, config))
+    assert c.get("/settings").status_code == 302, "carol is signed out, not signed in as bob"
 
 
 def test_cancel_drops_the_uploaded_backup(tmp_path, client, con, config):

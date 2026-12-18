@@ -96,7 +96,9 @@ Then set the folder to `/mnt/backup`. An NFS or SMB mount works the same way.
 
 A restore replaces **all** the app's data with the backup's. It always shows what it would change
 first, and before it changes anything it writes a copy of the current data to the backup folder as
-`ip-manager-…-pre-restore.tar.gz`. Restoring that copy undoes the restore.
+`ip-manager-…-pre-restore.tar.gz`. Restoring that copy undoes the restore. It holds the current keys
+and secrets only when scheduled backups include them (`backup.secrets`); otherwise keys restored with
+the passphrase replace the current ones for good. If no copy can be written, nothing is restored.
 
 **From Settings** (admins): *Restore*, choose the file, and give the passphrase if you also want the
 keys and secrets back. *Check the backup* opens a page with the counts before and after (hosts,
