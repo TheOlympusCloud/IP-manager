@@ -145,6 +145,12 @@ def test_suggestion_uses_the_most_specific_subnet(con, inv, servers):
     assert (s["subnet_id"], s["ip"], s["ok"]) == (low["id"], "10.0.10.3", True)
 
 
+def test_pool_label_counts_the_pools_around_the_subnet(con, inv, servers):
+    inv.save_subnet({"name": "Top", "cidr": "10.0.10.192/26"})
+    Inbox(con).record("lease", Report([PHONE]))  # 10.0.10.231 is in Top, inside the Servers pool
+    assert pending(con)[0]["in_pool"]
+
+
 def test_hostname_clash_is_a_possible_duplicate(con, inv, servers):
     nas, _ = inv.save_host(
         {

@@ -165,8 +165,9 @@ class Inbox:
         rows = self.grouped("pending")
         subnets, hosts = self.inv.subnets(), self.inv.hosts()
         for r in rows:
-            r["subnet"] = val.subnet_of(r["ip"], subnets)
-            r["in_pool"] = bool(r["subnet"] and val.in_pool(r["subnet"], r["ip"]))
+            holders = val.containing(r["ip"], subnets)
+            r["subnet"] = holders[0] if holders else None
+            r["in_pool"] = any(val.in_pool(s, r["ip"]) for s in holders)
             r["suggestion"] = suggest(r, subnets, hosts)
         return sorted(rows, key=lambda r: (r["first_seen"], r["id"]), reverse=True)
 
