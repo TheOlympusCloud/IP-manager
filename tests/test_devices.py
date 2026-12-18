@@ -1,6 +1,7 @@
 import os
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 import pytest
 from conftest import make_config
@@ -66,6 +67,17 @@ def test_a_bad_source_leaves_the_old_list(csvs, tmp_path):
     with pytest.raises(ValueError, match="not an IEEE registry CSV"):
         devices.update([csvs[0], str(tmp_path / "page.html")], path)
     assert path.read_text() == before
+
+
+def test_a_failed_write_leaves_no_temporary_file(csvs, tmp_path, monkeypatch):
+    def disk_full(self, *args, **kwargs):
+        self.open("w").close()  # created, then the disk fills up
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(Path, "write_text", disk_full)
+    with pytest.raises(OSError, match="No space left"):
+        devices.update(csvs, tmp_path / "oui.tsv")
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["mam.csv", "oui.csv", "oui36.csv"]
 
 
 class Registry(BaseHTTPRequestHandler):

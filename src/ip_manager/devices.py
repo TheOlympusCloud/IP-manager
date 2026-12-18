@@ -159,6 +159,9 @@ def update(sources: list[str], path: Path) -> int:
     ]
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    os.replace(tmp, path)  # the server never reads half a file
+    try:
+        tmp.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        os.replace(tmp, path)  # the server never reads half a file
+    finally:
+        tmp.unlink(missing_ok=True)
     return len(table)
