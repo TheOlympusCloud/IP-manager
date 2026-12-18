@@ -22,7 +22,19 @@ import re
 import shlex
 
 from ..validation import GLOBAL, ULA, normalize_mac
-from . import AdapterError, Counter, Entry, Lease, Leases, RouterAdapter, RouterState, Station, Traffic, Unsupported
+from . import (
+    AdapterError,
+    Counter,
+    Entry,
+    Lease,
+    Leases,
+    Peer,
+    RouterAdapter,
+    RouterState,
+    Station,
+    Traffic,
+    Unsupported,
+)
 
 PREFIX = "ipm_"
 SPLIT = "----ip-manager----"
@@ -60,6 +72,16 @@ WIFI_CMD = (
     'ubus call iwinfo assoclist "{\\"device\\":\\"$d\\"}"; done'
 )
 WAN_NAME = re.compile(r"[A-Za-z0-9_.-]{1,15}")
+NO_WG = "----no-wg----"
+# The kernel's WireGuard peers with their allowed IPs, then each peer's description from
+# /etc/config/network. Only the public_key and description lines leave the router: the file also
+# holds the interfaces' private keys.
+WG_CMD = (
+    f"wg show all allowed-ips 2>/dev/null || echo {NO_WG}; echo {SPLIT}; "
+    "uci -q -X show network | grep -E '^network[.][A-Za-z0-9_]+[.](public_key|description)='; true"
+)
+WG_KEY = re.compile(r"[A-Za-z0-9+/]{42}[AEIMQUYcgkosw480]=")
+NEEDS_WG = "The router has no wg command. Install wireguard-tools under System › Software."
 
 
 def traffic_cmd(wan: str) -> str:
@@ -76,7 +98,7 @@ def traffic_cmd(wan: str) -> str:
 # means it did at some point, and the kernel can keep such entries for hours.
 RECENT = {"REACHABLE", "DELAY", "PROBE"}
 
-_LINE = re.compile(r"^dhcp\.([A-Za-z0-9_]+)(?:\.([A-Za-z0-9_]+))?=(.*)$")
+_LINE = re.compile(r"^([a-z0-9_]+)\.([A-Za-z0-9_]+)(?:\.([A-Za-z0-9_]+))?=(.*)$")
 _SAFE = re.compile(r"^[A-Za-z0-9_.:-]*$")
 
 
@@ -85,14 +107,14 @@ def section_id(entry: Entry) -> str:
     return PREFIX + entry.name.split(".")[0].replace("-", "_") + ("_AAAA" if entry.kind == "dns6" else "")
 
 
-def parse_show(text: str) -> dict[str, dict]:
-    """Parse ``uci -X show dhcp`` into {section id: {'.type': type, option: value or [values]}}."""
+def parse_show(text: str, config: str = "dhcp") -> dict[str, dict]:
+    """Parse ``uci -X show <config>`` into {section id: {'.type': type, option: value or [values]}}."""
     sections: dict[str, dict] = {}
     for line in text.splitlines():
         m = _LINE.match(line.strip())
-        if not m:
+        if not m or m.group(1) != config:
             continue
-        sid, opt, raw = m.groups()
+        sid, opt, raw = m.groups()[1:]
         if opt is None:
             sections[sid] = {".type": raw}
             continue
@@ -282,6 +304,39 @@ def parse_stations(radios: dict[str, tuple[dict, dict]]) -> list[Station]:
     return out
 
 
+def parse_peers(text: str, names: dict[str, str]) -> list[Peer]:
+    """``wg show all allowed-ips`` (interface, public key and allowed IPs per line, tab separated)
+    as peers, named from ``names`` (public key: description). A peer's tunnel address is its first
+    allowed IP that is a single address; a peer with none (a site whose allowed IPs are whole
+    networks) has nothing to name and is left out."""
+    out = []
+    for line in text.splitlines():
+        parts = line.split("\t")
+        if len(parts) != 3 or not WG_KEY.fullmatch(parts[1]):
+            continue
+        ips: dict[int, str] = {}
+        for a in parts[2].split():
+            try:
+                net = ipaddress.ip_network(a, strict=False)
+            except ValueError:
+                continue  # "(none)"
+            if net.num_addresses == 1:
+                ips.setdefault(net.version, str(net.network_address))
+        if ips:
+            out.append(Peer(parts[0], parts[1], names.get(parts[1], ""), ips.get(4, ""), ips.get(6, "")))
+    return out
+
+
+def peer_names(sections: dict[str, dict]) -> dict[str, str]:
+    """Public key: description, from the peer sections of /etc/config/network."""
+    out = {}
+    for sec in sections.values():
+        key, desc = sec.get("public_key"), sec.get("description")
+        if key and desc:
+            out[_first(key)] = " ".join(desc) if isinstance(desc, list) else desc
+    return out
+
+
 def _json(text: str) -> dict:
     """A ubus answer printed by the ubus command; {} when the call printed nothing (it failed)."""
     try:
@@ -392,6 +447,9 @@ class OpenWrtAdapter(RouterAdapter):
     def wifi(self) -> list[Station]:
         return parse_stations(self._wifi_raw())
 
+    def wireguard(self) -> list[Peer]:
+        return parse_peers(*self._wireguard_raw())
+
     def render(self, entries: list[Entry]) -> str:
         blocks = []
         for e in sorted(entries, key=section_id):
@@ -486,6 +544,13 @@ class OpenWrtAdapter(RouterAdapter):
             info, _, assoc = rest.partition(PART + "\n")
             radios[ifname.strip()] = (_json(info), _json(assoc))
         return radios
+
+    def _wireguard_raw(self) -> tuple[str, dict[str, str]]:
+        """``wg show all allowed-ips`` and the peers' descriptions by public key."""
+        wg, _, names = self.t.run(WG_CMD).partition(SPLIT + "\n")
+        if wg.startswith(NO_WG):
+            raise Unsupported(NEEDS_WG)
+        return wg, peer_names(parse_show(names, "network"))
 
 
 NEEDS_IWINFO = "The router lists no Wi-Fi on ubus. Install rpcd-mod-iwinfo under System › Software."
@@ -609,3 +674,11 @@ class OpenWrtUbusAdapter(OpenWrtAdapter):
             d: (self._call("iwinfo", "info", {"device": d}), self._call("iwinfo", "assoclist", {"device": d}))
             for d in got.get("devices") or []
         }
+
+    def _wireguard_raw(self) -> tuple[str, dict[str, str]]:
+        # No names over ubus: they sit in /etc/config/network next to the private keys, and an ACL
+        # that lets the login read that file would let it read those keys too.
+        wg = self._exec("/usr/bin/wg", "show", "all", "allowed-ips", missing=NO_WG)
+        if wg == NO_WG:
+            raise Unsupported(NEEDS_WG)
+        return wg, {}

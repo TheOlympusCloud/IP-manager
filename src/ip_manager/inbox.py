@@ -29,7 +29,7 @@ from .config import Config
 from .db import Settings, now
 from .inventory import Inventory
 from .notify import Message
-from .sources import Device, Report, SourceError
+from .sources import Device, Report, SourceError, discovery
 from .sync import AdapterError, RouterAdapter
 
 log = logging.getLogger(__name__)
@@ -212,14 +212,20 @@ class Inbox:
 
     def pending(self, oui: Path) -> list[dict]:
         """Pending devices, newest first, each with its vendor (from the list at ``oui``, normally
-        ``devices.oui_path(config)``), a guess at its type (``kind``) and its ``suggestion``."""
+        ``devices.oui_path(config)``), what it announced over mDNS or SSDP (``announced``; its name
+        stands in for a missing one), a guess at its type (``kind``) and its ``suggestion``."""
         rows = self.grouped("pending")
         subnets, hosts = self.inv.subnets(), self.inv.hosts()
+        announced = discovery.heard(self.con)
         for r in rows:
+            a = r["announced"] = announced.get(r["ip"])
+            if a and not r["name"]:
+                r["name"] = a["name"] or a["host"]
             r["subnet"] = subnet_of(r["ip"], subnets, r["ipv6"])
             r["in_pool"] = bool(r["subnet"] and r["ip"] and val.in_pool(r["subnet"], r["ip"]))
             r["vendor"] = devices.vendor(r["mac"], oui)
-            r["kind"] = devices.guess(r["name"], r["vendor"], r["source"], r["ref"])
+            hint = " ".join(x for x in (r["name"], a and a["model"]) if x)
+            r["kind"] = devices.guess(hint, r["vendor"], r["source"], r["ref"])
             r["suggestion"] = suggest(r, subnets, hosts)
         return sorted(rows, key=lambda r: (r["first_seen"], r["id"]), reverse=True)
 

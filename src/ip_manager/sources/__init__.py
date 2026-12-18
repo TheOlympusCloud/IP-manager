@@ -8,8 +8,11 @@ Sources register in ``SOURCES``; see docs/import-sources.md.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import os
+import re
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from ..db import Settings
 from ..sync import AdapterError, Lease, RouterAdapter, Station, make_adapter
@@ -37,6 +40,29 @@ class Report:
 
 class SourceError(Exception):
     pass
+
+
+TOKEN = re.compile(r"[A-Za-z0-9._~+/=-]{8,512}")  # what an API key may hold; nothing that breaks a header
+
+
+def secret(
+    settings: Settings, key: str, default_name: str, env_name: str, env: Mapping[str, str] | None = None
+) -> tuple[str, Path]:
+    """A secret from the environment variable ``env_name``, else from the file the setting ``key``
+    names (default <data_dir>/<default_name>); "" when neither has one. Also returns the file's path."""
+    env = os.environ if env is None else env
+    path = Path(settings.get(key) or Path(settings.get("data_dir")) / default_name)
+    value = env.get(env_name, "").strip()
+    if not value:
+        try:
+            value = path.read_text().strip()
+        except FileNotFoundError:
+            pass
+        except OSError as e:
+            raise SourceError(f"Cannot read {path}: {e.strerror}") from e
+    if value and not TOKEN.fullmatch(value):
+        raise SourceError(f"The secret in {env_name if env.get(env_name) else path} has unexpected characters.")
+    return value, path
 
 
 class Source:
@@ -89,10 +115,47 @@ class RouterLeases(Source):
         return report
 
 
+class WireGuardPeers(Source):
+    """The router's WireGuard peers, each with its tunnel address, read through the router adapter."""
+
+    def __init__(self, adapter: RouterAdapter):
+        self.adapter = adapter
+
+    def scan(self) -> Report:
+        try:
+            peers = self.adapter.wireguard()
+        except AdapterError as e:
+            raise SourceError(str(e)) from e
+        return Report(
+            [
+                Device(p.public_key, ip=p.ip, name=p.name, label=f"WireGuard peer on {p.interface}", ipv6=p.ipv6)
+                for p in peers
+            ]
+        )
+
+
 def _proxmox(settings: Settings, adapter: RouterAdapter | None) -> Source:
     from .proxmox import ProxmoxSource
 
     return ProxmoxSource.from_settings(settings)
+
+
+def _docker(settings: Settings, adapter: RouterAdapter | None) -> Source:
+    from .docker import DockerSource
+
+    return DockerSource.from_settings(settings)
+
+
+def _discovery(settings: Settings, adapter: RouterAdapter | None) -> Source:
+    from .discovery import DiscoverySource
+
+    return DiscoverySource(settings)
+
+
+def _tailscale(settings: Settings, adapter: RouterAdapter | None) -> Source:
+    from .tailscale import TailscaleSource
+
+    return TailscaleSource.from_settings(settings)
 
 
 # Keys are stored as hosts.source. When two sources report the same MAC, the inbox shows the first one's.
@@ -105,4 +168,16 @@ SOURCES: dict[str, Kind] = {
         "leases.interval",
         reports_seen=True,
     ),
+    "docker": Kind("Docker", lambda s: bool(s.get("docker.url")), _docker, "docker.interval", tracks_removal=True),
+    "tailscale": Kind(
+        "Tailscale", lambda s: bool(s.get("tailscale.enabled")), _tailscale, "tailscale.interval", tracks_removal=True
+    ),
+    "wireguard": Kind(
+        "WireGuard peers",
+        lambda s: bool(s.get("wireguard.enabled") and s.get("router.host")),
+        lambda s, adapter: WireGuardPeers(adapter or make_adapter(s)),
+        "wireguard.interval",
+        tracks_removal=True,
+    ),
+    "discovery": Kind("mDNS and SSDP", lambda s: bool(s.get("discovery.enabled")), _discovery, "discovery.interval"),
 }

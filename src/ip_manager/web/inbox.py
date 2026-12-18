@@ -58,7 +58,7 @@ def scan_now():
         flash(str(e), "error")
         return back
     if not results:
-        flash("No import source is set up. Connect a router or Proxmox in Settings.", "error")
+        flash("No import source is set up. Connect a router or another source in Settings › Import sources.", "error")
     elif all(r["ok"] for r in results.values()):
         new = sum(r["new"] for r in results.values())
         flash(f"Found {new} new device{'s' if new != 1 else ''}." if new else "Scanned. Nothing new.")

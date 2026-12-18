@@ -3,6 +3,7 @@ backup, audit log, API tokens, users; and the notification history."""
 
 from __future__ import annotations
 
+import logging
 import os
 import re
 import sqlite3
@@ -14,7 +15,10 @@ from .. import auth, backup, db, export, notify, sources, tokens, uptime
 from .. import telemetry as tm
 from .. import validation as val
 from ..config import FIELDS, coerce
+from ..sources import SourceError
+from ..sources.docker import check_url as check_docker
 from ..sources.proxmox import check_settings
+from ..sources.tailscale import check_tailnet
 from ..sync import ADAPTERS, AdapterError
 from ..sync.openwrt import WAN_NAME
 from ..sync.ssh import check_target
@@ -22,6 +26,7 @@ from ..sync.ubus import check_url, default_url
 from .common import by_field, changed, con, config, ext, settings, syncer
 from .inbox import set_up
 
+log = logging.getLogger(__name__)
 bp = Blueprint("settings", __name__)
 INTERVALS = [(30, "30 seconds"), (60, "1 minute"), (120, "2 minutes"), (300, "5 minutes"), (600, "10 minutes")]
 TELEMETRY_DAYS = {
@@ -36,6 +41,21 @@ UPTIME_FIELDS = {
     "uptime.minute_days": "Keep per-minute results for",
     "uptime.hourly_days": "Keep hourly results for",
 }
+SOURCE_INTERVALS = {
+    "docker.interval": "Scan Docker every",
+    "tailscale.interval": "Scan Tailscale every",
+    "wireguard.interval": "Scan WireGuard peers every",
+    "discovery.interval": "Scan mDNS and SSDP every",
+}
+SOURCE_KEYS = [
+    "docker.url",
+    "docker.verify_tls",
+    "tailscale.enabled",
+    "tailscale.tailnet",
+    "wireguard.enabled",
+    "discovery.enabled",
+    *SOURCE_INTERVALS,
+]
 TRANSPORTS = [("ssh", "SSH, as root with a key"), ("ubus", "ubus, with a limited rpcd login")]
 DOMAIN_RE = re.compile(r"(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*")
 
@@ -88,6 +108,9 @@ def render(channel_form: dict | None = None, problems=(), status: int = 200):
         scans={name: s.state(f"scan.{name}") for name in sources.SOURCES},
         set_up=set_up(),
         secret_path=s.get("proxmox.token_secret_file") or str(Path(s.get("data_dir")) / "proxmox-token"),
+        docker_token_path=s.get("docker.token_file") or str(Path(s.get("data_dir")) / "docker-token"),
+        tailscale_key_path=s.get("tailscale.api_key_file") or str(Path(s.get("data_dir")) / "tailscale-api-key"),
+        listener=s.state("discovery.listener"),
         adapters=ADAPTERS,
         users=auth.Users(con()).all(),
         all_tokens=tokens.Tokens(con()).all(),
@@ -245,11 +268,37 @@ def import_sources():
     # Only when the form turns Wi-Fi on: a config file that locks both is for its owner to fix.
     if not problem and not s.locked("wifi.enabled") and form.get("wifi.enabled") and not on("leases.enabled"):
         problem = "Read Wi-Fi clients needs router leases on: the clients are read at each lease scan."
+    keys = ["proxmox.url", "proxmox.token_id", "proxmox.verify_tls", "proxmox.interval"]
+    keys += ["leases.enabled", "leases.interval", "leases.ipv6", "wifi.enabled"]
+    if "docker.url" in form:  # a form without them (an older page) leaves the newer sources alone
+        docker = value("docker.url")
+        problem = problem or (check_docker(docker) if docker else None)  # an empty address turns Docker off
+        problem = problem or check_tailnet(value("tailscale.tailnet"))
+        problem = problem or _whole_numbers(form, SOURCE_INTERVALS, 0)
+        keys += SOURCE_KEYS
     if problem:
         flash(problem, "error")
         return _back("import")
-    keys = ["proxmox.url", "proxmox.token_id", "proxmox.verify_tls", "proxmox.interval"]
-    _flash_saved(_save([*keys, "leases.enabled", "leases.interval", "leases.ipv6", "wifi.enabled"], form))
+    _flash_saved(_save(keys, form))
+    return _back("import")
+
+
+@bp.post("/settings/sources/test")
+def source_test():
+    """Scan one source without recording anything: does it answer, and how many devices does it list?"""
+    kind = sources.SOURCES.get(request.form.get("source", "")) or abort(404)
+    if not kind.enabled(settings()):
+        flash(f"{kind.label} is not set up. Save its settings first.", "error")
+        return _back("import")
+    try:
+        found = len(kind.make(settings(), ext()["adapter"]).scan().devices)
+    except (SourceError, AdapterError) as e:
+        flash(f"{kind.label}: {e}", "error")
+    except Exception as e:  # a bug in a source must not break the page
+        log.exception("Testing %s failed", kind.label)
+        flash(f"{kind.label}: unexpected error: {e}", "error")
+    else:
+        flash(f"{kind.label} works: it lists {found} device{'s' if found != 1 else ''}. The inbox was not changed.")
     return _back("import")
 
 

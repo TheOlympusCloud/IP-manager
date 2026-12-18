@@ -12,7 +12,7 @@ from pathlib import Path
 from . import __version__, audit, auth, backup, db, devices, export, inbox, netbox, sources, telemetry, uptime
 from .config import Config, write_private
 from .inventory import Inventory
-from .sources import SourceError
+from .sources import SourceError, discovery
 from .sync import AdapterError, Syncer
 
 
@@ -119,7 +119,7 @@ def _main(argv: list[str] | None) -> int:
     p.add_argument("action", choices=["preview", "dry-run", "apply"])
     p.add_argument("--replace-clashing", action="store_true", help="delete unmanaged router entries that clash")
 
-    p = sub.add_parser("scan", help="look for new devices now (router leases, Proxmox)")
+    p = sub.add_parser("scan", help="look for new devices now (every import source that is set up)")
     p.add_argument("--source", choices=sorted(sources.SOURCES), help="only this source")
 
     sub.add_parser("export", help="print the YAML export")
@@ -151,6 +151,7 @@ def _main(argv: list[str] | None) -> int:
         telemetry.start_poller(config)
         uptime.start_checker(config)
         backup.start_scheduler(config)
+        discovery.start_listener(config)
         serve(
             create_app(config),
             host=host.strip("[]") or "127.0.0.1",
@@ -235,7 +236,7 @@ def _main(argv: list[str] | None) -> int:
         except SourceError as e:
             raise SystemExit(str(e)) from e
         if not results:
-            print("No import source is set up. Connect a router or Proxmox in Settings.")
+            print("No import source is set up. Connect a router or another source in Settings › Import sources.")
         for name, r in results.items():
             print(f"{name}: {r['found']} found, {r['new']} new" if r["ok"] else f"{name}: failed: {r['error']}")
         return 0 if all(r["ok"] for r in results.values()) else 1

@@ -110,6 +110,8 @@ def secret_files(config: Config) -> dict[str, Path]:
         "router.known_hosts": config.data_path("router.known_hosts", "ssh/known_hosts"),
         "proxmox.token": config.data_path("proxmox.token_secret_file", "proxmox-token"),
         "router.ubus_password": config.data_path("router.ubus_password_file", "ubus-password"),
+        "docker.token": config.data_path("docker.token_file", "docker-token"),
+        "tailscale.api_key": config.data_path("tailscale.api_key_file", "tailscale-api-key"),
     }
     files["router.key.pub"] = files["router.key"].with_name(files["router.key"].name + ".pub")
     if config.get("api_token_file"):

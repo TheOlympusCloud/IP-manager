@@ -42,7 +42,11 @@ TYPES = {
     "nas": "NAS",
     "iot": "IoT device",
     "network": "Network gear",
+    "container": "Container",
+    "vpn": "VPN peer",
 }
+# Sources that know what their devices are.
+SOURCE_TYPES = {"docker": "container", "tailscale": "vpn", "wireguard": "vpn"}
 # Tried in order on the device's name (lower case, "_" read as "-"), then on its vendor. First match wins.
 NAME_RULES = [
     ("tablet", r"ipad|galaxy-?tab|kindle|fire-?hd"),
@@ -117,6 +121,8 @@ def guess(name: str, vendor: str = "", source: str = "", ref: str = "") -> str:
     name is a better hint than the vendor (an Apple or Samsung MAC can be a phone, a laptop or a TV)."""
     if source == "proxmox":
         return "lxc" if ref.startswith("lxc/") else "vm"
+    if source in SOURCE_TYPES:
+        return SOURCE_TYPES[source]
     name = name.lower().replace("_", "-")
     for kind, rule in _NAME:
         if rule.search(name):

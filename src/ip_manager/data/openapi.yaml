@@ -623,7 +623,7 @@ components:
         notes: {type: string}
         check_ping: {type: boolean}
         check_ports: {type: array, items: {type: integer}}
-        source: {type: string, examples: [manual, import, lease, proxmox]}
+        source: {type: string, examples: [manual, import, lease, proxmox, docker, tailscale, wireguard, discovery]}
         online: {type: boolean, description: The router heard from it within the offline_after setting}
         up:
           type: [boolean, "null"]
@@ -643,7 +643,7 @@ components:
       type: object
       properties:
         id: {type: integer}
-        source: {type: string, examples: [lease, proxmox]}
+        source: {type: string, examples: [lease, proxmox, docker, tailscale, wireguard, discovery]}
         mac: {type: string}
         ip: {type: string}
         ipv6: {type: string, description: An IPv6 address from its DHCPv6 lease, if any}
@@ -655,6 +655,14 @@ components:
         ignored_at: {type: [string, "null"], format: date-time}
         vendor: {type: string, description: Pending devices only}
         kind: {type: string, description: "Pending devices only: a guess at the type, such as phone"}
+        announced:
+          type: [object, "null"]
+          description: "Pending devices only: what it announced over mDNS or SSDP, if anything"
+          properties:
+            name: {type: string, description: "A service's friendly name, such as Living Room TV"}
+            host: {type: string, description: Its .local name}
+            model: {type: string}
+            via: {type: string, description: "mdns, ssdp or both, comma separated"}
         suggestion:
           type: object
           description: Pending devices only. What approving with an empty body saves

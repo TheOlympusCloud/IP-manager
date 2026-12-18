@@ -199,6 +199,17 @@ MIGRATIONS = [
     CREATE UNIQUE INDEX hosts_ipv6 ON hosts(subnet_id, ipv6) WHERE ipv6 != '';
     ALTER TABLE discoveries ADD COLUMN ipv6 TEXT NOT NULL DEFAULT '';
     """,
+    # What devices announced about themselves over mDNS and SSDP, by IPv4 address (see sources/discovery.py).
+    """
+    CREATE TABLE announcements (
+        ip TEXT PRIMARY KEY,
+        host TEXT NOT NULL DEFAULT '',
+        name TEXT NOT NULL DEFAULT '',
+        model TEXT NOT NULL DEFAULT '',
+        via TEXT NOT NULL DEFAULT '',
+        last_heard TEXT NOT NULL
+    );
+    """,
 ]
 
 

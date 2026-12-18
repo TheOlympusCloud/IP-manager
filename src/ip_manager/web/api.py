@@ -321,6 +321,8 @@ def _device(d: dict) -> dict:
     if "suggestion" in d:
         s = d["suggestion"]
         out["vendor"], out["kind"] = d["vendor"], d["kind"]
+        a = d["announced"]
+        out["announced"] = {k: a[k] for k in ("name", "host", "model", "via")} if a else None
         out["suggestion"] = {
             **{k: s[k] or None for k in ("hostname", "subnet_id", "ip", "ipv6", "type", "tags")},
             "ok": s["ok"],

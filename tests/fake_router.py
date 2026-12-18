@@ -34,6 +34,8 @@ class FakeRouter:
         self.nlbw: str | None = None  # what `nlbw -c json -g mac,ip` prints; None: nlbwmon is not installed
         self.wan_bytes: tuple[int, int] | None = None  # rx and tx of the internet interface; None: no such interface
         self.wifi: dict | None = None  # {ifname: (iwinfo info, iwinfo assoclist)}; None: rpcd-mod-iwinfo missing
+        self.wg: str | None = None  # `wg show all allowed-ips`; None: wireguard-tools missing
+        self.wg_names = ""  # the public_key and description lines of `uci -X show network`
 
     @classmethod
     def from_uci(cls, text: str) -> FakeRouter:
@@ -88,6 +90,8 @@ class FakeRouter:
                 f"{ow.SPLIT}\n{d}\n{json.dumps(info)}\n{ow.PART}\n{json.dumps(assoc)}\n"
                 for d, (info, assoc) in self.wifi.items()
             )
+        if command == ow.WG_CMD:
+            return f"{ow.NO_WG if self.wg is None else self.wg}\n{ow.SPLIT}\n{self.wg_names}"
         if command == ow.TEST_CMD:
             return "OpenWrt 24.10.0 r28427\n"
         if command == ow.BATCH_CMD:
@@ -286,6 +290,10 @@ class FakeUbus:
             return {"code": 0, "stdout": self.router.neighbours if args[0] == "-4" else self.router.neighbours6}
         if (cmd, args) == ("/bin/cat", ("/proc/net/arp",)):
             return {"code": 0, "stdout": self.arp}
+        if cmd == "/usr/bin/wg" and args == ("show", "all", "allowed-ips"):
+            if self.router.wg is None:
+                raise self._missing(cmd)
+            return {"code": 0, "stdout": self.router.wg}
         if cmd == "/usr/sbin/nlbw" and args == ("-c", "json", "-g", "mac,ip"):
             if self.router.nlbw is None:
                 raise self._missing(cmd)

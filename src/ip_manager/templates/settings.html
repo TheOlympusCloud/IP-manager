@@ -64,7 +64,7 @@
 {%- else %}<span class="badge-soft badge badge-danger">Failed {{ r.at|ago }}</span>{% endif %}
 {%- endmacro %}
 {% macro scan_error(name) %}{% if name in set_up and scans[name] and not scans[name].ok %}<div class="error-text" style="margin-top:6px">{{ icon('alert', 'icon-sm') }}<span class="mono">{{ scans[name].error }}</span></div>{% endif %}{% endmacro %}
-{% macro scan_now(name) %}{% if can_edit and name in set_up %}<form method="post" action="{{ url_for('inbox.scan_now') }}">{{ csrf() }}<input type="hidden" name="source" value="{{ name }}"><input type="hidden" name="back" value="settings"><button class="btn btn-sm" type="submit">Scan now</button></form>{% endif %}{% endmacro %}
+{% macro scan_now(name) %}{% if can_edit and name in set_up %}<div class="row"><form method="post" action="{{ url_for('settings.source_test') }}">{{ csrf() }}<input type="hidden" name="source" value="{{ name }}"><button class="btn btn-sm" type="submit" title="Read the source without changing the inbox">Test</button></form><form method="post" action="{{ url_for('inbox.scan_now') }}">{{ csrf() }}<input type="hidden" name="source" value="{{ name }}"><input type="hidden" name="back" value="settings"><button class="btn btn-sm" type="submit">Scan now</button></form></div>{% endif %}{% endmacro %}
 
 <section class="settings-section" id="import"><header><h2>Import sources</h2><p>Sources report devices. New ones land in the <a href="{{ url_for('inbox.page') }}">inbox</a> and are never added, changed or deleted without you.</p></header>
   <div class="panel">
@@ -76,21 +76,60 @@
       <div class="inbox-meta"><span>Unknown MACs in the DHCP leases become pending devices. Also drives “last seen”.</span>{% if 'lease' in set_up %}<span>{{ every(s.get('leases.interval')) }}</span>{% endif %}</div>
       {{ scan_error('lease') }}</div>
       {{ scan_now('lease') }}</div>
+    <div class="conn"><div><div class="conn-title">Docker {{ scan_state('docker', 'Not set up') }}</div>
+      <div class="inbox-meta">{% if s.get('docker.url') %}<span class="mono">{{ s.get('docker.url') }}</span><span>{{ every(s.get('docker.interval')) }}</span>{% else %}<span>Containers with an address of their own (macvlan, ipvlan), from Docker, Podman or Portainer.</span>{% endif %}</div>
+      {{ scan_error('docker') }}</div>
+      {{ scan_now('docker') }}</div>
+    <div class="conn"><div><div class="conn-title">Tailscale {{ scan_state('tailscale', 'Off') }}</div>
+      <div class="inbox-meta">{% if 'tailscale' in set_up %}<span>Tailnet <span class="mono">{{ s.get('tailscale.tailnet') }}</span></span><span>{{ every(s.get('tailscale.interval')) }}</span>{% else %}<span>The devices of your tailnet with their tailnet addresses, so they get DNS names at home.</span>{% endif %}</div>
+      {{ scan_error('tailscale') }}</div>
+      {{ scan_now('tailscale') }}</div>
+    <div class="conn"><div><div class="conn-title">WireGuard peers {{ scan_state('wireguard', 'Needs a router' if not s.get('router.host') else 'Off') }}</div>
+      <div class="inbox-meta"><span>The peers set up on the router, with their tunnel addresses.</span>{% if 'wireguard' in set_up %}<span>{{ every(s.get('wireguard.interval')) }}</span>{% endif %}</div>
+      {{ scan_error('wireguard') }}</div>
+      {{ scan_now('wireguard') }}</div>
+    <div class="conn"><div><div class="conn-title">mDNS and SSDP {{ scan_state('discovery', 'Off') }}</div>
+      <div class="inbox-meta"><span>Names and models devices announce on this server's network segment.</span>{% if 'discovery' in set_up %}{% if listener and listener.ok %}<span>Listening</span>{% endif %}<span>{{ every(s.get('discovery.interval')) }}</span>{% endif %}</div>
+      {% if 'discovery' in set_up and listener and not listener.ok %}<div class="error-text" style="margin-top:6px">{{ icon('alert', 'icon-sm') }}<span class="mono">{{ listener.error }}</span></div>{% else %}{{ scan_error('discovery') }}{% endif %}</div>
+      {{ scan_now('discovery') }}</div>
   </div>
   <form method="post" action="{{ url_for('settings.import_sources') }}" class="stack">{{ csrf() }}
   <div class="form-grid">
+    <div class="field full"><h3>Proxmox</h3></div>
     <div class="field"><label for="p1">Proxmox address{{ lock('proxmox.url') }} <span class="opt">optional</span></label><input class="input mono" id="p1" name="proxmox.url" value="{{ s.get('proxmox.url') }}" placeholder="https://pve.example.org:8006"{{ ro('proxmox.url') }}><span class="hint">Any node of the cluster. Empty turns Proxmox import off.</span></div>
     <div class="field"><label for="p2">API token ID{{ lock('proxmox.token_id') }}</label><input class="input mono" id="p2" name="proxmox.token_id" value="{{ s.get('proxmox.token_id') }}" placeholder="ipmanager@pve!scan"{{ ro('proxmox.token_id') }}><span class="hint">Read only: see the import sources docs for the permissions.</span></div>
     <div class="field"><span class="label">Token secret <span class="locked">{{ icon('lock', 'icon-sm') }}file or environment only</span></span><input class="input mono" value="{{ secret_path }}" readonly aria-label="Token secret file"><span class="hint">Or <span class="mono">IPM_PROXMOX_TOKEN_SECRET</span> in the service environment.</span></div>
     <div class="field"><label for="p4">Scan Proxmox every{{ lock('proxmox.interval') }}</label><div class="input-group"><input class="input num" id="p4" name="proxmox.interval" value="{{ s.get('proxmox.interval') }}" inputmode="numeric"{{ ro('proxmox.interval') }}><span class="addon">minutes</span></div><span class="hint">0 scans only when you press Scan now.</span></div>
     <div class="field full"><div class="row"><input class="switch" type="checkbox" id="p5" name="proxmox.verify_tls" value="1"{% if s.get('proxmox.verify_tls') %} checked{% endif %}{{ dis('proxmox.verify_tls') }}><label for="p5" class="label">Check the Proxmox TLS certificate{{ lock('proxmox.verify_tls') }}</label></div>
       <span class="hint">For Proxmox's own certificate, keep this on and set <span class="mono">proxmox.ca_file</span> in the config file to a copy of <span class="mono">/etc/pve/pve-root-ca.pem</span>.</span></div>
+    <div class="field full"><h3>Router leases</h3></div>
     <div class="field"><div class="row"><input class="switch" type="checkbox" id="l1" name="leases.enabled" value="1"{% if s.get('leases.enabled') %} checked{% endif %}{{ dis('leases.enabled') }}><label for="l1" class="label">Read the router's leases{{ lock('leases.enabled') }}</label></div></div>
     <div class="field"><label for="l2">Scan leases every{{ lock('leases.interval') }}</label><div class="input-group"><input class="input num" id="l2" name="leases.interval" value="{{ s.get('leases.interval') }}" inputmode="numeric"{{ ro('leases.interval') }}><span class="addon">minutes</span></div></div>
     <div class="field full"><div class="row"><input class="switch" type="checkbox" id="l3" name="leases.ipv6" value="1"{% if s.get('leases.ipv6') %} checked{% endif %}{{ dis('leases.ipv6') }}><label for="l3" class="label">Read IPv6 too{{ lock('leases.ipv6') }}</label></div>
       <span class="hint">DHCPv6 leases from odhcpd and the IPv6 neighbour table, for the inbox and “last seen”, and the router's IPv6 prefixes for subnets that track one. See the IPv6 docs.</span></div>
     <div class="field full"><div class="row"><input class="switch" type="checkbox" id="l4" name="wifi.enabled" value="1"{% if s.get('wifi.enabled') %} checked{% endif %}{{ dis('wifi.enabled') }}><label for="l4" class="label">Read Wi-Fi clients{{ lock('wifi.enabled') }}</label></div>
       <span class="hint">At each lease scan: the access point, band, network and signal of each device, for the hosts table, the host pages and the <a href="{{ url_for('wifi.page') }}">Wi-Fi page</a>. It also counts for “last seen”. Needs router leases on, and rpcd-mod-iwinfo on the router.</span></div>
+
+    <div class="field full"><h3>Docker</h3></div>
+    <div class="field"><label for="d1">Docker address{{ lock('docker.url') }} <span class="opt">optional</span></label><input class="input mono" id="d1" name="docker.url" value="{{ s.get('docker.url') }}" placeholder="unix:///var/run/docker.sock"{{ ro('docker.url') }}><span class="hint">The Docker or Podman socket, a socket proxy (<span class="mono">http://host:2375</span>), or Portainer: <span class="mono">https://host:9443/api/endpoints/1/docker</span>. Empty turns Docker off.</span></div>
+    <div class="field"><span class="label">Portainer API key <span class="locked">{{ icon('lock', 'icon-sm') }}file or environment only</span></span><input class="input mono" value="{{ docker_token_path }}" readonly aria-label="Portainer API key file"><span class="hint">Only for Portainer, over https://. Or <span class="mono">IPM_DOCKER_TOKEN</span>.</span></div>
+    <div class="field"><label for="d3">Scan Docker every{{ lock('docker.interval') }}</label><div class="input-group"><input class="input num" id="d3" name="docker.interval" value="{{ s.get('docker.interval') }}" inputmode="numeric"{{ ro('docker.interval') }}><span class="addon">minutes</span></div></div>
+    <div class="field"><div class="row"><input class="switch" type="checkbox" id="d4" name="docker.verify_tls" value="1"{% if s.get('docker.verify_tls') %} checked{% endif %}{{ dis('docker.verify_tls') }}><label for="d4" class="label">Check the TLS certificate{{ lock('docker.verify_tls') }}</label></div><span class="hint">For https:// addresses. A private CA goes in <span class="mono">docker.ca_file</span>.</span></div>
+
+    <div class="field full"><h3>Tailscale</h3></div>
+    <div class="field full"><div class="row"><input class="switch" type="checkbox" id="t1" name="tailscale.enabled" value="1"{% if s.get('tailscale.enabled') %} checked{% endif %}{{ dis('tailscale.enabled') }}><label for="t1" class="label">Read the tailnet's devices{{ lock('tailscale.enabled') }}</label></div>
+      <span class="hint">Approved devices become DNS names for their tailnet addresses. Their addresses need a subnet here: see the import sources docs.</span></div>
+    <div class="field"><label for="t2">Tailnet{{ lock('tailscale.tailnet') }}</label><input class="input mono" id="t2" name="tailscale.tailnet" value="{{ s.get('tailscale.tailnet') }}" placeholder="-"{{ ro('tailscale.tailnet') }}><span class="hint"><span class="mono">-</span> is the API key's own tailnet.</span></div>
+    <div class="field"><span class="label">API access token <span class="locked">{{ icon('lock', 'icon-sm') }}file or environment only</span></span><input class="input mono" value="{{ tailscale_key_path }}" readonly aria-label="Tailscale API key file"><span class="hint">Or <span class="mono">IPM_TAILSCALE_API_KEY</span>.</span></div>
+    <div class="field"><label for="t4">Scan Tailscale every{{ lock('tailscale.interval') }}</label><div class="input-group"><input class="input num" id="t4" name="tailscale.interval" value="{{ s.get('tailscale.interval') }}" inputmode="numeric"{{ ro('tailscale.interval') }}><span class="addon">minutes</span></div></div>
+
+    <div class="field full"><h3>WireGuard</h3></div>
+    <div class="field"><div class="row"><input class="switch" type="checkbox" id="w1" name="wireguard.enabled" value="1"{% if s.get('wireguard.enabled') %} checked{% endif %}{{ dis('wireguard.enabled') }}><label for="w1" class="label">List the router's WireGuard peers{{ lock('wireguard.enabled') }}</label></div><span class="hint">Needs wireguard-tools on the router. Over ubus, peers come without their names.</span></div>
+    <div class="field"><label for="w2">Scan WireGuard peers every{{ lock('wireguard.interval') }}</label><div class="input-group"><input class="input num" id="w2" name="wireguard.interval" value="{{ s.get('wireguard.interval') }}" inputmode="numeric"{{ ro('wireguard.interval') }}><span class="addon">minutes</span></div></div>
+
+    <div class="field full"><h3>mDNS and SSDP</h3></div>
+    <div class="field"><div class="row"><input class="switch" type="checkbox" id="m1" name="discovery.enabled" value="1"{% if s.get('discovery.enabled') %} checked{% endif %}{{ dis('discovery.enabled') }}><label for="m1" class="label">Listen for announcements{{ lock('discovery.enabled') }}</label></div><span class="hint">Only listens, on UDP 5353 and 1900. It hears devices on this server's own VLAN only, unless the router repeats mDNS to it: see the docs.</span></div>
+    <div class="field"><label for="m2">Scan mDNS and SSDP every{{ lock('discovery.interval') }}</label><div class="input-group"><input class="input num" id="m2" name="discovery.interval" value="{{ s.get('discovery.interval') }}" inputmode="numeric"{{ ro('discovery.interval') }}><span class="addon">minutes</span></div><span class="hint">How often devices only they know go to the inbox. Names and models show at once.</span></div>
   </div>
   {% if can_edit %}<div><button class="btn btn-primary" type="submit">Save</button></div>{% endif %}
   </form>

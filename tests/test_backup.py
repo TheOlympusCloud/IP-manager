@@ -452,3 +452,10 @@ def test_cli_restores_secrets_with_the_passphrase_from_stdin(env, tmp_path, con,
     monkeypatch.setattr("sys.stdin", io.StringIO(PHRASE + "\n"))
     assert cli.main(["restore", str(tmp_path / "b.tar.gz"), "--yes", "--passphrase-stdin"]) == 0
     assert (tmp_path / "ssh/id_ed25519").read_text() == "PRIVATE KEY\n"
+
+
+def test_the_docker_and_tailscale_keys_are_backed_up(tmp_path, con, config):
+    (tmp_path / "docker-token").write_text("ptr_0123456789abcdef\n")
+    (tmp_path / "tailscale-api-key").write_text("tskey-api-k123-abcdefgh\n")
+    s = backup.check(backup.read(backup.create(con, config, PHRASE)), con, config, PHRASE)
+    assert {"docker.token", "tailscale.api_key"} <= set(s["secret_files"])

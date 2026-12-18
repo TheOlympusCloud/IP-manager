@@ -83,6 +83,17 @@ class Station:
     inactive: int | None = None  # milliseconds since the access point last heard from it
 
 
+@dataclass(frozen=True)
+class Peer:
+    """A WireGuard peer set up on the router, with its tunnel addresses."""
+
+    interface: str  # the router's WireGuard interface, e.g. wg0
+    public_key: str
+    name: str = ""  # its description on the router, when the adapter can read it
+    ip: str = ""  # its IPv4 tunnel address: the first single address (a /32) it may use
+    ipv6: str = ""  # the same for IPv6 (a /128)
+
+
 @dataclass
 class Traffic:
     counters: list[Counter]  # per device and address; they may start again from zero at any time
@@ -139,6 +150,10 @@ class RouterAdapter:
     def wifi(self) -> list[Station]:
         """The devices connected to the router's Wi-Fi now. Feeds the Wi-Fi view and "last seen"."""
         raise Unsupported(f"{self.label} cannot list its Wi-Fi clients")
+
+    def wireguard(self) -> list[Peer]:
+        """The WireGuard peers set up on the router, with a tunnel address. Feeds the inbox."""
+        raise Unsupported(f"{self.label} cannot list WireGuard peers")
 
 
 def _openwrt(settings: Settings) -> RouterAdapter:

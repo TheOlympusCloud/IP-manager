@@ -13,6 +13,7 @@ from .. import devices, netbox, sources, uptime, wifi
 from .. import telemetry as tm
 from .. import validation as val
 from ..inbox import Inbox
+from ..sources import discovery
 from .common import by_field, changed, con, config, inv, mark_online, settings, syncer
 from .traffic import RANGE_LABELS, chart_view, range_arg
 from .traffic import enabled as telemetry_on
@@ -252,6 +253,7 @@ def host_detail(host_id: int):
         wifi=snap,
         station=snap["clients"].get(host["mac"]) if snap and host["mac"] else None,
         router_name=settings().get("router.name"),
+        announced=discovery.heard(con()).get(host["ip"]),
     )
 
 

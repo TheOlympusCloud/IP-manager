@@ -66,6 +66,30 @@ FIELDS: dict[str, Field] = {
         False, bool, ui=True, help="Also read DHCPv6 leases, the IPv6 neighbour table and the router's IPv6 prefixes"
     ),
     "wifi.enabled": Field(False, bool, ui=True, help="Read the router's Wi-Fi clients at each lease scan"),
+    "docker.url": Field(
+        "",
+        str,
+        ui=True,
+        help="Docker, Podman or Portainer API address, e.g. unix:///var/run/docker.sock; empty means off",
+    ),
+    "docker.token_file": Field("", str, help="File with an API key for Portainer; default <data_dir>/docker-token"),
+    "docker.verify_tls": Field(True, bool, ui=True, help="Check the API's TLS certificate (https:// addresses)"),
+    "docker.ca_file": Field("", str, help="CA certificate to check the Docker or Portainer API with"),
+    "docker.interval": Field(15, int, ui=True, help="Minutes between Docker scans; 0 scans only on demand"),
+    "docker.timeout": Field(10, int, help="Docker API request timeout in seconds"),
+    "tailscale.enabled": Field(False, bool, ui=True, help="List the devices of a Tailscale tailnet in the inbox"),
+    "tailscale.tailnet": Field("-", str, ui=True, help="Tailnet name, or - for the API key's own tailnet"),
+    "tailscale.api_key_file": Field(
+        "", str, help="File with the Tailscale API access token; default <data_dir>/tailscale-api-key"
+    ),
+    "tailscale.interval": Field(15, int, ui=True, help="Minutes between Tailscale scans; 0 scans only on demand"),
+    "tailscale.timeout": Field(10, int, help="Tailscale API request timeout in seconds"),
+    "wireguard.enabled": Field(False, bool, ui=True, help="List the router's WireGuard peers in the inbox"),
+    "wireguard.interval": Field(60, int, ui=True, help="Minutes between WireGuard peer scans; 0 scans only on demand"),
+    "discovery.enabled": Field(
+        False, bool, ui=True, help="Listen for mDNS and SSDP announcements for names and models of devices"
+    ),
+    "discovery.interval": Field(15, int, ui=True, help="Minutes between mDNS/SSDP inbox scans; 0 scans only on demand"),
     "proxmox.url": Field(
         "", str, ui=True, help="Proxmox API address, e.g. https://pve.example.org:8006; empty means off"
     ),
