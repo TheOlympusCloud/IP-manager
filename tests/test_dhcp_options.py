@@ -57,10 +57,43 @@ def test_valid_options_are_normalised():
         ({"dhcp_options": "6,1.1.1.1", "dhcp_dns": "9.9.9.9"}, "is the DNS servers field"),
         ({"dhcp_options": "42,10.0.10.1 42,10.0.10.2"}, "Option 42 is given twice"),
         ({"dhcp_options": " ".join(f"{n},1" for n in range(100, 121))}, "at most 20"),
+        # dnsmasq refuses these and then does not start: no DHCP and no DNS on the network
+        ({"dhcp_options": "option:ntp-sever,10.0.0.1"}, "dnsmasq knows no option called ntp-sever"),
+        ({"dhcp_options": "option:client-id,abc"}, "dnsmasq knows no option called client-id"),
+        ({"dhcp_options": "3,notanip"}, "Option 3 takes IPv4 addresses"),
+        ({"dhcp_options": "42,abc"}, "Option 42 takes IPv4 addresses"),
+        ({"dhcp_options": "option:router,x"}, "Option 3 takes IPv4 addresses"),
+        ({"dhcp_options": "44,host.lan"}, "Option 44 takes IPv4 addresses"),
+        ({"dhcp_options": "42,10.0.10.1,"}, "Option 42 takes IPv4 addresses"),
+        ({"dhcp_options": "46,1.5"}, "dnsmasq reads 1.5 as IPv4 addresses"),
+        ({"dhcp_options": "119,home.arpa,bad/name"}, "Option 119 takes domain names"),
+        ({"dhcp_options": "42,10.0.10.1 option:ntp-server,10.0.10.2"}, "Option 42 is given twice"),
     ],
 )
 def test_bad_options_say_what_is_wrong(kw, message):
     assert any(message in m for m in problems(kw)), problems(kw)
+
+
+@pytest.mark.parametrize(
+    "option",
+    [
+        "3",
+        "option:ntp-server,10.0.10.1",
+        "option:nis+-server,10.0.10.1",
+        "42,10.0.10.1,10.0.10.2",
+        "252,http://10.0.10.1/wpad.dat",
+        "66,tftp.lan",
+        "119,home.arpa,lab.home.arpa",
+        "120,sip.home.arpa",
+        "121,10.0.0.0/8,10.0.10.1",
+        "26,1500",
+        "58,1h",
+        "60,PXEClient:Arch:00007",
+        "93,7",
+    ],
+)
+def test_options_dnsmasq_takes_pass(option):
+    assert problems({"dhcp_options": option}) == []
 
 
 def test_lease_time_suggests_the_minimum_and_takes_infinite():
@@ -85,6 +118,15 @@ def test_subnet_defaults_are_checked_against_the_subnet():
     v, p = val.validate_subnet(form, [])
     assert [x.message for x in p] == ["The gateway must be an address in 10.0.40.0/24, where the device is."]
     assert v["dhcp_lease"] == "7d"
+
+
+def test_clearing_a_subnets_boot_file_a_host_relies_on_is_refused(inv, servers):
+    form = {"hostname": "pxe", "subnet_id": servers["id"], "ip": "10.0.10.30", "type": "reservation"}
+    sid = servers["id"]
+    subnet, _ = inv.save_subnet({**servers, "vlan": "10", "dhcp_boot": "ipxe.efi"}, sid)
+    inv.save_host(form | {"mac": "9c:6b:00:00:00:30", "dhcp_server": "10.0.10.5"})
+    saved, p = inv.save_subnet({**subnet, "vlan": "10", "dhcp_boot": ""}, sid)
+    assert saved is None and "pxe set only a boot server" in p[0].message
 
 
 def test_host_values_replace_the_subnet_defaults_field_by_field():
@@ -212,6 +254,14 @@ def test_over_ubus_a_list_option_is_sent_as_an_array():
     assert adds["ipm_pxe_box"]["dhcp_option"] == ["3,10.0.10.254", "6,10.0.10.53,1.1.1.1"]
     assert adds["ipm_pxe_box_PXE"]["filename"] == "pxelinux.0"
     assert ad.read().entries == [PXE]
+
+
+def test_an_option_named_with_a_plus_reaches_the_router():
+    router = FakeRouter()
+    ad = ow.OpenWrtAdapter(router)
+    nis = Entry("reservation", "pxe", "10.0.10.30", "9c:6b:00:00:00:30", options="option:nis+-server,10.0.10.7")
+    ad.apply(ad.read(), [nis], [], dry_run=False)
+    assert router.sections["ipm_pxe"]["dhcp_option"] == ["option:nis+-server,10.0.10.7"]
 
 
 def test_a_single_option_read_back_over_ssh_is_still_a_list():

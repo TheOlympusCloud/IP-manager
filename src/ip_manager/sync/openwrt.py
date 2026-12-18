@@ -113,7 +113,7 @@ def traffic_cmd(wan: str) -> str:
 RECENT = {"REACHABLE", "DELAY", "PROBE"}
 
 _LINE = re.compile(r"^([a-z0-9_]+)\.([A-Za-z0-9_]+)(?:\.([A-Za-z0-9_]+))?=(.*)$")
-_SAFE = re.compile(r"^[A-Za-z0-9_.:,/-]*$")
+_SAFE = re.compile(r"^[A-Za-z0-9_.:,/+-]*$")
 
 
 def section_id(entry: Entry) -> str:

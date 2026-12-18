@@ -30,8 +30,31 @@ MAX_DNS = 4
 BOOT_RE = re.compile(r"[A-Za-z0-9_.:/-]{1,127}")  # the BOOTP file field holds 128 bytes
 # A DHCP option as dnsmasq takes it: its number or option:name, then its value. No spaces, quotes or
 # wildcards, which the router's config scripts would split or expand.
-OPTION_RE = re.compile(r"([0-9]{1,3}|option:[a-z0-9-]{1,40})(,[A-Za-z0-9_.:,/-]{0,250})?")
-OPTION_NAMES = {"router": "3", "dns-server": "6", "lease-time": "51"}  # the names of the options with a field
+OPTION_RE = re.compile(r"([0-9]{1,3}|option:[a-z0-9+-]{1,40})(,[A-Za-z0-9_.:,/+-]{0,250})?")
+# dnsmasq refuses an option it cannot read, and then does not start: no DHCP and no DNS. So options are checked
+# against its own table (opttab in dnsmasq's src/dhcp-common.c). These are the names it takes, without the ones
+# it sets itself (hostname, lease-time, client-id…), which it refuses, and without the newest (91, 92, 108, 114),
+# which an older dnsmasq on the router does not know by name; numbers work for all of them.
+OPTION_NAMES = {
+    "netmask": 1, "time-offset": 2, "router": 3, "dns-server": 6, "log-server": 7, "lpr-server": 9,
+    "boot-file-size": 13, "domain-name": 15, "swap-server": 16, "root-path": 17, "extension-path": 18,
+    "ip-forward-enable": 19, "non-local-source-routing": 20, "policy-filter": 21, "max-datagram-reassembly": 22,
+    "default-ttl": 23, "mtu": 26, "all-subnets-local": 27, "router-discovery": 31, "router-solicitation": 32,
+    "static-route": 33, "trailer-encapsulation": 34, "arp-timeout": 35, "ethernet-encap": 36, "tcp-ttl": 37,
+    "tcp-keepalive": 38, "nis-domain": 40, "nis-server": 41, "ntp-server": 42, "netbios-ns": 44, "netbios-dd": 45,
+    "netbios-nodetype": 46, "netbios-scope": 47, "x-windows-fs": 48, "x-windows-dm": 49, "t1": 58, "t2": 59,
+    "vendor-class": 60, "nis+-domain": 64, "nis+-server": 65, "tftp-server": 66, "bootfile-name": 67,
+    "mobile-ip-home": 68, "smtp-server": 69, "pop3-server": 70, "nntp-server": 71, "irc-server": 74,
+    "user-class": 77, "rapid-commit": 80, "client-arch": 93, "client-interface-id": 94, "client-machine-id": 97,
+    "posix-timezone": 100, "tzdb-timezone": 101, "domain-search": 119, "sip-server": 120,
+    "classless-static-route": 121, "vendor-id-encap": 125, "tftp-server-address": 150,
+}  # fmt: skip
+# How dnsmasq reads a value, by option number: IPv4 addresses, text, a time, or domain names.
+ADDRESS_OPTIONS = {1, 3, 6, 7, 9, 16, 21, 28, 32, 33, 41, 42, 44, 45, 48, 49, 50, 54, 65, 68, 69, 70, 71, 74, 92, 150}
+TEXT_OPTIONS = {12, 15, 17, 18, 40, 64, 66, 67, 100, 101, 114, 119}
+TIME_OPTIONS = {51, 58, 59, 91}
+DOMAIN_OPTIONS = {119, 120}  # domain-search, and sip-server when it is not given addresses
+DOMAIN_RE = re.compile(r"\.|[A-Za-z0-9_-]{1,63}(\.[A-Za-z0-9_-]{1,63})*\.?")
 OPTION_FIELD = {"3": ("dhcp_gateway", "Gateway"), "6": ("dhcp_dns", "DNS servers")}
 MAX_OPTIONS = 20
 
@@ -148,7 +171,30 @@ def ula_prefix(others: Iterable[Mapping], vlan: int | None = None) -> str:
 def option_code(option: str) -> str:
     """The option a DHCP option item sets: "3" for both ``3,10.0.10.1`` and ``option:router,10.0.10.1``."""
     code = option.split(",", 1)[0].removeprefix("option:")
-    return str(int(code)) if code.isdigit() else OPTION_NAMES.get(code, code)
+    return str(int(code)) if code.isdigit() else str(OPTION_NAMES.get(code, code))
+
+
+def _addresses(value: str) -> bool:
+    """IPv4 addresses, comma separated, each maybe with a /prefix length, as dnsmasq reads them."""
+    for item in value.split(","):
+        ip, slash, bits = item.partition("/")
+        if _ipv4(ip) is None or (slash and not (bits.isdigit() and int(bits) <= 32)):
+            return False
+    return True
+
+
+def _option_value_problem(code: int, value: str) -> str | None:
+    """Why dnsmasq would refuse ``value`` for option ``code``, following its parse_dhcp_opt, or None."""
+    # dnsmasq takes a value of digits, dots, commas and slashes (not a plain number) for addresses.
+    addressy = bool(re.fullmatch(r"[0-9][0-9./,]*", value)) and not value.isdigit()
+    if code in ADDRESS_OPTIONS:
+        return None if _addresses(value) else f"Option {code} takes IPv4 addresses, comma separated."
+    if code in DOMAIN_OPTIONS and not addressy:
+        ok = all(DOMAIN_RE.fullmatch(x) for x in value.split(","))
+        return None if ok else f"Option {code} takes domain names, comma separated."
+    if code not in TEXT_OPTIONS | TIME_OPTIONS and addressy and not _addresses(value):
+        return f"dnsmasq reads {value} as IPv4 addresses, and it is not. Write a number, addresses or text."
+    return None
 
 
 def _ipv4(value: str) -> ipaddress.IPv4Address | None:
@@ -206,10 +252,16 @@ def validate_dhcp(
     seen: set[str] = set()
     for o in items:
         code = option_code(o) if OPTION_RE.fullmatch(o) else ""
+        value = o.partition(",")[2]
         if not code or (code.isdigit() and not 1 <= int(code) <= 254):
             msg = f"“{o}” is not a DHCP option. Write its number or option:name, a comma and the value"
             msg += ", such as 42,10.0.10.1."
             p.append(Problem("dhcp_options", msg))
+        elif not code.isdigit():
+            msg = f"dnsmasq knows no option called {code}, or sets it itself. Use the option's number."
+            p.append(Problem("dhcp_options", msg))
+        elif "," in o and (why := _option_value_problem(int(code), value)):
+            p.append(Problem("dhcp_options", why))
         elif code == "51":
             p.append(Problem("dhcp_options", "Set the lease time in its own field."))
         elif code in OPTION_FIELD and v[OPTION_FIELD[code][0]]:
@@ -380,6 +432,11 @@ def validate_subnet(form: Mapping, others: list[Mapping], hosts: list[Mapping] =
     dhcp, dhcp_problems = validate_dhcp(form, net)
     v.update(dhcp)
     p += dhcp_problems
+    if not v["dhcp_boot"]:  # a host with only a boot server would lose it without a word
+        servers = [h["hostname"] for h in hosts if h.get("dhcp_server") and not h.get("dhcp_boot")]
+        if servers:
+            msg = f"{', '.join(servers[:5])} set only a boot server and use this boot file. Give them their own first."
+            p.append(Problem("dhcp_boot", msg))
 
     def address(field: str, label: str) -> ipaddress.IPv4Address | None:
         try:
