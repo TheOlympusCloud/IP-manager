@@ -51,7 +51,7 @@ def secret(
     """A secret from the environment variable ``env_name``, else from the file the setting ``key``
     names (default <data_dir>/<default_name>); "" when neither has one. Also returns the file's path."""
     env = os.environ if env is None else env
-    path = Path(settings.get(key) or Path(settings.get("data_dir")) / default_name)
+    path = settings.config.data_path(key, default_name)
     value = env.get(env_name, "").strip()
     if not value:
         try:

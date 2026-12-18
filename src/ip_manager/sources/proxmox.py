@@ -9,20 +9,19 @@ from __future__ import annotations
 
 import ipaddress
 import json
-import os
 import re
 import ssl
 import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Mapping
-from pathlib import Path
 from typing import Any
 
 from .. import http_client
 from ..db import Settings
 from ..validation import normalize_mac
 from . import Device, Report, Source, SourceError
+from . import secret as read_secret
 
 TOKEN_ID = re.compile(r"[^\s@!=]+@[^\s@!=]+![A-Za-z0-9_.-]+")
 SECRET = re.compile(r"[A-Za-z0-9-]+")
@@ -110,21 +109,16 @@ class ProxmoxSource(Source):
 
     @classmethod
     def from_settings(cls, s: Settings, env: Mapping[str, str] | None = None) -> ProxmoxSource:
-        env = os.environ if env is None else env
         url, token_id = s.get("proxmox.url"), s.get("proxmox.token_id")
         problem = check_settings(url, token_id)
         if problem:
             raise SourceError(problem)
-        secret = env.get("IPM_PROXMOX_TOKEN_SECRET", "").strip()
+        secret, path = read_secret(s, "proxmox.token_secret_file", "proxmox-token", "IPM_PROXMOX_TOKEN_SECRET", env)
         if not secret:
-            path = Path(s.get("proxmox.token_secret_file") or Path(s.get("data_dir")) / "proxmox-token")
-            try:
-                secret = path.read_text().strip()
-            except OSError as e:
-                raise SourceError(
-                    f"No Proxmox token secret: put it in {path} (readable by the service only) "
-                    "or set IPM_PROXMOX_TOKEN_SECRET."
-                ) from e
+            raise SourceError(
+                f"No Proxmox token secret: put it in {path} (readable by the service only) "
+                "or set IPM_PROXMOX_TOKEN_SECRET."
+            )
         if not SECRET.fullmatch(secret):
             raise SourceError("The Proxmox token secret has unexpected characters.")
         return cls(
