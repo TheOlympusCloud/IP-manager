@@ -7,7 +7,7 @@
 <nav class="crumb" aria-label="Breadcrumb"><a href="{{ url_for('settings.page') }}#backup">Settings</a>{{ icon('chev', 'icon-sm') }}<span>Restore</span></nav>
 <div class="page-head"><div><h1>Restore a backup</h1><p>Nothing has changed yet. This is what the restore would do.</p></div></div>
 <section class="stack">
-  <div class="banner banner-warn">{{ icon('alert') }}<div class="banner-body"><b>The current data is replaced by the backup from {{ s.created_at|when }}</b> (IP Manager {{ s.version }}, database version {{ s.schema }}{% if s.upgrade %}, upgraded to this version's{% endif %}). A copy of the current data is written to <span class="mono">{{ folder }}</span> first. You are signed out afterwards.</div></div>
+  <div class="banner banner-warn">{{ icon('alert') }}<div class="banner-body"><b>The current data is replaced by the backup from {{ s.created_at|when }}</b> (IP Manager {{ s.version }}, database version {{ s.schema }}{% if s.upgrade %}, upgraded to this version's{% endif %}). A copy of the current data is written to <span class="mono">{{ folder }}</span> first. Everyone signs in again afterwards.</div></div>
   <div class="table-wrap"><table class="table"><thead><tr><th></th><th class="col-num">Now</th><th class="col-num">In the backup</th></tr></thead><tbody>
   {% for label, now, then in s.counts %}<tr><td>{{ label }}</td><td class="col-num num">{{ "{:,}".format(now) }}</td><td class="col-num num">{% if now != then %}<b>{{ "{:,}".format(then) }}</b>{% else %}{{ "{:,}".format(then) }}{% endif %}</td></tr>{% endfor %}
   </tbody></table></div>

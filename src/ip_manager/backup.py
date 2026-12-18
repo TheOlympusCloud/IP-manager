@@ -288,6 +288,8 @@ def restore(archive: Archive, con: sqlite3.Connection, settings: db.Settings, ph
             old.backup(con)
         except sqlite3.Error as e:
             raise BackupError(f"Restoring the database failed: {e}. The data before is in {safety}.") from e
+    with con:  # sign everyone out: a session's user ID may belong to someone else in the backup
+        con.execute("UPDATE users SET session_version = session_version + 1")
     written, failed = [], []
     for name, body in secrets.items():
         target = _target(settings.config, name)

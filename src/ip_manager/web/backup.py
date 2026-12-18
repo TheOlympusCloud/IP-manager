@@ -81,8 +81,7 @@ def restore_apply():
         flash(f"Nothing was restored. {e}", "error")
         return _back()
     path.unlink(missing_ok=True)
-    # The users are the backup's now: whoever has this session's user ID there is not necessarily you.
-    session.clear()
+    session.clear()  # the restore signed every user out; this drops the stale cookie
     restart = " Restart the service to use the restored keys." if done["written"] else ""
     if done["failed"]:
         restart += " These keys could not be written: " + "; ".join(done["failed"]) + "."

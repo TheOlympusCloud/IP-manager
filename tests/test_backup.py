@@ -284,8 +284,12 @@ def test_viewer_cannot_download_or_restore(app, con):
     assert c.post("/settings/backup/restore/apply", {"sha256": "x"}).status_code == 403
 
 
-def test_restore_from_the_page(tmp_path, client, con, inv, servers, config):
+def test_restore_from_the_page(tmp_path, app, client, con, inv, servers, config):
     data = backup.create(con, config)
+    other = Client(app.test_client())  # someone else, signed in elsewhere
+    other.get("/login")
+    other.post("/login", {"username": "admin", "password": PASSWORD})
+    assert other.get("/hosts").status_code == 200
     inv.save_host({**TV, "subnet_id": servers["id"]})
     r = client.post("/settings/backup/restore", {"archive": (io.BytesIO(data), "b.tar.gz")})
     page = r.get_data(as_text=True)
@@ -296,6 +300,7 @@ def test_restore_from_the_page(tmp_path, client, con, inv, servers, config):
     r = client.post("/settings/backup/restore/apply", {"sha256": sha})
     assert r.status_code == 302 and r.location.endswith("/login")
     assert inv.hosts() == [] and not (tmp_path / "restore-upload.tar.gz").exists()
+    assert other.get("/hosts").status_code == 302, "every session is signed out"
     assert hashlib.sha256(data).hexdigest() == sha
 
 

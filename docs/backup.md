@@ -101,7 +101,7 @@ first, and before it changes anything it writes a copy of the current data to th
 keys and secrets back. *Check the backup* opens a page with the counts before and after (hosts,
 users, history…), the hosts that would go away or come back, the settings that would change, the users
 you can sign in with afterwards, and where the keys would be written. Nothing has changed at that
-point. *Restore this backup* then replaces the data and signs you out. Uploads can be up to 256 MB.
+point. *Restore this backup* then replaces the data and signs everyone out, on every device. Uploads can be up to 256 MB.
 
 **From the command line**, on the server:
 
@@ -114,8 +114,9 @@ It asks for the passphrase when the backup holds keys (press Enter to keep the c
 script, pass it on standard input with `--passphrase-stdin` and confirm with `--yes`. The command runs
 as the service user, so the file must be readable by `ip-manager`.
 
-After keys and secrets were restored, run `systemctl restart ip-manager` so the service uses the
-restored session key and API token.
+Everyone signs in again afterwards, with an account from the backup. After keys and secrets were
+restored, run `systemctl restart ip-manager` so the service uses the restored session key and API
+token.
 
 ### Versions
 
