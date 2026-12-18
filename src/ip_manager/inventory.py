@@ -97,13 +97,13 @@ class Inventory:
             if host_id:
                 self.con.execute(
                     "UPDATE hosts SET hostname=:hostname, subnet_id=:subnet_id, ip=:ip, mac=:mac, type=:type,"
-                    " tags=:tags, notes=:notes, updated_at=:ts WHERE id=:id",
+                    " tags=:tags, aliases=:aliases, notes=:notes, updated_at=:ts WHERE id=:id",
                     {**values, "ts": ts, "id": host_id},
                 )
             else:
                 host_id = self.con.execute(
-                    "INSERT INTO hosts (hostname, subnet_id, ip, mac, type, tags, notes, source, source_ref,"
-                    " created_at, updated_at) VALUES (:hostname, :subnet_id, :ip, :mac, :type, :tags, :notes,"
+                    "INSERT INTO hosts (hostname, subnet_id, ip, mac, type, tags, aliases, notes, source, source_ref,"
+                    " created_at, updated_at) VALUES (:hostname, :subnet_id, :ip, :mac, :type, :tags, :aliases, :notes,"
                     " :source, :ref, :ts, :ts)",
                     {**values, "source": source, "ref": source_ref, "ts": ts},
                 ).lastrowid

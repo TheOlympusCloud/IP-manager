@@ -64,7 +64,7 @@ def suggest(d: Mapping, subnets: list[dict], hosts: list[dict]) -> dict:
     has to move, and has a MAC to reserve for.
     """
     base = val.suggest_hostname(d["name"]) or ("device-" + d["mac"].replace(":", "")[-4:] if d["mac"] else "device")
-    names = {h["hostname"] for h in hosts}
+    names = {h["hostname"] for h in hosts} | {a for h in hosts for a in val.split_aliases(h.get("aliases"))}
     hostname, n = base, 2
     while hostname in names:
         hostname, n = f"{base[:59]}-{n}", n + 1

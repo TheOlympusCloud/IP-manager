@@ -1,11 +1,12 @@
 # Router adapters
 
-IP Manager turns the inventory into two kinds of entries and hands them to a router adapter:
+IP Manager turns the inventory into three kinds of entries and hands them to a router adapter:
 
 | Entry | Comes from | Means |
 |---|---|---|
 | `reservation` (name, IP, MAC) | host of type *DHCP reservation* | The router gives this IP to this MAC and resolves the hostname |
 | `dns` (FQDN, IP) | host of type *static* | DNS record only; the device sets its own address |
+| `cname` (FQDN, target) | each DNS alias of a host | `<alias>.<domain>` is another name for `<hostname>.<domain>` |
 
 The sync core (`ip_manager/sync/__init__.py`) asks the adapter for the router's current entries,
 computes the difference, shows it, and asks the adapter to apply it. Everything router-specific lives
@@ -42,6 +43,10 @@ config host 'ipm_cam_garage'        # a reservation
 config domain 'ipm_nas'             # a static host
 	option name 'nas.home.arpa'
 	option ip '10.0.10.10'
+
+config cname 'ipm_media'            # a DNS alias of nas
+	option cname 'media.home.arpa'
+	option target 'nas.home.arpa'
 ```
 
 These sections belong to the app: an edit made to them in LuCI is overwritten at the next apply.
@@ -51,6 +56,17 @@ in LuCI or by other tools.
 The only exception is a foreign entry that clashes with the inventory: the same hostname, or a
 reservation for an IP or MAC that a managed entry uses. Applying stops and lists those entries, unless
 you tick *Replace them* (or pass `--replace-clashing`), in which case they are deleted in the same apply.
+
+### DNS aliases
+
+A host's aliases (the *DNS aliases* field) become `config cname` sections, which dnsmasq answers with a
+CNAME to the host's full name. Aliases follow the hostname rules, and no alias may equal a hostname or
+another alias.
+
+dnsmasq only answers a CNAME whose target it knows itself. For a reservation that is the
+`<hostname>.<local domain>` record it makes from the `config host` section, so the router's *Local
+domain* (step 3 of the setup above) must equal the app's home domain, as it already should. When a host
+is renamed, its aliases follow it at the next apply.
 
 ### How an apply runs
 
@@ -104,7 +120,7 @@ An adapter is a class that implements `ip_manager.sync.RouterAdapter`:
 |---|---|
 | `test() -> str` | Connect and return a short description (shown in Settings) |
 | `read() -> RouterState` | Return the entries the app manages, the foreign entries (with a router-side ID each), a raw copy of the config for the backup, and whether the router has unsaved changes |
-| `render(entries) -> str` | The managed part of the config in the router's own syntax; the Sync page diffs two renders |
+| `render(entries) -> str` | The managed part of the config in the router's own syntax; the Sync page diffs two renders. Entries are `reservation`, `dns` and `cname` (an alias: `name` points to `target`, `ip` is empty) |
 | `apply(state, desired, remove, dry_run) -> list[str]` | Make the managed entries equal `desired`, delete the foreign IDs in `remove`, and return the steps for the history. Raise `AdapterError(message, changed=...)` on failure |
 | `leases() -> Leases` | The router's current DHCP leases (`Lease(mac, ip, hostname)`) and the `(mac, ip)` pairs it heard from in the last few seconds. Feeds the inbox and "last seen"; see [import sources](import-sources.md) |
 | `traffic() -> Traffic` | Byte counters per device (`Counter(mac, ip, rx, tx)`: received and sent since the counter started, `mac` empty when unknown), the internet interface's `(rx, tx)` or `None`, and a `boot` string that changes when the router restarts. Feeds the telemetry; counters may start over at any time. See [telemetry](telemetry.md) |

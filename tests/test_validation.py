@@ -130,3 +130,20 @@ def test_subnet_edit_keeps_existing_hosts_valid():
     assert messages(p) == ["1 host(s) would end up outside the subnet: tv."]
     p = val.validate_subnet(subnet()[0] | {"vlan": "30"}, [], hosts)[1]
     assert messages(p) == ["1 host(s) would be inside the pool: tv."]
+
+
+def test_aliases_are_cleaned_and_must_not_clash_with_any_name():
+    values, problems = host(aliases="Wiki, docs  wiki")
+    assert problems == [] and values["aliases"] == "wiki,docs"
+    _, problems = host(aliases="web, nas, bad_name")
+    assert messages(problems, "aliases") == [
+        "web is already this host's name.",
+        "nas is already a host.",
+        "“bad_name” is not a valid name. Use letters, digits and hyphens, no domain.",
+    ]
+    nas = {**NAS, "aliases": "files,media"}
+    form = {"hostname": "web", "subnet_id": 1, "ip": "10.0.10.20", "type": "static", "aliases": "media"}
+    _, problems = val.validate_host(form, {1: SERVERS}, [nas])
+    assert messages(problems) == ["media is already an alias of nas."]
+    _, problems = val.validate_host({**form, "hostname": "files", "aliases": ""}, {1: SERVERS}, [nas])
+    assert messages(problems) == ["files is already an alias of nas."]

@@ -366,3 +366,10 @@ def test_a_guest_whose_node_is_down_keeps_its_link(con, servers):
     approve_first(con)
     ib.record("proxmox", Report([Device("qemu/105", name="app", label="VM 105 on pve3")]))
     assert host(con, "app")["missing_since"] is None and pending(con) == []
+
+
+def test_the_suggested_hostname_avoids_aliases(con, inv, servers):
+    inv.save_host({"hostname": "nas", "subnet_id": servers["id"], "ip": "10.0.10.10", "aliases": "phone-kitchen"})
+    Inbox(con).record("lease", Report([PHONE]))
+    [d] = pending(con)
+    assert d["suggestion"]["hostname"] == "phone-kitchen-2" and d["suggestion"]["ok"]

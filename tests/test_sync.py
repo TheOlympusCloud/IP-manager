@@ -64,6 +64,40 @@ def test_conflicts_by_name_ip_or_mac_but_not_dns_alias():
     assert [rid for rid, _, _ in conflicts(foreign, want)] == ["cfg1", "cfg2", "cfg4"]
 
 
+def test_aliases_become_cnames_to_the_host_and_clash_by_name_only():
+    hosts = [
+        {"hostname": "nas", "ip": "10.0.10.10", "type": "static", "mac": None, "aliases": "media,tv"},
+        {"hostname": "cam", "ip": "10.0.10.11", "type": "reservation", "mac": "aa:bb:cc:00:00:02", "aliases": "door"},
+    ]
+    want = desired_entries(hosts, "home.arpa")
+    assert [e for e in want if e.kind == "cname"] == [
+        Entry("cname", "door.home.arpa", "", target="cam.home.arpa"),
+        Entry("cname", "media.home.arpa", "", target="nas.home.arpa"),
+        Entry("cname", "tv.home.arpa", "", target="nas.home.arpa"),
+    ]
+    foreign = [
+        ("cfg1", Entry("dns", "media.lan", "10.0.10.60")),  # takes an alias's name
+        ("cfg2", Entry("reservation", "printer", "", "aa:bb:cc:00:00:07")),  # no IP: not the aliases' empty one
+        ("cfg3", Entry("cname", "files.home.arpa", "", target="nas.home.arpa")),  # another alias of nas: fine
+    ]
+    assert [rid for rid, _, _ in conflicts(foreign, want)] == ["cfg1"]
+
+
+def test_aliases_are_applied_and_follow_a_renamed_host(con, settings, inv, hosts):
+    router = FakeRouter()
+    sy = syncer(con, settings, router)
+    nas = next(h for h in inv.hosts() if h["hostname"] == "nas")
+    assert inv.save_host({**nas, "aliases": "media"}, nas["id"])[0]
+    sy.run("admin", dry_run=False)
+    assert last(con)["result"] == "applied"  # includes reading the router back and comparing
+    assert router.sections["ipm_media"] == {".type": "cname", "cname": "media.home.arpa", "target": "nas.home.arpa"}
+    assert inv.save_host({**nas, "hostname": "files", "aliases": "media"}, nas["id"])[0]
+    [change] = [c for c in sy.preview().changes if c.entry.kind == "cname"]
+    assert (change.op, change.old.target, change.new.target) == ("change", "nas.home.arpa", "files.home.arpa")
+    sy.run("admin", dry_run=False)
+    assert last(con)["result"] == "applied" and router.sections["ipm_media"]["target"] == "files.home.arpa"
+
+
 def test_apply_then_nothing_to_do(con, settings, hosts, tmp_path):
     router = FakeRouter()
     sy = syncer(con, settings, router)

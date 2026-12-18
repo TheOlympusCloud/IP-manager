@@ -148,11 +148,12 @@ def _filtered_hosts():
     q = request.args.get("q", "").strip().lower()
     f = {k: request.args.get(k, "") for k in ("subnet", "type", "source", "online")}
     if q:
-        hosts = [
-            h
-            for h in hosts
-            if q in h["hostname"] or q in h["ip"] or q in (h["mac"] or "") or q in h["tags"] or q in h["notes"].lower()
-        ]
+
+        def match(h: dict) -> bool:
+            fields = (h["hostname"], h["ip"], h["mac"] or "", h["tags"], h["aliases"], h["notes"].lower())
+            return any(q in x for x in fields)
+
+        hosts = [h for h in hosts if match(h)]
     if f["subnet"]:
         hosts = [h for h in hosts if str(h["subnet_id"]) == f["subnet"]]
     if f["type"]:
@@ -269,7 +270,7 @@ def hosts_export():
     dom = settings().get("domain")
     buf = io.StringIO()
     w = csv.writer(buf)
-    w.writerow(["hostname", "fqdn", "ip", "mac", "subnet", "type", "source", "tags", "notes"])
+    w.writerow(["hostname", "fqdn", "ip", "mac", "subnet", "type", "source", "tags", "notes", "aliases"])
     for h in hosts:
         notes = h["notes"]
         # A leading = + - @ would make spreadsheets run the cell as a formula.
@@ -277,7 +278,18 @@ def hosts_export():
             notes = "'" + notes
         fqdn = f"{h['hostname']}.{dom}" if dom else ""
         w.writerow(
-            [h["hostname"], fqdn, h["ip"], h["mac"] or "", h["subnet_name"], h["type"], h["source"], h["tags"], notes]
+            [
+                h["hostname"],
+                fqdn,
+                h["ip"],
+                h["mac"] or "",
+                h["subnet_name"],
+                h["type"],
+                h["source"],
+                h["tags"],
+                notes,
+                h["aliases"],
+            ]
         )
     return Response(
         buf.getvalue(), mimetype="text/csv", headers={"Content-Disposition": "attachment; filename=hosts.csv"}

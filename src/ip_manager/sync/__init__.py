@@ -25,10 +25,11 @@ from ..db import Settings, now
 
 @dataclass(frozen=True, order=True)
 class Entry:
-    kind: str  # "reservation" (DHCP + DNS) or "dns" (DNS only)
-    name: str  # hostname for reservations, FQDN for DNS records
-    ip: str
+    kind: str  # "reservation" (DHCP + DNS), "dns" (DNS only) or "cname" (an alias of another name)
+    name: str  # hostname for reservations, FQDN for DNS records and aliases
+    ip: str  # "" for an alias
     mac: str = ""
+    target: str = ""  # an alias's host, as an FQDN
 
 
 @dataclass
@@ -135,10 +136,12 @@ def make_adapter(settings: Settings) -> RouterAdapter | None:
 def desired_entries(hosts: list[Mapping], domain: str) -> list[Entry]:
     out = []
     for h in hosts:
+        fqdn = f"{h['hostname']}.{domain}"
         if h["type"] == "reservation":
             out.append(Entry("reservation", h["hostname"], h["ip"], h["mac"]))
         else:
-            out.append(Entry("dns", f"{h['hostname']}.{domain}", h["ip"]))
+            out.append(Entry("dns", fqdn, h["ip"]))
+        out += [Entry("cname", f"{a}.{domain}", "", target=fqdn) for a in (h.get("aliases") or "").split(",") if a]
     return sorted(out)
 
 
@@ -166,14 +169,14 @@ def diff(current: list[Entry], desired: list[Entry]) -> list[Change]:
 
 
 def conflicts(foreign: list[tuple[str, Entry]], desired: list[Entry]) -> list[tuple[str, Entry, Entry]]:
-    """Foreign router entries that claim a hostname a managed entry needs, or a foreign
+    """Foreign router entries that claim a hostname or alias a managed entry needs, or a foreign
     reservation that hands out a managed IP or matches a managed MAC. A foreign DNS
     record that only shares an IP is an alias, not a clash."""
     out = []
     for rid, f in foreign:
         for d in desired:
             same_name = f.name.split(".")[0].lower() == d.name.split(".")[0].lower()
-            if same_name or (f.kind == "reservation" and (f.ip == d.ip or (f.mac and f.mac == d.mac))):
+            if same_name or (f.kind == "reservation" and ((f.ip and f.ip == d.ip) or (f.mac and f.mac == d.mac))):
                 out.append((rid, f, d))
                 break
     return out

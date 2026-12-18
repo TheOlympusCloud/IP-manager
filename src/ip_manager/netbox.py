@@ -20,6 +20,7 @@ from .inventory import Inventory
 COLUMNS = {
     "address": ("address", "ip_address"),
     "dns_name": ("dns_name",),
+    "aliases": ("aliases", "dns_aliases", "cf_aliases", "cf_dns_aliases"),  # a custom field, if you keep one
     "mac": ("mac_address", "mac", "primary_mac_address"),
     "description": ("description",),
     "tags": ("tags",),
@@ -124,6 +125,7 @@ def import_addresses(inv: Inventory, text: str) -> Report:
             "mac": r["mac"],
             "type": "reservation" if r["mac"] else "static",
             "tags": r["tags"],
+            "aliases": r["aliases"],
             "notes": r["description"],
         }
         host, problems = inv.save_host(form, source="import")

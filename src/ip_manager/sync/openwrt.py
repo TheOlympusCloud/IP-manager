@@ -3,6 +3,7 @@
 - A reservation becomes ``config host`` (name, mac, ip, dns '1'): dnsmasq gives the
   IP to the MAC and resolves the name.
 - A static host becomes ``config domain`` (name, ip): a DNS record only.
+- A DNS alias becomes ``config cname`` (cname, target): a CNAME to the host's FQDN.
 - IP Manager owns the named sections whose id starts with ``ipm_`` and replaces
   them as a set. Every other section is left alone.
 """
@@ -85,6 +86,8 @@ def _first(value) -> str:
 
 
 def to_entry(section: dict) -> Entry | None:
+    if section.get(".type") == "cname":
+        return Entry("cname", _first(section.get("cname")), "", target=_first(section.get("target")))
     kind = {"host": "reservation", "domain": "dns"}.get(section.get(".type"))
     if not kind:
         return None
@@ -156,11 +159,13 @@ def _q(value: str) -> str:
 def _options(e: Entry) -> list[tuple[str, str]]:
     if e.kind == "reservation":
         return [("name", e.name), ("mac", e.mac), ("ip", e.ip), ("dns", "1")]
+    if e.kind == "cname":
+        return [("cname", e.name), ("target", e.target)]
     return [("name", e.name), ("ip", e.ip)]
 
 
 def _type(e: Entry) -> str:
-    return "host" if e.kind == "reservation" else "domain"
+    return {"reservation": "host", "cname": "cname"}.get(e.kind, "domain")
 
 
 def batch(state: RouterState, desired: list[Entry], remove: list[str], commit: bool) -> tuple[str, int]:

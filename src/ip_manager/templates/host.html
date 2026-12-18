@@ -13,6 +13,7 @@
   <div><dt>Subnet</dt><dd><a href="{{ url_for('inventory.subnet_detail', subnet_id=host.subnet_id) }}">{{ host.subnet_name }}</a></dd></div>
   <div><dt>Source</dt><dd>{{ source(host.source) }}</dd></div>
   <div><dt>Last seen</dt><dd>{% if host.online %}<span class="online"><i class="dot dot-ok"></i>Online</span>{% elif host.last_seen %}<span class="online muted"><i class="dot dot-off"></i>{{ host.last_seen|ago }}</span>{% else %}<span class="subtle">—</span>{% endif %}</dd></div>
+  {% if host.aliases %}<div><dt>DNS aliases</dt><dd class="mono">{% for a in host.aliases.split(",") %}{{ a }}{% if domain %}.{{ domain }}{% endif %}{{ ", " if not loop.last }}{% endfor %}</dd></div>{% endif %}
 </dl>
 
 <section class="section" style="margin-top:var(--space-8)">

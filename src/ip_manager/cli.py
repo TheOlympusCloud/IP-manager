@@ -127,9 +127,9 @@ def main(argv: list[str] | None = None) -> int:
                 for c in pv.changes:
                     e = c.entry
                     sign = {"add": "+", "remove": "-", "change": "~"}[c.op]
-                    print(f"{sign} {e.kind:<11} {e.name} {e.ip} {e.mac}")
+                    print(f"{sign} {e.kind:<11} {e.name} {e.ip or e.target} {e.mac}")
                 for rid, f, _ in pv.conflicts:
-                    print(f"! clashing unmanaged entry {rid}: {f.name} {f.ip} {f.mac}")
+                    print(f"! clashing unmanaged entry {rid}: {f.name} {f.ip or f.target} {f.mac}")
                 print(f"{len(pv.changes)} change(s)")
                 return 0
             run_id = sy.run("cli", dry_run=args.action == "dry-run", adopt=args.replace_clashing)

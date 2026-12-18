@@ -57,3 +57,14 @@ def test_table_export_headers_work(con):
     netbox.run(con, addresses="IP Address,DNS Name,MAC Address\n10.1.0.9/24,printer.lan,00:11:22:33:44:55\n")
     (h,) = Inventory(con).hosts()
     assert (h["hostname"], h["mac"], h["type"]) == ("printer", "00:11:22:33:44:55", "reservation")
+
+
+def test_aliases_come_from_a_custom_field_column(con):
+    netbox.run(con, prefixes="Prefix,Description\n10.1.0.0/24,Lab\n")
+    rep = netbox.run(
+        con,
+        addresses='address,dns_name,cf_dns_aliases\n10.1.0.9/24,nas.lan,"media, tv"\n10.1.0.10/24,web.lan,nas\n',
+    )
+    (h,) = Inventory(con).hosts()
+    assert (h["hostname"], h["aliases"]) == ("nas", "media,tv")
+    assert rep["addresses"].skipped == ["row 3 (web 10.1.0.10): nas is already a host."]

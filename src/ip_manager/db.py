@@ -128,6 +128,8 @@ MIGRATIONS = [
     CREATE INDEX notifications_channel ON notifications(channel_id, at);
     CREATE INDEX notifications_at ON notifications(at);
     """,
+    # Extra DNS names (CNAMEs) per host, comma separated like tags.
+    "ALTER TABLE hosts ADD COLUMN aliases TEXT NOT NULL DEFAULT '';",
 ]
 
 

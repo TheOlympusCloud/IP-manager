@@ -30,6 +30,9 @@
     <div class="field" data-field="mac"><label for="m">MAC address <span class="opt" data-mac-opt>optional for static</span></label>
       <input class="input mono" id="m" name="mac" value="{{ form.mac or '' }}" placeholder="aa:bb:cc:dd:ee:ff" autocomplete="off"{{ invalid(problems, 'mac') }}>
       {{ problems_for(problems, 'mac') }}</div>
+    <div class="field" data-field="aliases"><label for="a">DNS aliases <span class="opt">optional, comma separated</span></label>
+      <input class="input" id="a" name="aliases" value="{{ (form.aliases or '')|replace(',', ', ') }}" placeholder="jellyfin, media" autocomplete="off"{{ invalid(problems, 'aliases') }}>
+      <span class="hint">More names for this host{% if domain %}, each under .{{ domain }}{% endif %}. The router answers them with a CNAME.</span>{{ problems_for(problems, 'aliases') }}</div>
     <div class="field" data-field="tags"><label for="t">Tags <span class="opt">optional, comma separated</span></label>
       <input class="input" id="t" name="tags" value="{{ (form.tags or '')|replace(',', ', ') }}" placeholder="media, proxmox" autocomplete="off"></div>
     <div class="field" data-field="notes"><label for="n">Notes <span class="opt">optional</span></label>

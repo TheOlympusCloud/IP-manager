@@ -10,7 +10,16 @@ def git(path, *args):
 
 
 def test_yaml_export(inv, servers):
-    inv.save_host({"hostname": "nas", "subnet_id": servers["id"], "ip": "10.0.10.10", "type": "static", "tags": "a,b"})
+    inv.save_host(
+        {
+            "hostname": "nas",
+            "subnet_id": servers["id"],
+            "ip": "10.0.10.10",
+            "type": "static",
+            "tags": "a,b",
+            "aliases": "media,tv",
+        }
+    )
     data = yaml.safe_load(export.inventory_yaml(inv, "home.arpa"))
     assert data["subnets"] == [
         {
@@ -24,6 +33,7 @@ def test_yaml_export(inv, servers):
     assert data["hosts"] == [
         {
             "hostname": "nas",
+            "aliases": ["media", "tv"],
             "subnet": "Servers",
             "ip": "10.0.10.10",
             "type": "static",

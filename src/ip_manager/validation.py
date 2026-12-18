@@ -60,6 +60,11 @@ def clean_tags(value: str | Iterable[str]) -> str:
     return ",".join(out)
 
 
+def split_aliases(value: str | None) -> list[str]:
+    """Alias names from a comma or space separated list, in lower case, without repeats."""
+    return list(dict.fromkeys(a for a in re.split(r"[\s,]+", (value or "").lower()) if a))
+
+
 def network(subnet: Mapping) -> ipaddress.IPv4Network:
     return ipaddress.IPv4Network(subnet["cidr"])
 
@@ -235,9 +240,11 @@ def validate_host(form: Mapping, subnets: Mapping[int, Mapping], others: list[Ma
         "mac": str(form.get("mac", "") or "").strip(),
         "type": str(form.get("type", "static")).strip(),
         "tags": clean_tags(form.get("tags", "") or ""),
+        "aliases": split_aliases(str(form.get("aliases", "") or "")),
         "notes": str(form.get("notes", "") or "").strip(),
     }
     used = [h["ip"] for h in others]
+    alias_of = {a: h["hostname"] for h in others for a in split_aliases(h.get("aliases"))}
 
     name = v["hostname"]
     if not name:
@@ -254,6 +261,19 @@ def validate_host(form: Mapping, subnets: Mapping[int, Mapping], others: list[Ma
         )
     elif any(h["hostname"] == name for h in others):
         p.append(Problem("hostname", f"{name} is already a host."))
+    elif name in alias_of:
+        p.append(Problem("hostname", f"{name} is already an alias of {alias_of[name]}."))
+
+    for a in v["aliases"]:
+        if not HOSTNAME_RE.fullmatch(a):
+            p.append(Problem("aliases", f"“{a}” is not a valid name. Use letters, digits and hyphens, no domain."))
+        elif a == name:
+            p.append(Problem("aliases", f"{a} is already this host's name."))
+        elif any(h["hostname"] == a for h in others):
+            p.append(Problem("aliases", f"{a} is already a host."))
+        elif a in alias_of:
+            p.append(Problem("aliases", f"{a} is already an alias of {alias_of[a]}."))
+    v["aliases"] = ",".join(v["aliases"])
 
     if v["type"] not in ("static", "reservation"):
         p.append(Problem("type", "Choose static or DHCP reservation."))

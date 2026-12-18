@@ -47,7 +47,7 @@
 {% if preview.conflicts %}
 <div class="banner banner-warn" style="margin-bottom:var(--space-5)">{{ icon('alert') }}<div class="banner-body">
   {% set nc = preview.conflicts|length %}<b>{{ nc }} entr{{ "ies" if nc != 1 else "y" }} on the router clash{{ "es" if nc == 1 }} with the inventory.</b> They were not made by IP Manager, for example an older script or a reservation added in LuCI.
-  <ul style="margin-top:6px">{% for rid, f, d in preview.conflicts %}<li><span class="mono">{{ f.name }} {{ f.ip }} {{ f.mac }}</span> clashes with <b>{{ d.name }}</b></li>{% endfor %}</ul>
+  <ul style="margin-top:6px">{% for rid, f, d in preview.conflicts %}<li><span class="mono">{{ f.name }} {{ f.ip or f.target }} {{ f.mac }}</span> clashes with <b>{{ d.name }}</b></li>{% endfor %}</ul>
   {% if can_edit %}<label class="row" style="margin-top:8px"><input class="check" type="checkbox" name="adopt" value="1" form="apply-form"> Replace them: delete these entries on the router in the same apply (they are in the backup)</label>{% endif %}
 </div></div>
 {% endif %}

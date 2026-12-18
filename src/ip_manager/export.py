@@ -44,6 +44,7 @@ def inventory_yaml(inv: Inventory, domain: str) -> str:
                 k: v
                 for k, v in {
                     "hostname": h["hostname"],
+                    "aliases": h["aliases"].split(",") if h["aliases"] else [],
                     "subnet": names[h["subnet_id"]],
                     "ip": h["ip"],
                     "mac": h["mac"],

@@ -250,3 +250,18 @@ def test_a_bad_wan_interface_name_breaks_only_the_traffic_reading():
 def test_parse_nlbw_rejects_an_unexpected_answer(answer):
     with pytest.raises(AdapterError, match="nlbwmon did not answer as expected"):
         ow.parse_nlbw(answer)
+
+
+MEDIA = Entry("cname", "media.home.arpa", "", target="nas.home.arpa")
+
+
+def test_aliases_are_cname_sections():
+    text = ow.OpenWrtAdapter(None).render([MEDIA])
+    assert text == "config cname 'ipm_media'\n\toption cname 'media.home.arpa'\n\toption target 'nas.home.arpa'\n"
+    assert ow.to_entry({".type": "cname", "cname": "media.home.arpa", "target": "nas.home.arpa"}) == MEDIA
+    script, _ = ow.batch(RouterState([]), [MEDIA], [], commit=False)
+    assert script.splitlines() == [
+        "set dhcp.ipm_media=cname",
+        "set dhcp.ipm_media.cname='media.home.arpa'",
+        "set dhcp.ipm_media.target='nas.home.arpa'",
+    ]
