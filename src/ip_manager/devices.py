@@ -138,7 +138,7 @@ def parse_ieee(text: str) -> dict[str, str]:
 def _read(source: str) -> str:
     if source.startswith(("https://", "http://")):
         req = urllib.request.Request(source, headers={"User-Agent": f"ip-manager/{__version__}"})  # noqa: S310
-        with urllib.request.urlopen(req, timeout=60) as r:  # noqa: S310 (http or https only, checked above)
+        with urllib.request.urlopen(req, timeout=60) as r:  # noqa: S310
             return r.read().decode("utf-8-sig", errors="replace")
     return Path(source).read_text(encoding="utf-8-sig")
 

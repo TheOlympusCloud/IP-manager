@@ -83,7 +83,7 @@ def test_a_failed_write_leaves_no_temporary_file(csvs, tmp_path, monkeypatch):
 class Registry(BaseHTTPRequestHandler):
     agents: list = []
 
-    def do_GET(self):  # noqa: N802
+    def do_GET(self):
         Registry.agents.append(self.headers["User-Agent"])
         body = MAL.encode()
         self.send_response(200)
