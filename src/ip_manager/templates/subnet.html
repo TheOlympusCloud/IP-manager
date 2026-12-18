@@ -70,7 +70,6 @@
       <div class="row">{{ badge('pool' if sel.in_pool else 'free', 'Free in pool' if sel.in_pool else 'Free') }}<span class="muted">· {{ "inside" if sel.in_pool else "outside" }} the DHCP pool</span></div>
       {% if sel.in_pool %}<p class="muted">The router may hand this address to any device. Pick one outside {{ pool_label }} for a static IP or a reservation.</p>
       {% else %}<p class="muted">No host in the inventory uses this address.</p>
-        {% if home.id != subnet.id %}<p class="muted">It belongs to <a href="{{ url_for('inventory.subnet_detail', subnet_id=home.id, ip=sel.ip) }}">{{ home.name }}</a>, inside this subnet.</p>{% endif %}
         {% if can_edit %}<a class="btn btn-primary" href="{{ url_for('inventory.host_new', subnet=home.id, ip=sel.ip) }}">{{ icon('plus') }}Add host here</a>{% endif %}{% endif %}
     {% endif %}
     </aside>
