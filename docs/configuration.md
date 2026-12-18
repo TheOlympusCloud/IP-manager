@@ -58,6 +58,12 @@ IP Manager reads its settings from four places. The first one that has a value w
 | `notify.timeout` | `IPM_NOTIFY_TIMEOUT` | `10` | no | Seconds to wait for a channel to answer |
 | `notify.secret_dir` | `IPM_NOTIFY_SECRET_DIR` | `<data_dir>/notify` | no | Folder with one secret file per notification channel, named after the channel |
 | `oui_file` | `IPM_OUI_FILE` | `<data_dir>/oui.tsv` | no | MAC vendor list that `ip-manager update-oui` writes. While it does not exist, the list bundled with the app is used. See [devices](devices.md#mac-vendors) |
+| `backup.interval` | `IPM_BACKUP_INTERVAL` | `0` | yes | Hours between scheduled backups; `0` turns them off. See [backup](backup.md) |
+| `backup.keep` | `IPM_BACKUP_KEEP` | `7` | yes | Scheduled backups to keep in the folder; older ones are deleted. `0` keeps them all |
+| `backup.dir` | `IPM_BACKUP_DIR` | `<data_dir>/app-backups` | yes | Folder for scheduled backups. Put it outside the container; under the systemd unit, add it with `systemctl edit ip-manager` (`[Service]` then `ReadWritePaths=/that/folder`) |
+| `backup.secrets` | `IPM_BACKUP_SECRETS` | `false` | yes | Put the keys and secret files in scheduled backups, encrypted with the backup passphrase |
+| `backup.passphrase_file` | `IPM_BACKUP_PASSPHRASE_FILE` | `<data_dir>/backup-passphrase` | no | File with the backup passphrase; or the passphrase itself in `IPM_BACKUP_PASSPHRASE` |
+| `audit.days` | `IPM_AUDIT_DAYS` | `365` | yes | Days to keep the [audit log](audit-log.md) |
 | `git_export.enabled` | `IPM_GIT_EXPORT_ENABLED` | `false` | yes | Commit a YAML export after every change |
 | `git_export.path` | `IPM_GIT_EXPORT_PATH` | `<data_dir>/export` | yes | Local git repository; created if missing. Under the systemd unit only `data_dir` is writable: for a folder elsewhere, add it with `systemctl edit ip-manager` (`[Service]` then `ReadWritePaths=/that/folder`) |
 | `git_export.branch` | `IPM_GIT_EXPORT_BRANCH` | `main` | yes | Branch to commit to |
@@ -81,6 +87,9 @@ No secret is ever stored in the config file, the database or the Settings page.
   `IPM_NOTIFY_<NAME>_SECRET`, or the file `<notify.secret_dir>/<name>` (mode 0600), for the channel
   called `<name>`. See [notifications](notifications.md#secrets). The channels themselves are added on
   the Settings page and stored in the database.
+- **Backup passphrase** (optional): `IPM_BACKUP_PASSPHRASE`, or the file in `backup.passphrase_file`
+  (default `<data_dir>/backup-passphrase`, mode 0600). At least 12 characters. Only needed for
+  scheduled backups that include the keys and secrets; see [backup](backup.md#keys-and-secrets).
 - **Git push credentials**: whatever git uses for the service user: its SSH key in
   `/var/lib/ip-manager/.ssh/`, or `GIT_SSH_COMMAND` in `/etc/ip-manager/env`.
 - `/etc/ip-manager/env` (optional, `KEY=value` per line, mode 0640) is loaded by the systemd unit and the

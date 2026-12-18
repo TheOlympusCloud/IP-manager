@@ -99,6 +99,20 @@ session_hours: 12
 #   timeout: 10
 #   secret_dir: /var/lib/ip-manager/notify
 
+# --- Backups [ui] --------------------------------------------------------------
+# Scheduled backups of the database and this file; see docs/backup.md.
+# backup:
+#   interval: 24          # hours between backups; 0: none
+#   keep: 7               # older ones in the folder are deleted
+#   dir: /mnt/backup/ip-manager   # default <data_dir>/app-backups; put it outside the container
+#   secrets: false        # also the keys and secrets, encrypted with the passphrase below
+#   # Not editable on the Settings page. The passphrase can also be in IPM_BACKUP_PASSPHRASE.
+#   passphrase_file: /var/lib/ip-manager/backup-passphrase
+
+# --- Audit log [ui] -------------------------------------------------------------
+# audit:
+#   days: 365             # days to keep the audit log
+
 # --- Git export [ui] -----------------------------------------------------------
 # git_export:
 #   enabled: true

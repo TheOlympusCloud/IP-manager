@@ -54,6 +54,7 @@ Each channel gets only the events ticked for it.
 | **Host offline or back online** | After each successful router lease scan, IP Manager compares which hosts are online (heard from within `offline_after` minutes, Settings › General) with how each was last reported. All changes of one scan go in one message | `nas is offline`, `nas is back online`, `3 hosts offline, 1 host back online` |
 | **Sync failed** | A dry run or an apply fails, from the Sync page or from `ip-manager sync` | `Sync with openwrt-main failed` |
 | **Traffic spike** | After a traffic reading, a host moved more than the spike limit (needs [telemetry](telemetry.md)) | `Traffic spike: nas` |
+| **Scheduled backup failed** | A scheduled [backup](backup.md), or `ip-manager backup`, could not be written | `Backup failed` |
 
 Details:
 
@@ -118,7 +119,7 @@ The webhook gets a `POST` with `Content-Type: application/json`:
 }
 ```
 
-`event` is `new_device`, `presence`, `sync_failed`, `traffic_spike` or `test`. `high` marks messages
+`event` is `new_device`, `presence`, `sync_failed`, `traffic_spike`, `backup_failed` or `test`. `high` marks messages
 that deserve attention (a host offline, a failed sync). `data` holds details for automations:
 
 | Event | `data` |
@@ -127,6 +128,7 @@ that deserve attention (a host offline, a failed sync). `data` holds details for
 | `presence` | `hosts`: a list of `{id, hostname, ip, online}`, one per host that changed |
 | `sync_failed` | `run` (its ID in the sync history), `router`, `dry_run`, `actor`, `error` |
 | `traffic_spike` | `device` (MAC, or address), `ip`, `host` (hostname or null), `bits_per_second` |
+| `backup_failed` | `error` |
 
 Any 2xx answer counts as delivered. Redirects are not followed, so a token is never sent to another
 address. ntfy and Gotify get `high` as a higher priority.

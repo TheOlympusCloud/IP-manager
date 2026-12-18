@@ -33,6 +33,12 @@ subnets and hosts, and writes them to the router's DHCP and DNS.
   host that went offline or came back, a failed sync, a traffic spike. Each channel picks its events,
   with quiet hours, no repeats within a set time, an hourly limit, a *Send test* button and a history
   of everything sent or skipped.
+- **Audit log**: who changed what and when, with the values before and after, for hosts, subnets,
+  settings, users, syncs and inbox decisions. Filter by area, person, text and dates.
+- **Backup and restore**: one file with the database and the config file, plus the keys and secrets
+  if you want them, encrypted with a passphrase. Download it, or let the app write one on a schedule
+  to a folder, keeping the newest few. A restore from the Settings page or the command line shows
+  what it would change first and keeps a copy of the data it replaces.
 - **Git export** (optional): every change commits a YAML copy of the inventory to a git repository.
 - **NetBox import** from CSV exports, for migrating an existing inventory.
 - Local users (admin or read only), secure session cookies, CSRF protection, built to sit behind a
@@ -67,6 +73,7 @@ and 2 GB of disk is plenty.
 5. In **Settings**, set the home domain and the router address, then press **Test**.
 
 To upgrade: `cd /opt/ip-manager/src && git pull && ./deploy/install.sh`. The config and the data are kept.
+To move to a new container, or rebuild a lost one, see [backup and restore](docs/backup.md#disaster-recovery-rebuilding-the-container).
 
 ### Reverse proxy
 
@@ -101,6 +108,8 @@ ipam.example.org {
 | `ip-manager sync preview\|dry-run\|apply [--replace-clashing]` | Sync from a script or a timer |
 | `ip-manager scan [--source proxmox\|lease]` | Look for new devices now (the service also scans on a schedule) |
 | `ip-manager export` | Print the YAML export |
+| `ip-manager backup [--output FILE]` | Write a backup now, as the schedule does ([details](docs/backup.md)) |
+| `ip-manager restore FILE [--dry-run]` | Show what a backup would change, then restore it |
 | `ip-manager update-oui [CSV or URL…]` | Refresh the MAC vendor list from the IEEE registry ([details](docs/devices.md#mac-vendors)) |
 
 ## Using it
@@ -134,6 +143,9 @@ an older script or LuCI made the reservations.
   spam, and the webhook format.
 - [Vendors, device types and private MACs](docs/devices.md): the vendor list and how to refresh it,
   the type guesses, and what to do about private MACs.
+- [Backup and restore](docs/backup.md): what a backup holds, the schedule, restoring, and rebuilding
+  the container from a backup.
+- [Audit log](docs/audit-log.md): what is recorded, the filters, and how long it is kept.
 - [Importing from NetBox](docs/netbox-import.md).
 
 ## Development
@@ -165,5 +177,7 @@ selection. The design tokens and components are plain CSS in `static/tokens.css`
 | `src/ip_manager/notify/` | Notification channels (ntfy, Gotify, webhook, email), the rules and the history |
 | `src/ip_manager/devices.py`, `data/oui.tsv` | MAC vendor lookup and the bundled IEEE list, device type guesses, private MACs |
 | `src/ip_manager/web/` | App factory (login gate, CSRF, proxy handling) and one blueprint per area |
+| `src/ip_manager/audit.py` | The audit log: recording a change, and reading it back |
+| `src/ip_manager/backup.py` | Backup archives, the schedule, and restore |
 | `src/ip_manager/export.py`, `netbox.py` | Git export, NetBox import |
 | `deploy/` | Install script and systemd unit |
