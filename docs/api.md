@@ -54,7 +54,7 @@ curl -H "Authorization: Bearer $TOKEN" $IPM/hosts
 | Status | Means |
 |---|---|
 | `200`, `201`, `204` | Done. `201` answers an add, with the new object and its address in `Location` |
-| `400` | Not a JSON object, or a field that does not exist (typos are refused, not ignored) |
+| `400` | Not a JSON object, a field that does not exist (typos are refused, not ignored), or a value of the wrong kind, such as `true` for a hostname |
 | `401` | No token, or a wrong, expired or revoked one |
 | `403` | The token lacks the scope, or its user is read only |
 | `404` | No such subnet, host, alias or inbox device |

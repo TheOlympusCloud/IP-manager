@@ -6,7 +6,7 @@ from conftest import PASSWORD, Client, make_config
 
 from ip_manager import audit, auth, backup, tokens
 from ip_manager.sync.openwrt import OpenWrtAdapter
-from ip_manager.web import create_app
+from ip_manager.web import api, create_app
 
 NAS_MAC = "aa:bb:cc:00:00:10"
 
@@ -250,6 +250,8 @@ def test_bad_bodies_get_400(web, con, admin, servers):
     assert web.post("/api/v1/hosts", json=["nas"], headers=h).status_code == 400
     assert web.post("/api/v1/hosts", data="hostname=nas", headers=h).status_code == 400
     assert web.post("/api/v1/hosts", json={**host_json(servers), "notes": {"a": 1}}, headers=h).status_code == 400
+    r = web.post("/api/v1/hosts", json={**host_json(servers), "notes": True}, headers=h)
+    assert r.status_code == 400 and r.get_json() == {"error": "notes: expected text or a number."}
 
 
 def test_patch_changes_only_what_is_sent(web, con, admin, servers, inv):
@@ -287,7 +289,8 @@ def test_list_filters_and_delete(web, con, admin, servers):
         return [x["hostname"] for x in web.get(f"/api/v1/hosts?{query}", headers=h).get_json()["hosts"]]
 
     assert names("") == ["nas", "tv"]
-    assert names("mac=AA:BB:CC:00:00:10") == names("tag=nas") == names("hostname=nas") == ["nas"]
+    assert names("mac=AA:BB:CC:00:00:10") == names("mac=aa-bb-cc-00-00-10") == names("tag=nas") == ["nas"]
+    assert names("hostname=nas") == ["nas"]
     assert names(f"ip=10.0.10.11&subnet_id={servers['id']}") == ["tv"]
     tv = web.get("/api/v1/hosts?hostname=tv", headers=h).get_json()["hosts"][0]
     assert web.delete(f"/api/v1/hosts/{tv['id']}", headers=h).status_code == 204
@@ -331,7 +334,9 @@ def test_inbox_ignore_restore_and_merge(web, con, admin, found, servers):
     assert web.post(f"/api/v1/inbox/{found['cam']}/ignore", headers=h).status_code == 404
     assert web.post(f"/api/v1/inbox/{found['cam']}/restore", headers=h).status_code == 204
     nas = web.post("/api/v1/hosts", json=host_json(servers), headers=h).get_json()["host"]
-    assert web.post(f"/api/v1/inbox/{found['cam']}/merge", json={"host_id": 999}, headers=h).status_code == 422
+    for host_id in (999, "abc"):
+        r = web.post(f"/api/v1/inbox/{found['cam']}/merge", json={"host_id": host_id}, headers=h)
+        assert r.status_code == 422 and r.get_json()["error"].startswith("Give the host_id of an existing host")
     r = web.post(f"/api/v1/inbox/{found['cam']}/merge", json={"host_id": nas["id"]}, headers=h)
     assert r.status_code == 200 and r.get_json()["host"]["mac"] == NAS_MAC
     assert [d["name"] for d in web.get("/api/v1/inbox", headers=h).get_json()["devices"]] == ["pixel"]
@@ -355,7 +360,9 @@ def test_sync_preview_dry_run_and_apply(web, con, admin, servers, router):
     assert r.status_code == 200 and run["result"] == "applied" and run["actor"] == "admin (token cron)"
     assert router.reloads == 1 and len(run["changes"]) == 2 and run["steps"]
     assert web.get("/api/v1/sync/pending", headers=h).get_json()["changes"] == []
-    assert web.post("/api/v1/sync/apply", json={"replace_clashing": "yes"}, headers=h).get_json()["run"]["result"] == (
+    r = web.post("/api/v1/sync/apply", json={"replace_clashing": "yes"}, headers=h)
+    assert r.status_code == 400 and r.get_json() == {"error": "replace_clashing: expected true or false."}
+    assert web.post("/api/v1/sync/apply", json={"replace_clashing": True}, headers=h).get_json()["run"]["result"] == (
         "no_changes"
     )
 
@@ -390,7 +397,11 @@ def test_the_openapi_description_matches_the_routes(app, web, con, admin):
     assert described == routes
 
 
-def test_api_errors_are_json_and_pages_stay_html(web, client):
+def test_api_errors_are_json_and_pages_stay_html(app, web, client, monkeypatch):
     assert web.get("/api/v1/hosts/1").is_json
     assert client.get("/api/v1/hosts/1").get_json() == {"error": "No such host."}
+    monkeypatch.setattr(api, "syncer", lambda: 1 / 0)
+    app.config["PROPAGATE_EXCEPTIONS"] = False  # answer a crash the way the server does
+    r = client.get("/api/v1/sync/pending")
+    assert r.status_code == 500 and r.is_json and "internal" in r.get_json()["error"]
     assert "<html" in text(client.get("/hosts/999")).lower()

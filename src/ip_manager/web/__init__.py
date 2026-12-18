@@ -26,6 +26,7 @@ from flask import (
     session,
     url_for,
 )
+from werkzeug.exceptions import HTTPException
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from .. import auth, devices
@@ -133,8 +134,7 @@ def create_app(
     app.before_request(_gate)
     app.after_request(_headers)
     app.context_processor(_globals)
-    for code in (400, 401, 403, 404, 405, 413):
-        app.register_error_handler(code, _error)
+    app.register_error_handler(HTTPException, _error)
 
     @app.get("/healthz")
     def healthz():
@@ -147,10 +147,13 @@ def create_app(
     return app
 
 
-def _error(e):
+def _error(e: HTTPException):
+    """Every HTTP error, a crash included, is JSON under /api/. On the pages the usual ones get the app's page."""
     if request.path.startswith("/api/"):
         return jsonify(error=e.description), e.code
-    return render_template("error.html", error=e), e.code
+    if e.code in (400, 401, 403, 404, 405, 413):
+        return render_template("error.html", error=e), e.code
+    return e
 
 
 def _close_db(_exc):

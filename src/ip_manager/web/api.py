@@ -32,6 +32,7 @@ SUBNET_FIELDS = ("name", "cidr", "vlan", "gateway", "dhcp_start", "dhcp_end", "n
 HOST_FIELDS = ("hostname", "subnet_id", "ip", "mac", "type", "tags", "aliases", "notes")
 APPROVE_FIELDS = ("hostname", "subnet_id", "ip", "type", "tags")
 SYNC_FIELDS = ("replace_clashing", "fingerprint")
+BOOLEANS = {"replace_clashing"}
 
 
 def scope(name: str):
@@ -99,7 +100,7 @@ def authenticate():
 
 def _body(fields: tuple[str, ...]) -> dict:
     """The JSON object sent, with lists joined by commas and null as empty, as the validation expects."""
-    data = request.get_json(silent=True) if request.content_length else {}
+    data = request.get_json(silent=True) if request.get_data() else {}  # get_data: a chunked body has no length
     if not isinstance(data, dict):
         abort(400, "Send a JSON object, with Content-Type: application/json.")
     unknown = sorted(set(data) - set(fields))
@@ -109,6 +110,8 @@ def _body(fields: tuple[str, ...]) -> dict:
     for k, v in data.items():
         if isinstance(v, dict) or (isinstance(v, list) and any(isinstance(x, dict | list) for x in v)):
             abort(400, f"{k}: expected a value or a list of values.")
+        if isinstance(v, bool) != (k in BOOLEANS):
+            abort(400, f"{k}: expected true or false." if k in BOOLEANS else f"{k}: expected text or a number.")
         out[k] = ",".join(map(str, v)) if isinstance(v, list) else "" if v is None else v
     return out
 
@@ -187,9 +190,10 @@ def next_free(subnet_id: int):
 def hosts():
     """Every host, or those matching the exact ``hostname``, ``ip``, ``mac``, ``subnet_id`` or ``tag`` given."""
     rows = [_host(h) for h in mark_online(inv().hosts())]
-    for key in ("hostname", "ip", "mac", "subnet_id"):
-        if key in request.args:
-            rows = [h for h in rows if str(h[key]) == request.args[key].strip().lower()]
+    want = {k: request.args[k].strip().lower() for k in ("hostname", "ip", "mac", "subnet_id") if k in request.args}
+    if "mac" in want:
+        want["mac"] = val.normalize_mac(want["mac"]) or want["mac"]
+    rows = [h for h in rows if all(str(h[k]) == v for k, v in want.items())]
     if "tag" in request.args:
         rows = [h for h in rows if request.args["tag"] in h["tags"]]
     return jsonify(hosts=rows)
@@ -358,7 +362,7 @@ def _sync(dry_run: bool):
         run_id = syncer().run(
             ACTOR.get(),
             dry_run=dry_run,
-            adopt=body.get("replace_clashing") is True,
+            adopt=body.get("replace_clashing", False),
             expect=str(body.get("fingerprint") or "") or None,
         )
     except AdapterError as e:  # another sync is running
