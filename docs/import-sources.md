@@ -242,10 +242,9 @@ network segment (VLAN) as the IP Manager host. For devices on other VLANs:
   description is only fetched from the address an announcement came from, so announcements a relay
   sends from its own address give nothing: that keeps a forged announcement from making the app
   fetch an address on another VLAN.
-- Or give the IP Manager container a leg in each VLAN. The listener joins the groups on the
-  interface of the default route only.
 
-Both ports are opened with `SO_REUSEADDR`, so the listener runs next to `avahi-daemon` or `minissdpd`
+The listener joins the groups on the interface of the default route only, so a second network
+interface on the IP Manager host does not help. Both ports are opened with `SO_REUSEADDR`, so the listener runs next to `avahi-daemon` or `minissdpd`
 on the same host. If it cannot open them, Settings shows why. The CLI's `scan --source discovery` reads
 what the running server heard; it has no listener of its own.
 
