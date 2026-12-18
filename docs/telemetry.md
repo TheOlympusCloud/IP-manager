@@ -102,7 +102,9 @@ when the link reconnects (PPPoE).
   the inbox.
 - **Unknown devices** appear as *Unknown* in the overview's busiest hosts. When the device is waiting
   in the inbox, its MAC links there.
-- **Subnets**: the sum of their hosts, plus unknown devices whose address is in the subnet.
+- **Subnets**: the sum of their hosts, plus unknown devices whose address is in the subnet. A host
+  counts only in the smallest subnet that holds it, not again in a subnet around that one, so the
+  subnet totals add up.
 - **Rates** are bytes × 8 divided by the length of the chart's step, in bit/s. The last point covers
   only the part of its step that has passed.
 

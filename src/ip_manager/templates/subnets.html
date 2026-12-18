@@ -4,14 +4,14 @@
 {% block title %}Subnets{% endblock %}
 {% block main %}
 <main class="page">
-<div class="page-head"><div><h1>Subnets</h1>{% if rows %}<p>{{ rows|length }} subnet{{ "s" if rows|length != 1 }} · {{ "{:,}".format(rows|sum(attribute="1.free")) }} addresses free</p>{% endif %}</div>
+<div class="page-head"><div><h1>Subnets</h1>{% if rows %}<p>{{ rows|length }} subnet{{ "s" if rows|length != 1 }} · {{ "{:,}".format(rows|selectattr("0.depth", "equalto", 0)|sum(attribute="1.free")) }} addresses free</p>{% endif %}</div>
   {% if rows and can_edit %}<div class="row"><a class="btn btn-primary" href="{{ url_for('inventory.subnet_new') }}">{{ icon('plus') }}Add subnet</a></div>{% endif %}</div>
 {% if rows %}
 <div class="table-wrap"><div class="table-scroll"><table class="table table-cards">
 <thead><tr><th>Name</th><th>CIDR</th><th>VLAN</th><th>Gateway</th><th>DHCP pool</th><th>Usage</th><th class="col-num">Used</th><th class="col-num">Free</th></tr></thead>
 <tbody>
 {% for s, u in rows %}<tr>
-<td data-m="title"><a class="host" href="{{ url_for('inventory.subnet_detail', subnet_id=s.id) }}">{{ s.name }}</a></td>
+<td data-m="title"{% if s.depth %} style="padding-left:calc(var(--space-4) + {{ s.depth }} * var(--space-5))"{% endif %}><a class="host" href="{{ url_for('inventory.subnet_detail', subnet_id=s.id) }}">{{ s.name }}</a></td>
 <td class="mono" data-m="meta">{{ s.cidr }}</td>
 <td class="num">{{ s.vlan or "—" }}</td>
 <td class="mono">{{ s.gateway or "—" }}</td>

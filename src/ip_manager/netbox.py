@@ -77,12 +77,16 @@ def import_ranges(inv: Inventory, text: str) -> Report:
     rep = Report()
     for n, r in enumerate(rows(text), start=2):
         try:
-            start = ipaddress.ip_interface(r["start"]).ip
+            first = ipaddress.ip_interface(r["start"])
             end = ipaddress.ip_interface(r["end"]).ip
         except ValueError:
             rep.skipped.append(f"row {n}: not an address range")
             continue
-        subnet = next((s for s in inv.subnets() if start in val.network(s)), None)
+        start, subnets = first.ip, inv.subnets()
+        # 10.1.255.2/16 belongs to 10.1.0.0/16 even when 10.1.255.0/24 exists
+        subnet = next((s for s in subnets if val.network(s) == first.network), None) or val.subnet_of(
+            str(start), [s for s in subnets if end in val.network(s)]
+        )
         if subnet is None:
             rep.skipped.append(f"row {n} ({start}-{end}): no subnet contains it")
             continue
@@ -113,7 +117,7 @@ def import_addresses(inv: Inventory, text: str) -> Report:
         if not hostname:
             rep.skipped.append(f"row {n} ({ip}): no DNS name to use as hostname")
             continue
-        subnet = next((s for s in subnets if ip in val.network(s)), None)
+        subnet = val.subnet_of(str(ip), subnets)
         if subnet is None:
             rep.skipped.append(f"row {n} ({ip}): no subnet contains it; import prefixes first")
             continue

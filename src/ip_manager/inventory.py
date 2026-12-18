@@ -38,7 +38,7 @@ class Inventory:
 
     def save_subnet(self, form: Mapping, subnet_id: int | None = None) -> tuple[dict | None, list[val.Problem]]:
         others = [s for s in self.subnets() if s["id"] != subnet_id]
-        values, problems = val.validate_subnet(form, others, self.hosts(subnet_id) if subnet_id else [])
+        values, problems = val.validate_subnet(form, others, self.hosts(), subnet_id)
         if val.errors(problems):
             return None, problems
         ts = now()
@@ -62,14 +62,24 @@ class Inventory:
                     " updated_at) VALUES (:name, :cidr, :vlan, :gateway, :dhcp_start, :dhcp_end, :notes, :ts, :ts)",
                     {**values, "ts": ts},
                 ).lastrowid
+            self._rehome(self.subnets())
         return subnet_id
 
+    def _rehome(self, subnets: list[dict]) -> None:
+        """Keep every host in the most specific of ``subnets`` that contains its address."""
+        for h in self.con.execute("SELECT id, ip, subnet_id FROM hosts").fetchall():
+            home = val.subnet_of(h["ip"], subnets)
+            if home and home["id"] != h["subnet_id"]:
+                self.con.execute("UPDATE hosts SET subnet_id = ? WHERE id = ?", (home["id"], h["id"]))
+
     def delete_subnet(self, subnet_id: int) -> str | None:
-        """Returns an error message if the subnet still has hosts."""
-        n = self.con.execute("SELECT COUNT(*) FROM hosts WHERE subnet_id = ?", (subnet_id,)).fetchone()[0]
+        """Returns an error message if the subnet has hosts that no subnet around it can take."""
+        others = [s for s in self.subnets() if s["id"] != subnet_id]
+        n = sum(not val.subnet_of(h["ip"], others) for h in self.hosts(subnet_id))
         if n:
             return f"Move or delete its {n} host(s) first."
         with self.con:
+            self._rehome(others)
             self.con.execute("DELETE FROM subnets WHERE id = ?", (subnet_id,))
         return None
 
@@ -134,18 +144,24 @@ class Inventory:
             "pool": val.pool_size(subnet),
         }
 
-    def cells(self, subnet: Mapping, hosts: list[Mapping], block: int = 0) -> list[dict]:
-        """One /24 block of the address map: state of each address, in order."""
+    def cells(self, subnet: Mapping, hosts: list[Mapping], subnets: list[Mapping], block: int = 0) -> list[dict]:
+        """One /24 block of the address map: state of each address, in order.
+
+        It shows the system addresses and pools of the subnets around and inside this one too.
+        """
         net = val.network(subnet)
         first = int(net.network_address) + block * 256
         count = min(256, net.num_addresses - block * 256)
         by_ip = {int(ipaddress.IPv4Address(h["ip"])): h for h in hosts}
-        system = val.system_addresses(subnet)
-        p = val.pool(subnet)
+        related = [*val.inside(subnet, subnets), *val.around(subnet, subnets), subnet]
+        system = {}
+        for s in related:  # this subnet's own labels win
+            system |= val.system_addresses(s)
+        pools = [p for p in map(val.pool, related) if p]
         out = []
         for n in range(first, first + count):
             host = by_ip.get(n)
-            pool_ = bool(p and p[0] <= n <= p[1])
+            pool_ = any(a <= n <= b for a, b in pools)
             state = (
                 "system" if n in system else ("static" if host["type"] == "static" else "reserved") if host else "free"
             )
