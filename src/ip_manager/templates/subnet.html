@@ -4,7 +4,7 @@
 {% block title %}{{ subnet.name }}{% endblock %}
 {% block main %}
 <main class="page">
-<nav class="crumb" aria-label="Breadcrumb"><a href="{{ url_for('inventory.subnets') }}">Subnets</a>{{ icon('chev', 'icon-sm') }}<span>{{ subnet.name }}</span></nav>
+<nav class="crumb" aria-label="Breadcrumb"><a href="{{ url_for('inventory.subnets') }}">Subnets</a>{{ icon('chev', 'icon-sm') }}{% for p in parents %}<a href="{{ url_for('inventory.subnet_detail', subnet_id=p.id) }}">{{ p.name }}</a>{{ icon('chev', 'icon-sm') }}{% endfor %}<span>{{ subnet.name }}</span></nav>
 <div class="page-head"><div><h1>{{ subnet.name }}</h1></div>
   {% if can_edit %}<div class="row"><a class="btn" href="{{ url_for('inventory.subnet_edit', subnet_id=subnet.id) }}">{{ icon('edit') }}Edit subnet</a><a class="btn btn-primary" href="{{ url_for('inventory.host_new', subnet=subnet.id) }}">{{ icon('plus') }}Add host</a></div>{% endif %}</div>
 <dl class="kv-inline">
@@ -12,6 +12,7 @@
   <div><dt>VLAN</dt><dd class="num">{{ subnet.vlan or "—" }}</dd></div>
   <div><dt>Gateway</dt><dd class="mono">{{ subnet.gateway or "—" }}</dd></div>
   <div><dt>DHCP pool</dt><dd class="mono">{% if subnet.dhcp_start %}{{ subnet.dhcp_start }} – {{ subnet.dhcp_end }}{% else %}None{% endif %}</dd></div>
+  {% if children %}<div><dt>Subnets inside</dt><dd>{% for c in children %}<a href="{{ url_for('inventory.subnet_detail', subnet_id=c.id) }}">{{ c.name }}</a> <span class="mono muted">{{ c.cidr }}</span>{{ ", " if not loop.last }}{% endfor %}</dd></div>{% endif %}
 </dl>
 {% if subnet.notes %}<p class="muted" style="margin-top:var(--space-3);white-space:pre-line">{{ subnet.notes }}</p>{% endif %}
 
@@ -69,7 +70,8 @@
       <div class="row">{{ badge('pool' if sel.in_pool else 'free', 'Free in pool' if sel.in_pool else 'Free') }}<span class="muted">· {{ "inside" if sel.in_pool else "outside" }} the DHCP pool</span></div>
       {% if sel.in_pool %}<p class="muted">The router may hand this address to any device. Pick one outside {{ pool_label }} for a static IP or a reservation.</p>
       {% else %}<p class="muted">No host in the inventory uses this address.</p>
-        {% if can_edit %}<a class="btn btn-primary" href="{{ url_for('inventory.host_new', subnet=subnet.id, ip=sel.ip) }}">{{ icon('plus') }}Add host here</a>{% endif %}{% endif %}
+        {% if home.id != subnet.id %}<p class="muted">It belongs to <a href="{{ url_for('inventory.subnet_detail', subnet_id=home.id, ip=sel.ip) }}">{{ home.name }}</a>, inside this subnet.</p>{% endif %}
+        {% if can_edit %}<a class="btn btn-primary" href="{{ url_for('inventory.host_new', subnet=home.id, ip=sel.ip) }}">{{ icon('plus') }}Add host here</a>{% endif %}{% endif %}
     {% endif %}
     </aside>
   </div>

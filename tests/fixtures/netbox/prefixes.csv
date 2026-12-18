@@ -3,3 +3,4 @@ Prefix,Status,VLAN,Description
 10.0.40.0/24,Active,40,Cameras
 10.0.99.0/24,Deprecated,,Old lab
 10.0.10.0/25,Active,,Overlapping
+10.0.40.0/24,Active,,Same as Cameras

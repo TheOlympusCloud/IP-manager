@@ -138,6 +138,13 @@ def test_suggestion_keeps_a_free_address_outside_the_pool(con, servers):
     assert (s["hostname"], s["ip"], s["type"], s["ok"]) == ("wiki-staging", "10.0.10.3", "static", True)
 
 
+def test_suggestion_uses_the_most_specific_subnet(con, inv, servers):
+    low, _ = inv.save_subnet({"name": "Low", "cidr": "10.0.10.0/26"})
+    Inbox(con).record("proxmox", Report([WIKI]))
+    s = pending(con)[0]["suggestion"]
+    assert (s["subnet_id"], s["ip"], s["ok"]) == (low["id"], "10.0.10.3", True)
+
+
 def test_hostname_clash_is_a_possible_duplicate(con, inv, servers):
     nas, _ = inv.save_host(
         {

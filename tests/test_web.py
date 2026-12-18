@@ -302,6 +302,20 @@ def test_every_page_renders_empty_and_populated(client, inv, router):
     assert client.get("/hosts/999/edit").status_code == 404
 
 
+def test_nested_subnets_in_lists_maps_and_totals(client, inv, servers):
+    low, _ = inv.save_subnet({"name": "Low", "cidr": "10.0.10.0/26"})
+    inv.save_host({"hostname": "nas", "subnet_id": low["id"], "ip": "10.0.10.10", "type": "static"})
+    # Servers has 253 usable addresses and nas is one of them; Low's own 61 free ones are not counted again
+    assert "2 subnets · 252 addresses free" in text(client.get("/subnets"))
+    assert "1 of 253 addresses in use" in text(client.get("/"))
+    page = text(client.get(f"/subnets/{servers['id']}"))
+    assert 'title="10.0.10.10 · nas, static"' in page
+    assert f'href="/subnets/{low["id"]}"' in page  # breadcrumb or list of subnets inside
+    page = text(client.get(f"/subnets/{servers['id']}?ip=10.0.10.11"))
+    assert f"/hosts/new?subnet={low['id']}&amp;ip=10.0.10.11" in page
+    assert "nas" in text(client.get(f"/hosts?subnet={servers['id']}")).split("<tbody>")[-1]
+
+
 def test_csv_export_neutralises_formulas(client, inv, servers):
     inv.save_host({"hostname": "x", "subnet_id": servers["id"], "ip": "10.0.10.9", "type": "static", "notes": "=1+1"})
     assert ",'=1+1" in text(client.get("/hosts/export.csv"))

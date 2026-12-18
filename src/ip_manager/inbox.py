@@ -38,14 +38,6 @@ def _tracks_removal(source: str) -> bool:
     return bool(kind and kind.tracks_removal)
 
 
-def subnet_of(ip: str, subnets: list[dict]) -> dict | None:
-    try:
-        addr = ipaddress.IPv4Address(ip)
-    except ValueError:
-        return None
-    return next((s for s in subnets if addr in val.network(s)), None)
-
-
 def suggest(d: Mapping, subnets: list[dict], hosts: list[dict]) -> dict:
     """What Approve saves for a pending device, and whether it can be saved as is.
 
@@ -58,13 +50,15 @@ def suggest(d: Mapping, subnets: list[dict], hosts: list[dict]) -> dict:
     hostname, n = base, 2
     while hostname in names:
         hostname, n = f"{base[:59]}-{n}", n + 1
-    subnet = subnet_of(d["ip"], subnets)
+    subnet = val.subnet_of(d["ip"], subnets)
     ip, moved = "", False
     if subnet:
         used = {h["ip"] for h in hosts}
-        system = val.system_addresses(subnet)
-        if d["ip"] in used or val.in_pool(subnet, d["ip"]) or int(ipaddress.IPv4Address(d["ip"])) in system:
-            ip, moved = val.next_free(subnet, used) or "", True
+        # pools and system addresses lie inside their own subnet, so checking them all covers the ones around it
+        system = {n for s in subnets for n in val.system_addresses(s)}
+        pooled = any(val.in_pool(s, d["ip"]) for s in subnets)
+        if d["ip"] in used or pooled or int(ipaddress.IPv4Address(d["ip"])) in system:
+            ip, moved = val.next_free(subnet, used, subnets=subnets) or "", True
         else:
             ip = d["ip"]
     form = {
@@ -171,7 +165,7 @@ class Inbox:
         rows = self.grouped("pending")
         subnets, hosts = self.inv.subnets(), self.inv.hosts()
         for r in rows:
-            r["subnet"] = subnet_of(r["ip"], subnets)
+            r["subnet"] = val.subnet_of(r["ip"], subnets)
             r["in_pool"] = bool(r["subnet"] and val.in_pool(r["subnet"], r["ip"]))
             r["suggestion"] = suggest(r, subnets, hosts)
         return sorted(rows, key=lambda r: (r["first_seen"], r["id"]), reverse=True)
