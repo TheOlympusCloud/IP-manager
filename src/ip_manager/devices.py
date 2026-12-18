@@ -93,8 +93,9 @@ def _table(path: str, mtime_ns: int) -> dict[str, str]:
     return out
 
 
-def vendor(mac: str | None, path: Path = BUNDLED) -> str:
-    """The organisation the MAC's block is registered to, or "" (no MAC, private or unlisted)."""
+def vendor(mac: str | None, path: Path) -> str:
+    """The organisation the MAC's block is registered to, or "" (no MAC, private or unlisted).
+    ``path`` is the list in use, ``oui_path(config)``."""
     mac = normalize_mac(mac or "")
     if not mac:
         return ""

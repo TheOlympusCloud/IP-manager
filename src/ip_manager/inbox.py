@@ -179,9 +179,9 @@ class Inbox:
             out.append(r)
         return out
 
-    def pending(self, oui: Path = devices.BUNDLED) -> list[dict]:
-        """Pending devices, newest first, each with its vendor (from the list at ``oui``), a guess at
-        its type (``kind``) and its ``suggestion``."""
+    def pending(self, oui: Path) -> list[dict]:
+        """Pending devices, newest first, each with its vendor (from the list at ``oui``, normally
+        ``devices.oui_path(config)``), a guess at its type (``kind``) and its ``suggestion``."""
         rows = self.grouped("pending")
         subnets, hosts = self.inv.subnets(), self.inv.hosts()
         for r in rows:

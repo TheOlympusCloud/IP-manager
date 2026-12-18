@@ -3,7 +3,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from fake_router import FakeRouter
 
-from ip_manager import inbox, sources
+from ip_manager import devices, inbox, sources
 from ip_manager.inbox import Inbox, due, run_scheduler, scan
 from ip_manager.sources import Device, Kind, Report, Source, SourceError
 from ip_manager.sync.openwrt import OpenWrtAdapter
@@ -13,7 +13,7 @@ WIKI = Device("lxc/131", "bc:24:11:06:64:48", "10.0.10.3", "wiki-staging", "LXC 
 
 
 def pending(con):
-    return Inbox(con).pending()
+    return Inbox(con).pending(devices.BUNDLED)
 
 
 def host(con, hostname):

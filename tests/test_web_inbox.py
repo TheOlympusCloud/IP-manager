@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 from conftest import PASSWORD, Client
 from test_inbox import ON, PHONE, WIKI, never
 
-from ip_manager import auth, sources
+from ip_manager import auth, devices, sources
 from ip_manager.inbox import Inbox
 from ip_manager.sources import Device, Kind, Report
 
@@ -14,7 +14,7 @@ def text(r):
 
 
 def first_id(con):
-    return Inbox(con).pending()[0]["id"]
+    return Inbox(con).pending(devices.BUNDLED)[0]["id"]
 
 
 def test_inbox_shows_pending_devices_with_their_suggestion(client, con, servers):
@@ -28,7 +28,7 @@ def test_inbox_shows_pending_devices_with_their_suggestion(client, con, servers)
 
 def test_approve_adds_the_host_and_queues_it_for_the_router(client, con, servers, inv):
     Inbox(con).record("lease", Report([PHONE]))
-    s = Inbox(con).pending()[0]["suggestion"]
+    s = Inbox(con).pending(devices.BUNDLED)[0]["suggestion"]
     form = {k: s[k] for k in ("hostname", "subnet_id", "ip", "type")}
     r = client.post(f"/inbox/{first_id(con)}/approve", form)
     assert r.status_code == 302
@@ -57,7 +57,7 @@ def test_ignore_and_restore(client, con, servers):
     assert PHONE.mac in page and "Restore" in page
     did = Inbox(con).ignored()[0]["id"]
     assert client.post(f"/inbox/{did}/restore").status_code == 302
-    assert len(Inbox(con).pending()) == 1
+    assert len(Inbox(con).pending(devices.BUNDLED)) == 1
 
 
 def test_possible_duplicate_merges_into_the_host(client, con, servers, inv):
@@ -176,7 +176,7 @@ def test_settings_scan_now_returns_to_settings(client, router):
 def test_inbox_pages_render(client, con, servers):
     Inbox(con).record("lease", Report([PHONE]))
     Inbox(con).record("proxmox", Report([WIKI, Device("qemu/7", name="no-details", label="VM 7 on pve3")]))
-    for d in Inbox(con).pending():
+    for d in Inbox(con).pending(devices.BUNDLED):
         for url in (f"/inbox?edit={d['id']}", f"/inbox?merge={d['id']}"):
             assert client.get(url).status_code == 200, url
     assert client.get("/inbox?view=ignored").status_code == 200
@@ -212,8 +212,8 @@ def test_inbox_shows_vendor_type_guess_and_private_mac(client, con, servers, inv
     assert "Espressif Inc." in page and "IoT device" in page and "Phone</span>" in page
     assert page.count("Private MAC</span>") == 1 and "Private Wi-Fi Address › Off" in page
     assert '<input type="hidden" name="tags" value="iot">' in page  # one-click Approve keeps the guess
-    esp_id = next(d["id"] for d in Inbox(con).pending() if d["mac"] == esp.mac)
-    s = next(d["suggestion"] for d in Inbox(con).pending() if d["mac"] == esp.mac)
+    esp_id = next(d["id"] for d in Inbox(con).pending(devices.BUNDLED) if d["mac"] == esp.mac)
+    s = next(d["suggestion"] for d in Inbox(con).pending(devices.BUNDLED) if d["mac"] == esp.mac)
     form = {k: s[k] for k in ("hostname", "subnet_id", "ip", "type", "tags")}
     assert client.post(f"/inbox/{esp_id}/approve", form).status_code == 302
     assert inv.hosts()[0]["tags"] == "iot"

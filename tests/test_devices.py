@@ -94,8 +94,8 @@ def test_update_downloads_from_a_url(tmp_path):
 
 
 def test_the_bundled_list_knows_common_vendors():
-    assert devices.vendor("24:0a:c4:00:00:01") == "Espressif Inc."
-    assert devices.vendor("bc:24:11:00:00:01").startswith("Proxmox")
+    assert devices.vendor("24:0a:c4:00:00:01", devices.BUNDLED) == "Espressif Inc."
+    assert devices.vendor("bc:24:11:00:00:01", devices.BUNDLED).startswith("Proxmox")
     lines = devices.BUNDLED.read_text(encoding="utf-8").splitlines()
     assert len(lines) > 30000
     assert not any(line.endswith(("\tPrivate", "\tIEEE Registration Authority")) for line in lines)
