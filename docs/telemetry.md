@@ -74,6 +74,8 @@ off by default, because it needs nlbwmon on the router.
 Each key can also be set in the config file or the environment
 ([configuration](configuration.md)); it is then locked on the Settings page.
 
+A host whose traffic jumps can send a [traffic spike notification](notifications.md#events).
+
 ## How the numbers are made
 
 Each reading is one SSH call to the router. It returns nlbwmon's byte counters per MAC and address

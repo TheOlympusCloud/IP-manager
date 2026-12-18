@@ -79,6 +79,22 @@ session_hours: 12
 # Settings page. Or put the token itself in IPM_API_TOKEN.
 # api_token_file: /etc/ip-manager/api-token
 
+# --- Notifications [ui] --------------------------------------------------------
+# Channels (ntfy, Gotify, webhook, email) are added on the Settings page; their secrets come from
+# IPM_NOTIFY_<NAME>_SECRET or <secret_dir>/<name>. See docs/notifications.md.
+# notify:
+#   cooldown: 60          # minutes before the same event about the same thing is sent again
+#   max_per_hour: 20      # per channel
+#   quiet_start: "22:00"  # server time, in quotes; set both or neither
+#   quiet_end: "07:00"
+#   watch_tag: watch      # offline alerts only for hosts with this tag; empty: every host
+#   spike_mbps: 100       # a host above this rate is a traffic spike; 0: off
+#   spike_factor: 0       # and above this many times its usual rate; 0: the limit alone
+#   history_days: 30
+#   # Not editable on the Settings page:
+#   timeout: 10
+#   secret_dir: /var/lib/ip-manager/notify
+
 # --- Git export [ui] -----------------------------------------------------------
 # git_export:
 #   enabled: true

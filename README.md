@@ -24,6 +24,10 @@ subnets and hosts, and writes them to the router's DHCP and DNS.
 - **Traffic per host**, read straight from the router (OpenWrt with nlbwmon) and kept in the app's own
   database: a 24 h column in the hosts table, charts per host over 1 h to 1 y, internet totals, the
   busiest hosts and totals per subnet, and a read-only JSON API. No monitoring stack needed.
+- **Notifications** (optional) to ntfy, Gotify, a JSON webhook or email: a new device in the inbox, a
+  host that went offline or came back, a failed sync, a traffic spike. Each channel picks its events,
+  with quiet hours, no repeats within a set time, an hourly limit, a *Send test* button and a history
+  of everything sent or skipped.
 - **Git export** (optional): every change commits a YAML copy of the inventory to a git repository.
 - **NetBox import** from CSV exports, for migrating an existing inventory.
 - Local users (admin or read only), secure session cookies, CSRF protection, built to sit behind a
@@ -120,6 +124,8 @@ an older script or LuCI made the reservations.
   to write a source.
 - [Telemetry](docs/telemetry.md): traffic per host, the router setup in LuCI, how the numbers are
   made, and the API.
+- [Notifications](docs/notifications.md): channels and their secrets, the events, the rules against
+  spam, and the webhook format.
 - [Importing from NetBox](docs/netbox-import.md).
 
 ## Development
@@ -148,6 +154,7 @@ selection. The design tokens and components are plain CSS in `static/tokens.css`
 | `src/ip_manager/sync/` | Router-agnostic sync core and the adapters |
 | `src/ip_manager/sources/`, `inbox.py` | Import sources (router leases, Proxmox), and the inbox and scan schedule they feed |
 | `src/ip_manager/telemetry.py` | Traffic readings, their storage at three resolutions, and the totals and charts read from them |
+| `src/ip_manager/notify/` | Notification channels (ntfy, Gotify, webhook, email), the rules and the history |
 | `src/ip_manager/web/` | App factory (login gate, CSRF, proxy handling) and one blueprint per area |
 | `src/ip_manager/export.py`, `netbox.py` | Git export, NetBox import |
 | `deploy/` | Install script and systemd unit |

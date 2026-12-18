@@ -47,6 +47,16 @@ IP Manager reads its settings from four places. The first one that has a value w
 | `telemetry.hourly_days` | `IPM_TELEMETRY_HOURLY_DAYS` | `30` | yes | Days to keep hourly traffic (7 d and 30 d charts, 24 h totals) |
 | `telemetry.daily_days` | `IPM_TELEMETRY_DAILY_DAYS` | `365` | yes | Days to keep daily traffic (1 y chart and totals) |
 | `api_token_file` | `IPM_API_TOKEN_FILE` | none | no | File with the bearer token for the read-only traffic API; or the token itself in `IPM_API_TOKEN` |
+| `notify.cooldown` | `IPM_NOTIFY_COOLDOWN` | `60` | yes | Minutes before the same event about the same thing goes out again on a channel, see [notifications](notifications.md) |
+| `notify.max_per_hour` | `IPM_NOTIFY_MAX_PER_HOUR` | `20` | yes | Most messages one channel sends in an hour |
+| `notify.quiet_start` | `IPM_NOTIFY_QUIET_START` | none | yes | Start of quiet hours, `HH:MM` in the server's local time |
+| `notify.quiet_end` | `IPM_NOTIFY_QUIET_END` | none | yes | End of quiet hours, `HH:MM`. Set both or neither |
+| `notify.watch_tag` | `IPM_NOTIFY_WATCH_TAG` | none | yes | Offline and back-online messages only for hosts with this tag; empty means every host |
+| `notify.spike_mbps` | `IPM_NOTIFY_SPIKE_MBPS` | `100` | yes | A host moving more than this many Mbit/s (down plus up) between two traffic readings is a spike; `0` turns spikes off |
+| `notify.spike_factor` | `IPM_NOTIFY_SPIKE_FACTOR` | `0` | yes | A spike must also be this many times the host's usual rate; `0` uses the limit alone |
+| `notify.history_days` | `IPM_NOTIFY_HISTORY_DAYS` | `30` | yes | Days to keep the notification history |
+| `notify.timeout` | `IPM_NOTIFY_TIMEOUT` | `10` | no | Seconds to wait for a channel to answer |
+| `notify.secret_dir` | `IPM_NOTIFY_SECRET_DIR` | `<data_dir>/notify` | no | Folder with one secret file per notification channel, named after the channel |
 | `git_export.enabled` | `IPM_GIT_EXPORT_ENABLED` | `false` | yes | Commit a YAML export after every change |
 | `git_export.path` | `IPM_GIT_EXPORT_PATH` | `<data_dir>/export` | yes | Local git repository; created if missing. Under the systemd unit only `data_dir` is writable: for a folder elsewhere, add it with `systemctl edit ip-manager` (`[Service]` then `ReadWritePaths=/that/folder`) |
 | `git_export.branch` | `IPM_GIT_EXPORT_BRANCH` | `main` | yes | Branch to commit to |
@@ -66,6 +76,10 @@ No secret is ever stored in the config file, the database or the Settings page.
   [import sources](import-sources.md#proxmox-setup).
 - **Traffic API token** (optional): `IPM_API_TOKEN`, or the file in `api_token_file`. At least 16
   characters; without one, the [traffic API](telemetry.md#api) answers to signed-in users only.
+- **Notification channel secrets** (ntfy or webhook token, Gotify application token, SMTP password):
+  `IPM_NOTIFY_<NAME>_SECRET`, or the file `<notify.secret_dir>/<name>` (mode 0600), for the channel
+  called `<name>`. See [notifications](notifications.md#secrets). The channels themselves are added on
+  the Settings page and stored in the database.
 - **Git push credentials**: whatever git uses for the service user: its SSH key in
   `/var/lib/ip-manager/.ssh/`, or `GIT_SSH_COMMAND` in `/etc/ip-manager/env`.
 - `/etc/ip-manager/env` (optional, `KEY=value` per line, mode 0640) is loaded by the systemd unit and the

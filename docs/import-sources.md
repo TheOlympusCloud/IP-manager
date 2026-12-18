@@ -175,7 +175,9 @@ A source lives in this package, like the router adapters. Adding one takes three
 | `Device.dhcp` | The device takes its address from DHCP, so it is suggested as a reservation |
 | `Report.devices` | Everything the source knows about now; pending devices it no longer lists drop out |
 | `Report.seen` | `(mac, ip)` pairs heard from just now; they set "last seen" |
-| `Kind(label, enabled, make, interval, tracks_removal=False)` | `enabled(settings)` says whether the source is set up and turned on; `make(settings, router_adapter)` builds it for a scan and may raise `SourceError`. `interval` names the setting with the minutes between scans. With `tracks_removal`, hosts are linked to their device and flagged when a full report no longer lists it |
+| `Kind(label, enabled, make, interval, tracks_removal=False, reports_seen=False)` | `enabled(settings)` says whether the source is set up and turned on; `make(settings, router_adapter)` builds it for a scan and may raise `SourceError`. `interval` names the setting with the minutes between scans. With `tracks_removal`, hosts are linked to their device and flagged when a full report no longer lists it. With `reports_seen`, each successful scan is when [offline and back-online notifications](notifications.md#events) are checked |
+
+New devices a scan finds are sent as a [notification](notifications.md) without any code in the source.
 
 The key in `SOURCES` is stored as the host's source and appears in the hosts table's Source filter.
 When two sources report the same MAC, the inbox shows the one that comes first in `SOURCES`. The
