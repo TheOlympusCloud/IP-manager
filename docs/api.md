@@ -36,9 +36,11 @@ only what it needs; a cron job that applies pending changes needs `sync` alone.
 - Making and revoking tokens is in the audit log. Changes made with a token are logged as
   `alice (token home-assistant)`.
 - **Wrong tokens are throttled**: after 10 requests with a wrong, expired or revoked token from one
-  address within 15 minutes, that address gets `429 Too Many Requests` with `Retry-After` for up to
-  15 minutes, even with a good token. This is counted apart from sign-ins on the pages. Behind a
-  reverse proxy, the address is the client's only when the proxy is in `trusted_proxies`.
+  address within 15 minutes, further wrong tokens from that address get `429 Too Many Requests` with
+  `Retry-After` for up to 15 minutes. Valid personal tokens keep working, so one broken script does
+  not stop the others; the deprecated shared token is blocked too. This is counted apart from
+  sign-ins on the pages. Behind a reverse proxy, the address is the client's only when the proxy is
+  in `trusted_proxies`.
 - A [restore](backup.md#restore) revokes every token: the backup cannot know which of its tokens
   were revoked after it was made.
 

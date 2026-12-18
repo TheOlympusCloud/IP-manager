@@ -64,23 +64,25 @@ def authenticate():
     Returns an error response, or None to go on."""
     key = request.remote_addr or "?"
     throttle = ext()["api_throttle"]
-    if throttle.blocked(key):
-        return fail(
-            429,
-            "Too many requests with a bad token from this address. Try again in 15 minutes.",
-            {"Retry-After": str(throttle.window)},
-        )
     secret = request.headers["Authorization"][7:].strip()
-    legacy = ext()["api_token"]
-    if legacy and hmac.compare_digest(secret.encode(), legacy.encode()):
-        if request.method == "GET" and request.endpoint in traffic.TOKEN_ENDPOINTS:
-            return None
-        return fail(
-            403, "The shared traffic API token opens the traffic API only. Make a personal token on the Account page."
-        )
     store = Tokens(con())
     token = store.check(secret)
     if token is None:
+        # A personal token is 256 random bits, so it passes a block; anything else, the shared token too, does not.
+        if throttle.blocked(key):
+            return fail(
+                429,
+                "Too many requests with a bad token from this address. Try again in 15 minutes.",
+                {"Retry-After": str(throttle.window)},
+            )
+        legacy = ext()["api_token"]
+        if legacy and hmac.compare_digest(secret.encode(), legacy.encode()):
+            if request.method == "GET" and request.endpoint in traffic.TOKEN_ENDPOINTS:
+                return None
+            return fail(
+                403,
+                "The shared traffic API token opens the traffic API only. Make a personal token on the Account page.",
+            )
         throttle.fail(key)
         return fail(401, "Unknown, expired or revoked API token.", {"WWW-Authenticate": 'Bearer error="invalid_token"'})
     if request.routing_exception is not None:

@@ -12,8 +12,9 @@ info:
 
     Changes go through the same checks as the web pages. A change that fails them answers 422
     with one `problem` per field; a change that is saved with a caution returns it in `warnings`.
-    After 10 requests with a wrong token from one address within 15 minutes, that address gets
-    429 for up to 15 minutes. See docs/api.md for examples.
+    After 10 requests with a wrong token from one address within 15 minutes, further wrong tokens
+    from that address get 429 for up to 15 minutes; valid personal tokens keep working.
+    See docs/api.md for examples.
 security:
   - token: []
   - session: []

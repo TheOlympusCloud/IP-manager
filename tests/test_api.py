@@ -156,13 +156,13 @@ def test_use_is_recorded(web, con, admin):
 
 
 def test_bad_tokens_are_throttled_per_address(web, con, admin):
-    good = token(con, admin)
+    good, bad = token(con, admin), {"Authorization": "Bearer ipm_guess"}
     for _ in range(10):
-        assert web.get("/api/v1/hosts", headers={"Authorization": "Bearer ipm_guess"}).status_code == 401
-    r = web.get("/api/v1/hosts", headers=good)
-    assert r.status_code == 429 and r.headers["Retry-After"] == "900"
-    other = web.get("/api/v1/hosts", headers=good, environ_base={"REMOTE_ADDR": "10.9.9.9"})
-    assert other.status_code == 200
+        assert web.get("/api/v1/hosts", headers=bad).status_code == 401
+    r = web.get("/api/v1/hosts", headers=bad)
+    assert r.status_code == 429 and r.headers["Retry-After"] == "900" and r.is_json
+    assert web.get("/api/v1/hosts", headers=good).status_code == 200, "one broken script does not lock out the rest"
+    assert web.get("/api/v1/hosts", headers=bad, environ_base={"REMOTE_ADDR": "10.9.9.9"}).status_code == 401
     page = web.post("/login", data={"username": "admin", "password": "wrong"})
     assert "Too many" not in text(page), "bad tokens do not use up the sign-in attempts"
 
@@ -190,6 +190,9 @@ def test_the_shared_traffic_token_still_reads_traffic_only(tmp_path, router, set
     assert r.status_code == 403 and "Account page" in r.get_json()["error"]
     assert c.get("/api/v1/traffic", headers=token(con, admin, ["read"])).status_code == 200
     assert c.get("/api/v1/traffic", headers=token(con, admin, ["write"], "w")).status_code == 403
+    for _ in range(10):
+        c.get("/api/traffic", headers={"Authorization": "Bearer s3cret-token-for-script"})
+    assert c.get("/api/traffic", headers=old).status_code == 429, "the shared token can be guessed: it stays blocked"
     s = Client(c)
     s.get("/login")
     s.post("/login", {"username": "admin", "password": PASSWORD})

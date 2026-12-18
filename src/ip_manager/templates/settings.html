@@ -245,7 +245,7 @@
 <section class="settings-section" id="api"><header><h2>API tokens</h2><p>Scripts and other tools use the REST API with personal tokens. Each user makes their own on their <a href="{{ url_for('account.page') }}#tokens">account page</a>; a token acts as its user, limited to its scopes. Revoke any that leaked or are no longer used.</p></header>
   {% if legacy %}{{ legacy_token_banner() }}{% endif %}
   {% if can_edit %}{% if all_tokens %}{{ token_table(all_tokens, owner=True, back="settings") }}{% else %}<p class="muted">No API tokens yet.</p>{% endif %}{% endif %}
-  <p class="note">{{ icon('info', 'icon-sm') }}<span>The API is described at <a class="mono" href="{{ url_for('api_v1.openapi') }}">/api/v1/openapi.json</a>; the API docs have examples. Ten requests with a wrong token from one address within 15 minutes block that address for up to 15 minutes.</span></p>
+  <p class="note">{{ icon('info', 'icon-sm') }}<span>The API is described at <a class="mono" href="{{ url_for('api_v1.openapi') }}">/api/v1/openapi.json</a>; the API docs have examples. After ten requests with a wrong token from one address within 15 minutes, further wrong tokens from it are refused for up to 15 minutes; valid tokens keep working.</span></p>
 </section>
 
 <section class="settings-section" id="users"><header><h2>Users &amp; sign-in</h2><p>Admins can change everything. Read-only users can look but not change anything.</p></header>

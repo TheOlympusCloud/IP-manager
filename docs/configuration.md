@@ -116,8 +116,9 @@ No secret is ever stored in the config file, the database or the Settings page.
   acts as its user, limited to its scopes, so a read-only user's tokens can only read. Changing a
   password does not revoke tokens; revoke them on the Account page, or as an admin under
   Settings › API tokens. Deleting a user deletes their tokens. After 10 requests with a wrong token
-  from one address within 15 minutes, that address gets `429` for up to 15 minutes; this is counted
-  apart from sign-ins, so a broken script does not lock anyone out of the pages.
+  from one address within 15 minutes, further wrong tokens from that address get `429` for up to
+  15 minutes, while valid personal tokens keep working. This is counted apart from sign-ins, so a
+  broken script does not lock anyone out of the pages.
 
 ### Single sign-on (OIDC)
 
