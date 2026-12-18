@@ -59,6 +59,13 @@ def check_password(password: str, stored: str) -> bool:
         return False
 
 
+def new_session_version() -> int:
+    """A random start for a user's session version. A session is checked by user ID and version, and
+    SQLite gives a deleted user's ID to the next user added: a random start keeps the old cookie from
+    matching. A restore sets new ones too, for the same reason."""
+    return secrets.randbelow(2**62)
+
+
 # Spent on unknown usernames so a failed login takes as long either way.
 _DUMMY = hash_password(secrets.token_hex(8))
 
@@ -108,8 +115,8 @@ class Users:
         self.check_new_password(password)
         with self.con:
             self.con.execute(
-                "INSERT INTO users (username, password_hash, role, created_at) VALUES (?, ?, ?, ?)",
-                (username, hash_password(password), role, now()),
+                "INSERT INTO users (username, password_hash, role, session_version, created_at) VALUES (?, ?, ?, ?, ?)",
+                (username, hash_password(password), role, new_session_version(), now()),
             )
         user = self.by_name(username)
         audit.change(self.con, "user", "user", username, None, user)

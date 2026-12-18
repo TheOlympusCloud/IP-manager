@@ -124,6 +124,18 @@ def test_password_change_signs_out_other_sessions(app, con):
     assert b.get("/").status_code == 302
 
 
+def test_a_deleted_users_session_does_not_pass_as_the_next_user_with_its_id(app, con):
+    users = auth.Users(con)
+    users.add("admin", PASSWORD)
+    carol = users.add("carol", PASSWORD, "viewer")
+    c = Client(app.test_client())
+    c.get("/login")
+    c.post("/login", {"username": "carol", "password": PASSWORD})
+    users.delete(carol["id"])
+    assert users.add("dave", PASSWORD, "admin")["id"] == carol["id"], "SQLite gives the newest ID again"
+    assert c.get("/").status_code == 302
+
+
 def test_subnet_and_host_flow(client, router):
     r = client.post(
         "/subnets/new",
