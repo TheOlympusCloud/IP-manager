@@ -218,4 +218,4 @@ def test_inbox_shows_vendor_type_guess_and_private_mac(client, con, servers, inv
     assert client.post(f"/inbox/{esp_id}/approve", form).status_code == 302
     assert inv.hosts()[0]["tags"] == "iot"
     form = text(client.get(f"/inbox?edit={first_id(con)}"))
-    assert 'name="tags" value="phone"' in form and "phone is a guess" in form
+    assert 'name="tags" value="phone"' in form and "the suggested tag is a guess" in form

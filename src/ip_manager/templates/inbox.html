@@ -77,7 +77,7 @@
       <select class="select" id="t{{ d.id }}" name="type">
         <option value="reservation"{% if f.type == "reservation" %} selected{% endif %}{% if not d.mac %} disabled{% endif %}>Reservation</option>
         <option value="static"{% if f.type == "static" %} selected{% endif %}>Static</option></select></div>
-    <div class="field wide"><label for="g{{ d.id }}">Tags <span class="opt">optional, comma separated{% if d.kind %}; {{ d.kind }} is a guess{% endif %}</span></label>
+    <div class="field wide"><label for="g{{ d.id }}">Tags <span class="opt">optional, comma separated{% if d.kind %}; the suggested tag is a guess{% endif %}</span></label>
       <input class="input" id="g{{ d.id }}" name="tags" value="{{ (f.tags or '')|replace(',', ', ') }}" autocomplete="off"></div>
     {% if problems.type or problems.mac %}<div class="wide">{{ problems_for(problems, 'type') }}{{ problems_for(problems, 'mac') }}</div>{% endif %}
     <div class="row"><a class="btn" href="{{ url_for('inbox.page') }}">Cancel</a><button class="btn btn-primary" type="submit">Approve</button></div>
