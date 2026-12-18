@@ -50,13 +50,12 @@ def suggest(d: Mapping, subnets: list[dict], hosts: list[dict]) -> dict:
     hostname, n = base, 2
     while hostname in names:
         hostname, n = f"{base[:59]}-{n}", n + 1
-    holders = val.containing(d["ip"], subnets)
-    subnet = holders[0] if holders else None
+    subnet = val.subnet_of(d["ip"], subnets)
     ip, moved = "", False
     if subnet:
         used = {h["ip"] for h in hosts}
-        n = int(ipaddress.IPv4Address(d["ip"]))
-        blocked = any(n in val.system_addresses(s) or val.in_pool(s, d["ip"]) for s in holders)
+        system, pools = val.reserved(subnet, subnets)
+        blocked = int(ipaddress.IPv4Address(d["ip"])) in system or any(val.in_pool(s, d["ip"]) for s in pools)
         if d["ip"] in used or blocked:
             ip, moved = val.next_free(subnet, used, subnets) or "", True
         else:

@@ -39,7 +39,7 @@ def test_full_import(con):
     assert hosts["nas"]["type"] == "static" and hosts["nas"]["tags"] == "storage,backup"
     assert hosts["nas"]["notes"] == "Synology in the rack" and hosts["nas"]["source"] == "import"
     assert hosts["jellyfin"]["type"] == "reservation" and hosts["jellyfin"]["mac"] == "bc:24:11:00:00:01"
-    assert hosts["nas"]["subnet_id"] == subnets["Overlapping"]["id"]  # the most specific subnet
+    assert hosts["nas"]["subnet_id"] == subnets["Servers"]["id"]  # its /24 mask names Servers, not the /25 inside
     skipped = rep["addresses"].skipped
     assert any("in-pool" in s and "DHCP pool" in s for s in skipped)
     assert any("no DNS name" in s for s in skipped)

@@ -57,6 +57,11 @@ def _vlan(value: str) -> str:
     return m.group(1) if m else ""
 
 
+def _named(addr: ipaddress.IPv4Interface, subnets: list[dict]) -> dict | None:
+    """The subnet an address's own mask names: 10.1.9.2/16 is in 10.1.0.0/16 even when 10.1.9.0/24 exists."""
+    return next((s for s in subnets if val.network(s) == addr.network), None)
+
+
 def import_prefixes(inv: Inventory, text: str) -> Report:
     rep = Report()
     for n, r in enumerate(rows(text), start=2):
@@ -83,10 +88,7 @@ def import_ranges(inv: Inventory, text: str) -> Report:
             rep.skipped.append(f"row {n}: not an address range")
             continue
         start, subnets = first.ip, inv.subnets()
-        # 10.1.255.2/16 belongs to 10.1.0.0/16 even when 10.1.255.0/24 exists
-        subnet = next((s for s in subnets if val.network(s) == first.network), None) or val.subnet_of(
-            str(start), [s for s in subnets if end in val.network(s)]
-        )
+        subnet = _named(first, subnets) or val.subnet_of(str(start), [s for s in subnets if end in val.network(s)])
         if subnet is None:
             rep.skipped.append(f"row {n} ({start}-{end}): no subnet contains it")
             continue
@@ -109,15 +111,16 @@ def import_addresses(inv: Inventory, text: str) -> Report:
             rep.skipped.append(f"row {n}: status {r['status']}")
             continue
         try:
-            ip = ipaddress.ip_interface(r["address"]).ip
+            iface = ipaddress.ip_interface(r["address"])
         except ValueError:
             rep.skipped.append(f"row {n}: no IP address")
             continue
+        ip = iface.ip
         hostname = val.suggest_hostname(r["dns_name"].split(".")[0])
         if not hostname:
             rep.skipped.append(f"row {n} ({ip}): no DNS name to use as hostname")
             continue
-        subnet = val.subnet_of(str(ip), subnets)
+        subnet = _named(iface, subnets) or val.subnet_of(str(ip), subnets)
         if subnet is None:
             rep.skipped.append(f"row {n} ({ip}): no subnet contains it; import prefixes first")
             continue

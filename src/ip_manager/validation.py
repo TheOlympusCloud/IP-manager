@@ -100,10 +100,7 @@ def system_addresses(subnet: Mapping) -> dict[int, str]:
 
 
 def containing(ip: str, subnets: Iterable[Mapping]) -> list[Mapping]:
-    """Every subnet that holds ``ip``, the most specific first.
-
-    A host belongs to the first one, and the gateway and pool of all of them apply to it.
-    """
+    """Every subnet that holds ``ip``, the most specific first."""
     try:
         addr = ipaddress.IPv4Address(ip)
     except ValueError:
@@ -112,7 +109,10 @@ def containing(ip: str, subnets: Iterable[Mapping]) -> list[Mapping]:
 
 
 def subnet_of(ip: str, subnets: Iterable[Mapping]) -> Mapping | None:
-    return next(iter(containing(ip, subnets)), None)
+    """Where a new host with this address goes: its network, the smallest subnet with a gateway that holds it,
+    or else the smallest subnet that holds it. A subnet without a gateway inside a network is a block of it."""
+    holders = containing(ip, subnets)
+    return next((s for s in holders if s.get("gateway")), holders[0] if holders else None)
 
 
 def around(subnet: Mapping, subnets: Iterable[Mapping]) -> list[Mapping]:
@@ -126,18 +126,30 @@ def inside(subnet: Mapping, subnets: Iterable[Mapping]) -> list[Mapping]:
     return [s for s in subnets if network(s) != net and network(s).subnet_of(net)]
 
 
+def reserved(subnet: Mapping, subnets: list[Mapping]) -> tuple[dict[int, tuple[str, Mapping]], list[Mapping]]:
+    """What a host of ``subnet`` can't take: system addresses (by integer, with their kind and subnet), and the
+    subnets whose DHCP pool lies in its range.
+
+    The network, broadcast and gateway of this subnet, of the ones around it and of the routed ones inside it (with
+    a gateway) count. A subnet inside it without a gateway is a block of its range: its edges are ordinary addresses.
+    """
+    up, down = around(subnet, subnets), inside(subnet, subnets)
+    system = {}
+    for s in [*(s for s in down if s.get("gateway")), *reversed(up), subnet]:  # this subnet's own kinds win
+        system |= {n: (kind, s) for n, kind in system_addresses(s).items()}
+    return system, [s for s in [subnet, *up, *down] if pool(s)]
+
+
 def next_free(subnet: Mapping, used: Iterable[str], subnets: list[Mapping], after: str | None = None) -> str | None:
-    """First address that no host, system address or pool takes, skipping the subnets inside this one.
+    """First address of the subnet that no host, system address or pool takes.
 
     With ``after``, the search starts at the address following it and wraps around,
     which is what the "Next free" button steps through.
     """
     net = network(subnet)
-    taken = {int(ipaddress.IPv4Address(ip)) for ip in used}
-    skip = [(int(network(s).network_address), int(network(s).broadcast_address)) for s in inside(subnet, subnets)]
-    for s in [subnet, *around(subnet, subnets)]:
-        taken |= set(system_addresses(s))
-        skip += [pool(s)] if pool(s) else []
+    system, pools = reserved(subnet, subnets)
+    taken = {int(ipaddress.IPv4Address(ip)) for ip in used} | set(system)
+    skip = [pool(s) for s in pools]
     first, last = int(net.network_address), int(net.broadcast_address)
     start = first
     if after:
@@ -166,8 +178,9 @@ def validate_subnet(
 ) -> tuple[dict, list[Problem]]:
     """``others``: the other subnets. ``hosts``: every host; ``subnet_id`` tells this subnet's own apart when editing.
 
-    Subnets may sit inside each other, and a host belongs to the most specific one, so the pool and the system
-    addresses are checked against every host in the range, and a host that leaves it must land in another subnet.
+    Subnets may sit inside each other. The pool and gateway are checked against every host in the range, and so are
+    the network and broadcast of a subnet with a gateway; those of a block without one only against its own hosts.
+    A host that leaves the range must land in another subnet.
     """
     p: list[Problem] = []
     v = {
@@ -278,9 +291,13 @@ def validate_subnet(
         if pooled:
             p.append(Problem("dhcp_start", f"{len(pooled)} host(s) would be inside the pool: {', '.join(pooled[:5])}."))
         sysaddr = system_addresses(v)
-        clash = {h["hostname"]: sysaddr.get(int(ipaddress.IPv4Address(h["ip"]))) for h in in_range}
-        gw = [name for name, kind in clash.items() if kind == "gateway"]
-        edge = [name for name, kind in clash.items() if kind in ("network", "broadcast")]
+        kinds = [(h, sysaddr.get(int(ipaddress.IPv4Address(h["ip"])))) for h in in_range]
+        gw = [h["hostname"] for h, kind in kinds if kind == "gateway"]
+        edge = [
+            h["hostname"]
+            for h, kind in kinds
+            if kind in ("network", "broadcast") and (v["gateway"] or (subnet_id and h["subnet_id"] == subnet_id))
+        ]
         if gw:
             p.append(Problem("gateway", f"{', '.join(gw)} already use(s) that address."))
         if edge:
@@ -340,25 +357,13 @@ def validate_host(form: Mapping, subnets: Mapping[int, Mapping], others: list[Ma
     if ip is not None and subnet is not None:
         nxt = next_free(subnet, used, list(subnets.values()))
         fix = (f"Use {nxt}", nxt) if nxt else ("", "")
-        holders = containing(str(ip), subnets.values())
-        home = holders[0] if holders else None
-        sys_of = next((s for s in holders if int(ip) in system_addresses(s)), None)
-        pool_of = next((s for s in holders if in_pool(s, str(ip))), None)
+        system, pools = reserved(subnet, list(subnets.values()))
+        pool_of = next((s for s in pools if in_pool(s, str(ip))), None)
         if ip not in network(subnet):
             p.append(Problem("ip", f"{ip} is outside {subnet['name']} ({subnet['cidr']}).", *fix))
-        elif home["id"] != subnet["id"]:
-            p.append(
-                Problem(
-                    "subnet_id",
-                    f"{ip} is inside {home['name']} ({home['cidr']}).",
-                    f"Use {home['name']}",
-                    str(home["id"]),
-                )
-            )
-        elif sys_of:
-            p.append(
-                Problem("ip", f"{ip} is the {system_addresses(sys_of)[int(ip)]} address of {sys_of['name']}.", *fix)
-            )
+        elif int(ip) in system:
+            kind, owner = system[int(ip)]
+            p.append(Problem("ip", f"{ip} is the {kind} address of {owner['name']}.", *fix))
         elif pool_of:
             p.append(
                 Problem(

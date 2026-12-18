@@ -138,11 +138,11 @@ def test_suggestion_keeps_a_free_address_outside_the_pool(con, servers):
     assert (s["hostname"], s["ip"], s["type"], s["ok"]) == ("wiki-staging", "10.0.10.3", "static", True)
 
 
-def test_suggestion_uses_the_most_specific_subnet(con, inv, servers):
-    low, _ = inv.save_subnet({"name": "Low", "cidr": "10.0.10.0/26"})
+def test_suggestion_goes_to_the_network_not_a_block_inside_it(con, inv, servers):
+    inv.save_subnet({"name": "Low", "cidr": "10.0.10.0/30"})  # 10.0.10.3 is its broadcast, ordinary for Servers
     Inbox(con).record("proxmox", Report([WIKI]))
     s = pending(con)[0]["suggestion"]
-    assert (s["subnet_id"], s["ip"], s["ok"]) == (low["id"], "10.0.10.3", True)
+    assert (s["subnet_id"], s["ip"], s["ok"]) == (servers["id"], "10.0.10.3", True)
 
 
 def test_pool_label_counts_the_pools_around_the_subnet(con, inv, servers):
