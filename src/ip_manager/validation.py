@@ -148,11 +148,16 @@ def next_free(subnet: Mapping, used: Iterable[str], subnets: list[Mapping], afte
         except ValueError:
             pass
     span = last - first + 1
-    for i in range(span):
+    i = 0
+    while i < span:
         n = first + (start - first + i) % span
-        if n in taken or any(a <= n <= b for a, b in skip):
-            continue
-        return str(ipaddress.IPv4Address(n))
+        end = next((b for a, b in skip if a <= n <= b), None)
+        if end is not None:
+            i += min(end, last) - n + 1  # jump over the range, but not past the end of this subnet
+        elif n in taken:
+            i += 1
+        else:
+            return str(ipaddress.IPv4Address(n))
     return None
 
 
@@ -244,6 +249,15 @@ def validate_subnet(
                 p.append(Problem("gateway", "The gateway is inside the DHCP pool."))
 
     if net is not None and not errors(p):
+        mine = pool(v)
+        for o in [*around(v, others), *inside(v, others)]:
+            theirs = pool(o)
+            if v["gateway"] and in_pool(o, v["gateway"]):
+                p.append(Problem("gateway", f"The gateway is inside the DHCP pool of {o['name']}."))
+            if mine and theirs and mine[0] <= theirs[1] and theirs[0] <= mine[1]:
+                p.append(Problem("dhcp_start", f"The pool overlaps the DHCP pool of {o['name']}."))
+            if mine and o["gateway"] and in_pool(v, o["gateway"]):
+                p.append(Problem("dhcp_start", f"The pool covers the gateway of {o['name']}."))
         outside = [
             h["hostname"]
             for h in hosts
@@ -259,12 +273,12 @@ def validate_subnet(
                     f"{len(outside)} host(s) would end up outside the subnet: {', '.join(outside[:5])}.",
                 )
             )
-        inside = [h for h in hosts if ipaddress.IPv4Address(h["ip"]) in net]
-        pooled = [h["hostname"] for h in inside if in_pool(v, h["ip"])]
+        in_range = [h for h in hosts if ipaddress.IPv4Address(h["ip"]) in net]
+        pooled = [h["hostname"] for h in in_range if in_pool(v, h["ip"])]
         if pooled:
             p.append(Problem("dhcp_start", f"{len(pooled)} host(s) would be inside the pool: {', '.join(pooled[:5])}."))
         sysaddr = system_addresses(v)
-        clash = {h["hostname"]: sysaddr.get(int(ipaddress.IPv4Address(h["ip"]))) for h in inside}
+        clash = {h["hostname"]: sysaddr.get(int(ipaddress.IPv4Address(h["ip"]))) for h in in_range}
         gw = [name for name, kind in clash.items() if kind == "gateway"]
         edge = [name for name, kind in clash.items() if kind in ("network", "broadcast")]
         if gw:

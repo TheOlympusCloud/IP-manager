@@ -209,3 +209,27 @@ def test_shrinking_a_child_hands_its_hosts_to_the_parent():
     hosts = [{"hostname": "nas", "ip": "10.0.10.40", "subnet_id": 2}]
     form = {**LOW, "cidr": "10.0.10.0/27"}
     assert val.validate_subnet(form, [SERVERS], hosts, 2)[1] == []
+
+
+def test_gateway_and_pool_stay_out_of_the_pools_around_and_inside():
+    top = {"name": "Top", "cidr": "10.0.10.192/26"}  # inside Servers, whose pool is .200-.249
+    assert messages(val.validate_subnet({**top, "gateway": "10.0.10.209"}, [SERVERS])[1]) == [
+        "The gateway is inside the DHCP pool of Servers."
+    ]
+    assert messages(
+        val.validate_subnet({**top, "dhcp_start": "10.0.10.240", "dhcp_end": "10.0.10.250"}, [SERVERS])[1]
+    ) == ["The pool overlaps the DHCP pool of Servers."]
+    child = {"id": 4, **top, "gateway": "10.0.10.193", "dhcp_start": "", "dhcp_end": ""}
+    form = {**SERVERS, "dhcp_start": "10.0.10.190", "dhcp_end": "10.0.10.199"}
+    assert messages(val.validate_subnet(form, [child], [], 1)[1]) == ["The pool covers the gateway of Top."]
+    # a block with no gateway or pool of its own may lie in the pool, as a range kept for DHCP
+    assert val.validate_subnet({"name": "Leases", "cidr": "10.0.10.208/28"}, [SERVERS])[1] == []
+
+
+def test_next_free_jumps_over_inner_subnets_and_pools():
+    big = {"id": 9, "name": "Big", "cidr": "10.9.0.0/16", "gateway": "", "dhcp_start": "", "dhcp_end": ""}
+    blocks = [{**big, "id": 10 + i, "name": f"b{i}", "cidr": f"10.9.{i}.0/24"} for i in range(255)]
+    assert val.next_free(big, [], [big, *blocks]) == "10.9.255.0"
+    # the parent's pool runs past the end of this /27, so the search wraps to its start
+    low_top = {**HIGH, "cidr": "10.0.10.192/27"}
+    assert val.next_free(low_top, [], [SERVERS, low_top], after="10.0.10.199") == "10.0.10.193"
