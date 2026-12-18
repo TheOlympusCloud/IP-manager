@@ -222,6 +222,20 @@ def test_a_failed_scheduled_backup_is_kept_and_notified(monkeypatch, con, settin
     assert "secrets.enc" in members(open(result["file"], "rb").read())
 
 
+def test_an_unexpected_error_is_kept_and_notified(monkeypatch, con, settings):
+    sent = []
+    monkeypatch.setattr(notify, "emit", lambda con, s, msg, at=None: sent.append(msg) or True)
+    settings.set_state("backup.last", {"ok": True, "at": "2026-12-01T03:00:00+00:00", "file": "x", "size": 1})
+
+    def broken(*args):
+        raise ValueError("bug")
+
+    monkeypatch.setattr(backup, "create", broken)
+    result = backup.run(con, settings)
+    assert result["error"] == "Unexpected error: bug" and settings.state("backup.last") == result
+    assert sent[0].event == "backup_failed"
+
+
 def test_due(settings):
     now = datetime.now(UTC)
 

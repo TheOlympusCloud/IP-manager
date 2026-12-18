@@ -348,7 +348,12 @@ def run(con: sqlite3.Connection, settings: db.Settings) -> dict:
         result = {"ok": True, "file": str(path), "size": path.stat().st_size}
     except (BackupError, OSError, sqlite3.Error) as e:
         result = {"ok": False, "error": str(e)}
-        msg = notify.Message("backup_failed", "Backup failed", str(e), "backup", high=True, data={"error": str(e)})
+    except Exception as e:  # a bug must still show in Settings and go out, not leave the last success up
+        log.exception("Backup failed")
+        result = {"ok": False, "error": f"Unexpected error: {e}"}
+    if not result["ok"]:
+        error = result["error"]
+        msg = notify.Message("backup_failed", "Backup failed", error, "backup", high=True, data={"error": error})
         notify.emit(con, settings, msg)
     result["at"] = db.now()
     settings.set_state("backup.last", result)
