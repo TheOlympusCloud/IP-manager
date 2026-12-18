@@ -99,35 +99,45 @@ def system_addresses(subnet: Mapping) -> dict[int, str]:
     return out
 
 
-def subnet_of(ip: str, subnets: Iterable[Mapping]) -> Mapping | None:
-    """The most specific subnet that contains ``ip``: the one a host with that address belongs to."""
+def containing(ip: str, subnets: Iterable[Mapping]) -> list[Mapping]:
+    """Every subnet that holds ``ip``, the most specific first.
+
+    A host belongs to the first one, and the gateway and pool of all of them apply to it.
+    """
     try:
         addr = ipaddress.IPv4Address(ip)
     except ValueError:
-        return None
-    return max((s for s in subnets if addr in network(s)), key=lambda s: network(s).prefixlen, default=None)
+        return []
+    return sorted((s for s in subnets if addr in network(s)), key=lambda s: -network(s).prefixlen)
 
 
-def next_free(
-    subnet: Mapping, used: Iterable[str], after: str | None = None, subnets: Iterable[Mapping] = ()
-) -> str | None:
-    """First address outside the pool that no host or system address uses.
+def subnet_of(ip: str, subnets: Iterable[Mapping]) -> Mapping | None:
+    return next(iter(containing(ip, subnets)), None)
 
-    ``subnets`` (all of them) adds the system addresses and pools of the subnets around this one,
-    and skips the subnets inside it: their addresses belong to them.
+
+def around(subnet: Mapping, subnets: Iterable[Mapping]) -> list[Mapping]:
+    """The subnets that hold ``subnet``, the most specific first."""
+    net = network(subnet)
+    return [s for s in containing(str(net.network_address), subnets) if network(s).prefixlen < net.prefixlen]
+
+
+def inside(subnet: Mapping, subnets: Iterable[Mapping]) -> list[Mapping]:
+    net = network(subnet)
+    return [s for s in subnets if network(s) != net and network(s).subnet_of(net)]
+
+
+def next_free(subnet: Mapping, used: Iterable[str], subnets: list[Mapping], after: str | None = None) -> str | None:
+    """First address that no host, system address or pool takes, skipping the subnets inside this one.
+
     With ``after``, the search starts at the address following it and wraps around,
     which is what the "Next free" button steps through.
     """
     net = network(subnet)
     taken = {int(ipaddress.IPv4Address(ip)) for ip in used}
-    skip = []
-    for s in [subnet, *subnets]:
-        other = network(s)
-        if other != net and other.subnet_of(net):
-            skip.append((int(other.network_address), int(other.broadcast_address)))
-        elif net.subnet_of(other):
-            taken |= set(system_addresses(s))
-            skip += [pool(s)] if pool(s) else []
+    skip = [(int(network(s).network_address), int(network(s).broadcast_address)) for s in inside(subnet, subnets)]
+    for s in [subnet, *around(subnet, subnets)]:
+        taken |= set(system_addresses(s))
+        skip += [pool(s)] if pool(s) else []
     first, last = int(net.network_address), int(net.broadcast_address)
     start = first
     if after:
@@ -314,13 +324,12 @@ def validate_host(form: Mapping, subnets: Mapping[int, Mapping], others: list[Ma
     except ValueError:
         p.append(Problem("ip", "Enter an IPv4 address." if not v["ip"] else f"{v['ip']} is not an IPv4 address."))
     if ip is not None and subnet is not None:
-        nxt = next_free(subnet, used, subnets=subnets.values())
+        nxt = next_free(subnet, used, list(subnets.values()))
         fix = (f"Use {nxt}", nxt) if nxt else ("", "")
-        home = subnet_of(str(ip), subnets.values())
-        # every subnet around the address, the most specific first: their gateways and pools all apply
-        around = sorted((s for s in subnets.values() if ip in network(s)), key=lambda s: -network(s).prefixlen)
-        sys_of = next((s for s in around if int(ip) in system_addresses(s)), None)
-        pool_of = next((s for s in around if in_pool(s, str(ip))), None)
+        holders = containing(str(ip), subnets.values())
+        home = holders[0] if holders else None
+        sys_of = next((s for s in holders if int(ip) in system_addresses(s)), None)
+        pool_of = next((s for s in holders if in_pool(s, str(ip))), None)
         if ip not in network(subnet):
             p.append(Problem("ip", f"{ip} is outside {subnet['name']} ({subnet['cidr']}).", *fix))
         elif home["id"] != subnet["id"]:

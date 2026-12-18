@@ -144,22 +144,20 @@ class Inventory:
             "pool": val.pool_size(subnet),
         }
 
-    def cells(
-        self, subnet: Mapping, hosts: list[Mapping], block: int = 0, subnets: Iterable[Mapping] = ()
-    ) -> list[dict]:
+    def cells(self, subnet: Mapping, hosts: list[Mapping], subnets: list[Mapping], block: int = 0) -> list[dict]:
         """One /24 block of the address map: state of each address, in order.
 
-        ``subnets`` adds the system addresses and pools of the subnets around and inside this one;
-        each lies inside its own subnet, so the ones elsewhere never match.
+        It shows the system addresses and pools of the subnets around and inside this one too.
         """
         net = val.network(subnet)
         first = int(net.network_address) + block * 256
         count = min(256, net.num_addresses - block * 256)
         by_ip = {int(ipaddress.IPv4Address(h["ip"])): h for h in hosts}
+        related = [*val.inside(subnet, subnets), *val.around(subnet, subnets), subnet]
         system = {}
-        for s in [*subnets, subnet]:  # this subnet's own labels win
+        for s in related:  # this subnet's own labels win
             system |= val.system_addresses(s)
-        pools = [p for p in map(val.pool, [subnet, *subnets]) if p]
+        pools = [p for p in map(val.pool, related) if p]
         out = []
         for n in range(first, first + count):
             host = by_ip.get(n)

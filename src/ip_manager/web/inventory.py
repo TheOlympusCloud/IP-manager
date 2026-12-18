@@ -28,11 +28,7 @@ def _in(subnet, hosts):
 
 def _rows(i, subnets, hosts):
     """Each subnet with its usage and ``depth``: how many subnets it sits inside (0 for a top-level one)."""
-    nets = [val.network(s) for s in subnets]
-    return [
-        ({**s, "depth": sum(n != o and n.subnet_of(o) for o in nets)}, i.usage(s, _in(s, hosts)))
-        for s, n in zip(subnets, nets, strict=True)
-    ]
+    return [({**s, "depth": len(val.around(s, subnets))}, i.usage(s, _in(s, hosts))) for s in subnets]
 
 
 @bp.get("/")
@@ -97,14 +93,12 @@ def _render_subnet(subnet_id, drawer=None, form=None, problems=()):
     subnets = i.subnets()
     hosts = _in(subnet, i.hosts())
     net = val.network(subnet)
-    around = [s for s in subnets if net != val.network(s) and net.subnet_of(val.network(s))]
-    inside = [s for s in subnets if net != val.network(s) and val.network(s).subnet_of(net)]
-    # direct children only: the ones no other subnet inside this one holds
-    children = [c for c in inside if not any(o is not c and val.network(c).subnet_of(val.network(o)) for o in inside)]
+    inside = val.inside(subnet, subnets)
+    children = [c for c in inside if not val.around(c, inside)]
     blocks = max(1, net.num_addresses // 256)
     block = min(max(request.args.get("block", 0, type=int), 0), blocks - 1)
     selected = request.args.get("ip")
-    cells = i.cells(subnet, hosts, block, subnets)
+    cells = i.cells(subnet, hosts, subnets, block)
     sel = next((c for c in cells if c["ip"] == selected), None)
     if sel is None and selected:
         try:
@@ -116,7 +110,7 @@ def _render_subnet(subnet_id, drawer=None, form=None, problems=()):
     page = render_template(
         "subnet.html",
         subnet=subnet,
-        parents=around,
+        parents=val.around(subnet, subnets)[::-1],
         children=children,
         home=val.subnet_of(sel["ip"], subnets) if sel else None,
         usage=i.usage(subnet, hosts),
@@ -248,7 +242,7 @@ def host_new():
     if form["subnet_id"] and not form["ip"]:
         subnet = inv().subnet(form["subnet_id"])
         if subnet:
-            form["ip"] = val.next_free(subnet, [h["ip"] for h in inv().hosts()], subnets=inv().subnets()) or ""
+            form["ip"] = val.next_free(subnet, [h["ip"] for h in inv().hosts()], inv().subnets()) or ""
     return _render_hosts("host", form)
 
 
@@ -335,5 +329,5 @@ def api_next_free(subnet_id: int):
     subnet = inv().subnet(subnet_id) or abort(404)
     exclude = request.args.get("exclude", type=int)
     used = [h["ip"] for h in inv().hosts() if h["id"] != exclude]
-    ip = val.next_free(subnet, used, request.args.get("after"), inv().subnets())
+    ip = val.next_free(subnet, used, inv().subnets(), request.args.get("after"))
     return jsonify(ip=ip, pool=val.pool_label(subnet))

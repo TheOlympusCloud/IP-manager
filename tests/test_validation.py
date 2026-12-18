@@ -75,12 +75,12 @@ def test_mac_formats():
 
 def test_next_free_skips_system_pool_and_used_and_wraps():
     used = ["10.0.10.2", "10.0.10.3"]
-    assert val.next_free(SERVERS, used) == "10.0.10.4"
-    assert val.next_free(SERVERS, used, after="10.0.10.4") == "10.0.10.5"
-    assert val.next_free(SERVERS, used, after="10.0.10.199") == "10.0.10.250"
-    assert val.next_free(SERVERS, used, after="10.0.10.254") == "10.0.10.4"
+    assert val.next_free(SERVERS, used, [SERVERS]) == "10.0.10.4"
+    assert val.next_free(SERVERS, used, [SERVERS], after="10.0.10.4") == "10.0.10.5"
+    assert val.next_free(SERVERS, used, [SERVERS], after="10.0.10.199") == "10.0.10.250"
+    assert val.next_free(SERVERS, used, [SERVERS], after="10.0.10.254") == "10.0.10.4"
     full = {"cidr": "10.0.0.0/30", "gateway": "10.0.0.1", "dhcp_start": "", "dhcp_end": ""}
-    assert val.next_free(full, ["10.0.0.2"]) is None
+    assert val.next_free(full, ["10.0.0.2"], [full]) is None
 
 
 def test_tags_are_cleaned():
@@ -145,6 +145,14 @@ def test_subnet_may_sit_inside_or_around_another():
     assert subnet(name="All", cidr="10.0.0.0/16", gateway="", dhcp_start="", dhcp_end="")[1] == []
 
 
+def test_subnets_around_and_inside():
+    subnets = [SERVERS, LOW, HIGH]
+    assert val.containing("10.0.10.5", subnets) == [LOW, SERVERS]
+    assert val.containing("not an ip", subnets) == []
+    assert val.around(LOW, subnets) == [SERVERS] and val.around(SERVERS, subnets) == []
+    assert val.inside(SERVERS, subnets) == [LOW, HIGH] and val.inside(LOW, subnets) == []
+
+
 def test_subnet_of_is_the_most_specific():
     subnets = [SERVERS, LOW]
     assert val.subnet_of("10.0.10.5", subnets) is LOW
@@ -176,11 +184,11 @@ def test_gateway_and_pool_of_the_parent_apply_inside_a_child():
 
 def test_next_free_leaves_children_to_themselves_and_respects_the_parent():
     subnets = [SERVERS, LOW, HIGH]
-    assert val.next_free(SERVERS, [], subnets=subnets) == "10.0.10.64"
-    assert val.next_free(SERVERS, [], after="10.0.10.191", subnets=subnets) == "10.0.10.64"
-    assert val.next_free(LOW, [], subnets=subnets) == "10.0.10.2"
-    assert val.next_free(HIGH, [], subnets=subnets) == "10.0.10.193"
-    assert val.next_free(HIGH, [], after="10.0.10.199", subnets=subnets) == "10.0.10.250"
+    assert val.next_free(SERVERS, [], subnets) == "10.0.10.64"
+    assert val.next_free(SERVERS, [], subnets, after="10.0.10.191") == "10.0.10.64"
+    assert val.next_free(LOW, [], subnets) == "10.0.10.2"
+    assert val.next_free(HIGH, [], subnets) == "10.0.10.193"
+    assert val.next_free(HIGH, [], subnets, after="10.0.10.199") == "10.0.10.250"
 
 
 def test_new_child_checks_the_hosts_it_takes_over():

@@ -83,7 +83,7 @@ def import_ranges(inv: Inventory, text: str) -> Report:
             rep.skipped.append(f"row {n}: not an address range")
             continue
         start, subnets = first.ip, inv.subnets()
-        # The range's mask names its subnet; without a subnet of that size, the most specific one holding both ends
+        # 10.1.255.2/16 belongs to 10.1.0.0/16 even when 10.1.255.0/24 exists
         subnet = next((s for s in subnets if val.network(s) == first.network), None) or val.subnet_of(
             str(start), [s for s in subnets if end in val.network(s)]
         )
