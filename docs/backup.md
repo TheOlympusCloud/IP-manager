@@ -57,8 +57,9 @@ passphrase twice to add them. Each download shows in the [audit log](audit-log.m
 Off by default. Under **Settings › Backup › Scheduled backups**:
 
 - **Back up every** N hours (`backup.interval`; 24 is daily, 0 is off);
-- **Keep** the newest N backups (`backup.keep`). Only files named like a backup
-  (`ip-manager-YYYYMMDD-HHMMSS.tar.gz`, and the `-pre-restore` copies below) are ever deleted;
+- **Keep** the newest N backups (`backup.keep`). Only files named like a scheduled backup
+  (`ip-manager-YYYYMMDD-HHMMSS.tar.gz`) are ever deleted; the `-pre-restore` copies below stay until
+  you delete them;
 - **Folder** (`backup.dir`, default `<data_dir>/app-backups`). A backup inside the container is lost
   with it: use a folder on other storage (see below);
 - **Include the keys and secrets**: needs the passphrase in `<data_dir>/backup-passphrase` (or

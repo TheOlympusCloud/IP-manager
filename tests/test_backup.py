@@ -97,6 +97,13 @@ def test_read_refuses_what_it_cannot_restore(data, error):
         backup.read(data)
 
 
+def test_a_file_too_large_to_unpack_is_refused(monkeypatch, con, config):
+    data = backup.create(con, config)
+    monkeypatch.setattr(backup, "MAX_MEMBER", 1024)
+    with pytest.raises(BackupError, match="over 0 MB unpacked"):
+        backup.read(data)
+
+
 def test_a_damaged_database_is_refused(con, config):
     archive = backup.read(tar({"manifest.json": manifest(), "ip-manager.db": b"not a database" * 100}))
     with pytest.raises(BackupError, match="cannot be read"):
@@ -201,10 +208,16 @@ def test_write_keeps_the_newest_and_leaves_other_files_alone(tmp_path, con, sett
     settings.set("backup.keep", 2)
     folder = tmp_path / "app-backups"
     folder.mkdir()
-    for name in ("ip-manager-20200101-000000.tar.gz", "ip-manager-20200102-000000.tar.gz", "notes.txt"):
+    undo = "ip-manager-20191231-000000-pre-restore.tar.gz"
+    for name in ("ip-manager-20200101-000000.tar.gz", "ip-manager-20200102-000000.tar.gz", "notes.txt", undo):
         (folder / name).write_text("old")
     path = backup.write(con, settings)
-    assert sorted(p.name for p in folder.iterdir()) == ["ip-manager-20200102-000000.tar.gz", path.name, "notes.txt"]
+    assert sorted(p.name for p in folder.iterdir()) == [
+        undo,
+        "ip-manager-20200102-000000.tar.gz",
+        path.name,
+        "notes.txt",
+    ]
     assert path.stat().st_mode & 0o777 == 0o600
     assert backup.read(path.read_bytes()).manifest["app"] == "ip-manager"
 
@@ -316,6 +329,13 @@ def test_restore_from_the_page(tmp_path, app, client, con, inv, servers, config)
     assert inv.hosts() == [] and not (tmp_path / "restore-upload.tar.gz").exists()
     assert other.get("/hosts").status_code == 302, "every session is signed out"
     assert hashlib.sha256(data).hexdigest() == sha
+
+
+def test_cancel_drops_the_uploaded_backup(tmp_path, client, con, config):
+    client.post("/settings/backup/restore", {"archive": (io.BytesIO(backup.create(con, config)), "b.tar.gz")})
+    assert (tmp_path / "restore-upload.tar.gz").exists()
+    assert client.post("/settings/backup/restore/cancel", {"sha256": "x"}).status_code == 302
+    assert not (tmp_path / "restore-upload.tar.gz").exists()
 
 
 def test_restore_refuses_a_bad_file_with_a_message(client):

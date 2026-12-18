@@ -47,8 +47,9 @@ log = logging.getLogger(__name__)
 FORMAT = 1
 MAGIC = b"IPM-SECRETS-1\n"
 MEMBERS = ("manifest.json", "ip-manager.db", "config.yaml", "secrets.enc")
-NAME_RE = re.compile(r"ip-manager-\d{8}-\d{6}(-pre-restore)?\.tar\.gz")  # the only files retention deletes
+NAME_RE = re.compile(r"ip-manager-\d{8}-\d{6}\.tar\.gz")  # the only files retention deletes: not the undo copies
 MAX_UPLOAD = 256 * 1024 * 1024  # a restore upload; the app's other forms stay at 5 MB
+MAX_MEMBER = 512 * 1024 * 1024  # unpacked, per file: a real database is tens of MB, a gzip bomb is not
 MIN_PASSPHRASE = 12
 PASSPHRASE_ENV = "IPM_BACKUP_PASSPHRASE"  # noqa: S105 (the name, not the value)
 COUNTS = {
@@ -186,7 +187,10 @@ def read(data: bytes) -> Archive:
     """Unpack and check an archive in memory (nothing is extracted to disk). Raises BackupError."""
     try:
         with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tf:
-            members = {m.name: tf.extractfile(m).read() for m in tf.getmembers() if m.isfile() and m.name in MEMBERS}
+            wanted = [m for m in tf.getmembers() if m.isfile() and m.name in MEMBERS]
+            if any(m.size > MAX_MEMBER for m in wanted):
+                raise BackupError(f"This backup has a file over {MAX_MEMBER // 2**20} MB unpacked. Restore it by hand.")
+            members = {m.name: tf.extractfile(m).read() for m in wanted}
     except (tarfile.TarError, OSError, EOFError, zlib.error) as e:
         raise BackupError("This is not an IP Manager backup: it is not a .tar.gz file.") from e
     try:

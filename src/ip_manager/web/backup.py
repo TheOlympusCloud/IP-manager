@@ -68,6 +68,12 @@ def restore_check():
     )
 
 
+@bp.post("/settings/backup/restore/cancel")
+def restore_cancel():
+    _staged().unlink(missing_ok=True)
+    return _back()
+
+
 @bp.post("/settings/backup/restore/apply")
 def restore_apply():
     path = _staged()

@@ -22,7 +22,7 @@
   <form method="post" action="{{ url_for('backup.restore_apply') }}" class="stack">{{ csrf() }}
     <input type="hidden" name="sha256" value="{{ sha256 }}">
     {% if ask_passphrase %}<div class="field" style="max-width:360px"><label for="rp">Passphrase again</label><input class="input" id="rp" name="passphrase" type="password" autocomplete="off" required><span class="hint">To write the keys and secrets.</span></div>{% endif %}
-    <div class="row"><button class="btn btn-danger" type="submit" data-confirm="Replace the current data with this backup?">Restore this backup</button><a class="btn" href="{{ url_for('settings.page') }}#backup">Cancel</a></div>
+    <div class="row"><button class="btn btn-danger" type="submit" data-confirm="Replace the current data with this backup?">Restore this backup</button><button class="btn" type="submit" formaction="{{ url_for('backup.restore_cancel') }}" formnovalidate>Cancel</button></div>
   </form>
 </section>
 </main>
