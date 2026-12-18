@@ -18,14 +18,14 @@ from importlib.resources import files
 import yaml
 from flask import Blueprint, abort, current_app, g, jsonify, request, url_for
 
-from .. import auth, devices
+from .. import auth, devices, uptime
 from .. import inbox as ib
 from .. import validation as val
 from ..audit import ACTOR
 from ..sync import AdapterError
 from ..tokens import Tokens
 from . import traffic
-from .common import changed, con, config, ext, inv, mark_online, syncer
+from .common import changed, con, config, ext, inv, mark_online, settings, syncer
 
 bp = Blueprint("api_v1", __name__, url_prefix="/api/v1")
 SUBNET_FIELDS = ("name", "cidr", "vlan", "gateway", "dhcp_start", "dhcp_end", "notes")
@@ -126,6 +126,16 @@ def _warnings(problems: list[val.Problem]) -> list[dict]:
     return [p.as_dict() for p in problems if p.warning]
 
 
+def _hosts(rows: list[dict]) -> list[dict]:
+    """``rows`` as the API shows them, with ``online`` and ``up``: the uptime check answers (True), does not
+    (False), or None when the host has no check, no result yet, or checks are stopped."""
+    states = uptime.states(con()) if settings().get("uptime.interval") > 0 else {}
+    for h in mark_online(rows):
+        up = states.get(h["id"], {}).get("up") if uptime.checked(h) else None
+        h["up"] = None if up is None else bool(up)
+    return [_host(h) for h in rows]
+
+
 def _host(h: dict) -> dict:
     out = {k: h[k] for k in ("id", "hostname", "subnet_id", "ip", "mac", "type", "notes", "source")}
     return {
@@ -136,12 +146,29 @@ def _host(h: dict) -> dict:
         "check_ping": bool(h["check_ping"]),
         "check_ports": [int(p) for p in h["check_ports"].split(",") if p],
         "online": h.get("online", False),
+        "up": h.get("up"),
         **{k: h[k] for k in ("last_seen", "missing_since", "created_at", "updated_at")},
     }
 
 
 def _host_out(h: dict) -> dict:
-    return _host(mark_online([h])[0])
+    return _hosts([h])[0]
+
+
+@bp.get("/status")
+def status():
+    """What the Overview shows at a glance: hosts down, devices waiting in the inbox, and the router sync."""
+    sy = syncer()
+    last = sy.last_run()
+    return jsonify(
+        down=sum(h["up"] is False for h in _hosts(inv().hosts())),
+        inbox=ib.Inbox(con()).pending_count(),
+        sync={
+            "router": bool(settings().get("router.host")),
+            "pending": len(sy.pending()),
+            "last": {k: last[k] for k in ("kind", "result", "started_at", "error")} if last else None,
+        },
+    )
 
 
 @bp.get("/subnets")
@@ -193,7 +220,7 @@ def next_free(subnet_id: int):
 @bp.get("/hosts")
 def hosts():
     """Every host, or those matching the exact ``hostname``, ``ip``, ``mac``, ``subnet_id`` or ``tag`` given."""
-    rows = [_host(h) for h in mark_online(inv().hosts())]
+    rows = _hosts(inv().hosts())
     want = {k: request.args[k].strip().lower() for k in ("hostname", "ip", "mac", "subnet_id") if k in request.args}
     if "mac" in want:
         want["mac"] = val.normalize_mac(want["mac"]) or want["mac"]

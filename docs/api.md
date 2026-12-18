@@ -1,7 +1,7 @@
 # REST API
 
 Everything the pages do with subnets, hosts, DNS aliases, the inbox and the router sync can be done
-by a script, Ansible or Home Assistant, as JSON under `/api/v1`. Changes go through the
+by a script, Ansible or Home Assistant (see [its integration](home-assistant.md)), as JSON under `/api/v1`. Changes go through the
 same checks as the pages, land in the [audit log](audit-log.md) under the token's user, and wait on
 the Sync page like any other change.
 
@@ -91,7 +91,7 @@ Lists (`tags`, `aliases`) are JSON arrays; a comma-separated string works too. T
 | `GET /subnets/<id>/next-free` | read | The first free address outside the DHCP pool: `{"ip": "10.0.10.12"}`, or `null` |
 | `GET /hosts` | read | Every host; filter with `?hostname=`, `?ip=`, `?mac=`, `?subnet_id=`, `?tag=` |
 | `POST /hosts` | write | Add one: `hostname`, `subnet_id`, `ip`, `mac`, `type` (`static` or `reservation`), `tags`, `aliases`, `notes`, and its [uptime check](uptime.md): `check_ping` (true or false), `check_ports` (a list of TCP ports) |
-| `GET /hosts/<id>` | read | One host, with `online` and `last_seen` |
+| `GET /hosts/<id>` | read | One host, with `online`, `last_seen` and `up`: its [uptime check](uptime.md) answers (`true`) or not (`false`); `null` without a check, before its first result or while checks are off. `GET /hosts` has them too |
 | `PATCH /hosts/<id>` | write | Change the fields sent; `tags` and `aliases` replace the whole list |
 | `DELETE /hosts/<id>` | write | Delete it; the router keeps it until the next apply |
 | `POST /hosts/<id>/aliases` | write | Add one DNS alias: `{"name": "jellyfin"}`. One it already has changes nothing |
@@ -101,6 +101,7 @@ Lists (`tags`, `aliases`) are JSON arrays; a comma-separated string works too. T
 | `POST /inbox/<id>/merge` | write | It is an existing host (say, with a new network card): `{"host_id": 4}` |
 | `POST /inbox/<id>/ignore` | write | Ignore it; it stays out of the inbox if it shows up again |
 | `POST /inbox/<id>/restore` | write | Put an ignored device back |
+| `GET /status` | read | What the Overview shows at a glance: `down` (hosts whose uptime check does not answer), `inbox` (devices waiting), and `sync`: `router` (one is set), `pending` (changes since the last apply) and `last`, the last run that applied, found nothing to apply or failed (`kind`, `result`, `started_at`, `error`), or `null` |
 | `GET /sync/pending` | read | Changes since the last apply, without contacting the router |
 | `GET /sync/preview` | sync | Compare with the router: `changes`, `clashing` router entries, the config `diff` and a `fingerprint` |
 | `POST /sync/dry-run` | sync | Check the change on the router without applying it |

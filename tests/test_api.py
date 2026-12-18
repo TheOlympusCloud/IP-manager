@@ -4,7 +4,8 @@ from datetime import datetime
 import pytest
 from conftest import PASSWORD, Client, make_config
 
-from ip_manager import audit, auth, backup, tokens
+from ip_manager import audit, auth, backup, tokens, uptime
+from ip_manager.sync import openwrt as ow
 from ip_manager.sync.openwrt import OpenWrtAdapter
 from ip_manager.web import api, create_app
 
@@ -424,3 +425,54 @@ def test_api_errors_are_json_and_pages_stay_html(app, web, client, monkeypatch):
     r = client.get("/api/v1/sync/pending")
     assert r.status_code == 500 and r.is_json and "internal" in r.get_json()["error"]
     assert "<html" in text(client.get("/hosts/999")).lower()
+
+
+def _state(con, host_id: int, up: int | None):
+    s = uptime.advance(None, uptime.Result(None if up is None else bool(up)), "2026-12-18T09:00:00+00:00", 3)
+    with con:
+        con.execute(uptime.SAVE_STATE, {**s, "host_id": host_id})
+
+
+def test_hosts_say_whether_their_uptime_check_answers(web, con, admin, servers, settings):
+    h = token(con, admin)
+    ids = {}
+    for name, ip, check in (("nas", "10.0.10.10", True), ("tv", "10.0.10.11", True), ("pi", "10.0.10.12", True)):
+        r = web.post("/api/v1/hosts", json=host_json(servers, hostname=name, ip=ip, check_ping=check), headers=h)
+        ids[name] = r.get_json()["host"]["id"]
+    web.post("/api/v1/hosts", json=host_json(servers, hostname="lamp", ip="10.0.10.13"), headers=h)
+    _state(con, ids["nas"], 1)
+    _state(con, ids["tv"], 0)
+    _state(con, ids["pi"], None)  # checked, no result yet
+
+    def up():
+        return {x["hostname"]: x["up"] for x in web.get("/api/v1/hosts", headers=h).get_json()["hosts"]}
+
+    assert up() == {"nas": True, "tv": False, "pi": None, "lamp": None}
+    assert web.get(f"/api/v1/hosts/{ids['tv']}", headers=h).get_json()["host"]["up"] is False
+    web.patch(f"/api/v1/hosts/{ids['tv']}", json={"check_ping": False}, headers=h)
+    assert up()["tv"] is None  # check turned off: its old state is not shown before the next round deletes it
+    settings.set("uptime.interval", 0)
+    assert up() == {"nas": None, "tv": None, "pi": None, "lamp": None}  # checks stopped: results go stale
+
+
+def test_status_sums_up_the_overview(web, con, admin, servers, found, router, settings):
+    h = token(con, admin)
+    nas = web.post("/api/v1/hosts", json=host_json(servers, check_ping=True), headers=h).get_json()["host"]
+    _state(con, nas["id"], 0)
+    reader = token(con, admin, scopes=("read",), name="home-assistant")
+    status = web.get("/api/v1/status", headers=reader).get_json()
+    assert status == {"down": 1, "inbox": 2, "sync": {"router": True, "pending": 1, "last": None}}
+    web.post("/api/v1/sync/apply", headers=h)
+    web.post(f"/api/v1/inbox/{found['pixel']}/ignore", headers=h)
+    _state(con, nas["id"], 1)
+    status = web.get("/api/v1/status", headers=reader).get_json()
+    last = status["sync"].pop("last")
+    assert status == {"down": 0, "inbox": 1, "sync": {"router": True, "pending": 0}}
+    assert last["result"] == "applied" and last["kind"] == "apply" and last["error"] == "" and last["started_at"]
+    router.fail_on = ow.READ_CMD
+    web.patch(f"/api/v1/hosts/{nas['id']}", json={"ip": "10.0.10.20"}, headers=h)
+    web.post("/api/v1/sync/apply", headers=h)
+    sync = web.get("/api/v1/status", headers=reader).get_json()["sync"]
+    assert sync["pending"] == 1 and sync["last"]["result"] == "failed" and sync["last"]["error"]
+    settings.set("router.host", "")
+    assert web.get("/api/v1/status", headers=reader).get_json()["sync"]["router"] is False

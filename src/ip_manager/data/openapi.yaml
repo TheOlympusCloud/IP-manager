@@ -22,6 +22,7 @@ tags:
   - name: Subnets
   - name: Hosts
   - name: Inbox
+  - name: Status
   - name: Sync
   - name: Traffic
 paths:
@@ -343,6 +344,35 @@ paths:
       responses:
         "204": {description: Back in the inbox}
         "404": {$ref: "#/components/responses/NotFound"}
+  /status:
+    get:
+      tags: [Status]
+      summary: Hosts down, devices in the inbox and the router sync, as the Overview shows them
+      x-scope: read
+      responses:
+        "200":
+          description: The counts
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  down: {type: integer, description: Hosts whose uptime check does not answer}
+                  inbox: {type: integer, description: Found devices waiting in the inbox}
+                  sync:
+                    type: object
+                    properties:
+                      router: {type: boolean, description: A router is set in Settings}
+                      pending: {type: integer, description: Changes since the last apply}
+                      last:
+                        type: [object, "null"]
+                        description: The last run that applied, found nothing to apply, or failed (a dry run too); null before the first
+                        properties:
+                          kind: {type: string, enum: [apply, dry_run]}
+                          result: {type: string, enum: [applied, no_changes, failed]}
+                          started_at: {type: string, format: date-time}
+                          error: {type: string}
+        "401": {$ref: "#/components/responses/Unauthorized"}
   /sync/pending:
     get:
       tags: [Sync]
@@ -575,6 +605,11 @@ components:
         check_ports: {type: array, items: {type: integer}}
         source: {type: string, examples: [manual, import, lease, proxmox]}
         online: {type: boolean, description: The router heard from it within the offline_after setting}
+        up:
+          type: [boolean, "null"]
+          description: >-
+            Its uptime check answers (true) or not (false); null without a check, before the first result,
+            or while checks are off
         last_seen: {type: [string, "null"], format: date-time}
         missing_since: {type: [string, "null"], format: date-time}
         created_at: {type: string, format: date-time}
