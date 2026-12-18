@@ -84,14 +84,14 @@ Lists (`tags`, `aliases`) are JSON arrays; a comma-separated string works too. T
 | Method and path | Scope | Does |
 |---|---|---|
 | `GET /subnets` | read | Every subnet |
-| `POST /subnets` | write | Add one: `name`, `cidr`, `vlan`, `gateway`, `dhcp_start`, `dhcp_end`, `notes` |
+| `POST /subnets` | write | Add one: `name`, `cidr`, `vlan`, `gateway`, `dhcp_start`, `dhcp_end`, `notes`, and its [IPv6](ipv6.md): `ipv6_mode` (`""`, `static`, `ula` or `tracked`), `ipv6_prefix` (the /64, for static and ULA) or `ipv6_iface` (the router interface, for tracked) |
 | `GET /subnets/<id>` | read | One subnet |
 | `PATCH /subnets/<id>` | write | Change the fields sent |
 | `DELETE /subnets/<id>` | write | Delete an empty subnet (`409` while it has hosts) |
 | `GET /subnets/<id>/next-free` | read | The first free address outside the DHCP pool: `{"ip": "10.0.10.12"}`, or `null` |
 | `GET /hosts` | read | Every host; filter with `?hostname=`, `?ip=`, `?mac=`, `?subnet_id=`, `?tag=` |
-| `POST /hosts` | write | Add one: `hostname`, `subnet_id`, `ip`, `mac`, `type` (`static` or `reservation`), `tags`, `aliases`, `notes`, and its [uptime check](uptime.md): `check_ping` (true or false), `check_ports` (a list of TCP ports) |
-| `GET /hosts/<id>` | read | One host, with `online`, `last_seen` and `up`: its [uptime check](uptime.md) answers (`true`) or not (`false`); `null` without a check, before its first result or while checks are off. `GET /hosts` has them too |
+| `POST /hosts` | write | Add one: `hostname`, `subnet_id`, `ip`, `ipv6` (an [IPv6](ipv6.md) interface ID such as `::10`, or a full address in the subnet's prefix), `mac`, `type` (`static` or `reservation`), `tags`, `aliases`, `notes`, and its [uptime check](uptime.md): `check_ping` (true or false), `check_ports` (a list of TCP ports) |
+| `GET /hosts/<id>` | read | One host, with `ipv6_address` (its full IPv6 address, or `null` while unknown), `online`, `last_seen` and `up`: its [uptime check](uptime.md) answers (`true`) or not (`false`); `null` without a check, before its first result or while checks are off. `GET /hosts` has them too |
 | `PATCH /hosts/<id>` | write | Change the fields sent; `tags` and `aliases` replace the whole list |
 | `DELETE /hosts/<id>` | write | Delete it; the router keeps it until the next apply |
 | `POST /hosts/<id>/aliases` | write | Add one DNS alias: `{"name": "jellyfin"}`. One it already has changes nothing |

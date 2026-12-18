@@ -8,6 +8,9 @@ subnets and hosts, and writes them to the router's DHCP and DNS.
 **[Watch the tour](docs/media/ip-manager-tour.mp4)** (3:25, [English captions](docs/media/ip-manager-tour.srt))
 
 - **Subnets**: CIDR, VLAN, gateway, DHCP pool, with an address map of every /24.
+- **IPv6** (optional, per subnet): a static, ULA or tracked /64 prefix. Hosts keep only their interface
+  ID (`::10`), so their addresses follow a prefix the ISP changes. Each host with one gets an AAAA
+  record, a reservation also its DHCPv6 address, and the inbox reads odhcpd's DHCPv6 leases.
 - **Hosts**: hostname, IP, MAC, type, tags, notes and source. A *static* host is set on the device
   and only gets a DNS name. A *reservation* is a DHCP reservation plus a DNS name. **DNS aliases** give
   a host more names (`jellyfin`, `media`), written to the router as CNAMEs.
@@ -151,6 +154,8 @@ an older script or LuCI made the reservations.
   to write a source.
 - [Telemetry](docs/telemetry.md): traffic per host, the router setup in LuCI, how the numbers are
   made, and the API.
+- [IPv6](docs/ipv6.md): choosing between a ULA, tracked or static prefix, host addresses, what is
+  written to the router, and DHCPv6 leases.
 - [Uptime checks](docs/uptime.md): ping and TCP checks per host, ping without root in an LXC,
   the flap threshold, and what is kept.
 - [Notifications](docs/notifications.md): channels and their secrets, the events, the rules against

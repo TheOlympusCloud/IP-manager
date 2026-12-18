@@ -1,11 +1,12 @@
 # Router adapters
 
-IP Manager turns the inventory into three kinds of entries and hands them to a router adapter:
+IP Manager turns the inventory into four kinds of entries and hands them to a router adapter:
 
 | Entry | Comes from | Means |
 |---|---|---|
-| `reservation` (name, IP, MAC) | host of type *DHCP reservation* | The router gives this IP to this MAC and resolves the hostname |
+| `reservation` (name, IP, MAC, hostid) | host of type *DHCP reservation* | The router gives this IP to this MAC and resolves the hostname. `hostid`, when set, is the host's IPv6 interface ID in hex, for DHCPv6 |
 | `dns` (FQDN, IP) | host of type *static* | DNS record only; the device sets its own address |
+| `dns6` (FQDN, IPv6) | any host with an IPv6 address whose prefix is known | AAAA record; see [IPv6](ipv6.md) |
 | `cname` (FQDN, target) | each DNS alias of a host | `<alias>.<domain>` is another name for `<hostname>.<domain>` |
 
 The sync core (`ip_manager/sync/__init__.py`) asks the adapter for the router's current entries,
@@ -47,7 +48,13 @@ config domain 'ipm_nas'             # a static host
 config cname 'ipm_media'            # a DNS alias of nas
 	option cname 'media.home.arpa'
 	option target 'nas.home.arpa'
+
+config domain 'ipm_nas_AAAA'        # the IPv6 address of nas
+	option name 'nas.home.arpa'
+	option ip 'fd12:3456:789a:10::10'
 ```
+
+A reservation with an IPv6 address also gets `option hostid`. See [IPv6](ipv6.md#what-is-written-to-the-router).
 
 These sections belong to the app: an edit made to them in LuCI is overwritten at the next apply.
 Everything else in the file is left as it is: the dnsmasq options, the pools, and reservations made
@@ -96,8 +103,14 @@ ssh root@ROUTER /etc/init.d/dnsmasq reload
 ### DHCP leases and last seen
 
 The router lease import source reads `/tmp/dhcp.leases` (or the file in `dhcp.@dnsmasq[0].leasefile`)
-and `ip -4 neigh show`, falling back to `/proc/net/arp`, in one SSH call. It only reads. See
-[import sources](import-sources.md#router-leases-lease).
+and `ip -4 neigh show`, falling back to `/proc/net/arp`, in one SSH call. With `leases.ipv6` on, the
+same call also reads `ubus call dhcp ipv6leases`, `ip -6 neigh show` and `ubus call network.interface
+dump`. It only reads. See [import sources](import-sources.md#router-leases-lease) and [IPv6](ipv6.md#dhcpv6-leases).
+
+### IPv6 prefixes
+
+When a subnet tracks a router interface's prefix, every preview, dry run and apply first reads
+`ubus call network.interface dump` and stores each tracked interface's /64. See [IPv6](ipv6.md#tracked).
 
 ### Traffic per host
 
@@ -108,7 +121,7 @@ counters of nlbwmon, which has to be installed from LuCI) and
 
 ### Limits
 
-- IPv4 only. dnsmasq also uses `config host` for DHCPv6 when a `hostid` is set; the app does not set one.
+- DHCPv6 reservations rely on odhcpd, OpenWrt's default; see [IPv6](ipv6.md#host-addresses) for when it matches a client.
 - One router per installation.
 - The SSH user needs to run `uci` and `/etc/init.d/dnsmasq`; on OpenWrt that means `root`.
 
@@ -120,12 +133,13 @@ An adapter is a class that implements `ip_manager.sync.RouterAdapter`:
 |---|---|
 | `test() -> str` | Connect and return a short description (shown in Settings) |
 | `read() -> RouterState` | Return the entries the app manages, the foreign entries (with a router-side ID each), a raw copy of the config for the backup, and whether the router has unsaved changes |
-| `render(entries) -> str` | The managed part of the config in the router's own syntax; the Sync page diffs two renders. Entries are `reservation`, `dns` and `cname` (an alias: `name` points to `target`, `ip` is empty) |
+| `render(entries) -> str` | The managed part of the config in the router's own syntax; the Sync page diffs two renders. Entries are `reservation`, `dns`, `dns6` and `cname` (an alias: `name` points to `target`, `ip` is empty) |
 | `apply(state, desired, remove, dry_run) -> list[str]` | Make the managed entries equal `desired`, delete the foreign IDs in `remove`, and return the steps for the history. Raise `AdapterError(message, changed=...)` on failure |
-| `leases() -> Leases` | The router's current DHCP leases (`Lease(mac, ip, hostname)`) and the `(mac, ip)` pairs it heard from in the last few seconds. Feeds the inbox and "last seen"; see [import sources](import-sources.md) |
+| `leases() -> Leases` | The router's current DHCP leases (`Lease(mac, ip, hostname)`, IPv4 or IPv6) and the `(mac, ip)` pairs it heard from in the last few seconds, and optionally `prefixes` as above. Feeds the inbox and "last seen"; see [import sources](import-sources.md) |
+| `prefixes() -> dict` | The global IPv6 /64 each router interface has now, by interface name. Feeds subnets that track a prefix; called only when one does |
 | `traffic() -> Traffic` | Byte counters per device (`Counter(mac, ip, rx, tx)`: received and sent since the counter started, `mac` empty when unknown), the internet interface's `(rx, tx)` or `None`, and a `boot` string that changes when the router restarts. Feeds the telemetry; counters may start over at any time. See [telemetry](telemetry.md) |
 
-`leases()` and `traffic()` raise `Unsupported` in the base class, so an adapter that cannot do them
+`leases()`, `traffic()` and `prefixes()` raise `Unsupported` in the base class, so an adapter that cannot do them
 leaves them out. The app then says the router cannot do it, and nothing else depends on it.
 
 Register it in `ADAPTERS` in `ip_manager/sync/__init__.py` with a label and a factory that builds it

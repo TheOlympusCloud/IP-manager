@@ -125,7 +125,7 @@ that deserve attention (a host offline or down, a failed sync). `data` holds det
 
 | Event | `data` |
 |---|---|
-| `new_device` | `source`, and `devices`: a list of `{mac, ip, name}` |
+| `new_device` | `source`, and `devices`: a list of `{mac, ip, ipv6, name}` (`ipv6` is empty unless the device has a DHCPv6 lease, see [IPv6](ipv6.md#dhcpv6-leases)) |
 | `presence` | `hosts`: a list of `{id, hostname, ip, online}`, one per host that changed |
 | `uptime` | `hosts`: a list of `{id, hostname, ip, up, since}`, one per host that changed, plus `error` (the failed check) for a host that is down |
 | `sync_failed` | `run` (its ID in the sync history), `router`, `dry_run`, `actor`, `error` |

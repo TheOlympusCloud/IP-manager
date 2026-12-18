@@ -56,6 +56,7 @@ session_hours: 12
 # leases:
 #   enabled: true     # read the router's DHCP leases and neighbour table
 #   interval: 5       # minutes between scans; 0 = only on demand
+#   ipv6: false       # also read DHCPv6 leases, IPv6 neighbours and prefixes (docs/ipv6.md)
 # proxmox:
 #   url: https://pve.example.org:8006
 #   token_id: ipmanager@pve!scan

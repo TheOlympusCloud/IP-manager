@@ -24,7 +24,7 @@ The [REST API](api.md) takes the same fields on a host: `check_ping` (true or fa
 `check_ports` (a list of numbers).
 
 Checks go out from the IP Manager server, so the router's firewall must let them through when the
-host is in another subnet or VLAN. Uptime checks are IPv4 only, like the rest of the app.
+host is in another subnet or VLAN. Uptime checks use the host's IPv4 address, also when it has an IPv6 one.
 
 ## Ping without root
 

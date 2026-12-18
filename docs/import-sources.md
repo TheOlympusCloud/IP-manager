@@ -55,6 +55,9 @@ reads, in one SSH call, the dnsmasq lease file (`/tmp/dhcp.leases`, or the file 
 
 - Every IPv4 lease whose MAC is not a host becomes a pending device, with the address it has now and
   the name it asked for.
+- With **Read IPv6 too** (`leases.ipv6`), DHCPv6 leases from odhcpd and the IPv6 neighbour table are
+  read as well: a device's IPv6 address shows in the inbox and fills in its IPv6 ID, and devices heard
+  over IPv6 count for "last seen". See [IPv6](ipv6.md#dhcpv6-leases).
 - **Last seen**: a host is seen when the neighbour table shows that the router heard from its MAC
   (or, for a host without a MAC, its IP) in the last few seconds: states REACHABLE, DELAY or PROBE.
   STALE entries do not count, because the kernel can keep them for hours after a device left.
