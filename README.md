@@ -98,9 +98,10 @@ ipam.example.org {
 
 1. **Add subnets.** Name, CIDR, VLAN, gateway and the DHCP pool. Copy the pool from the router's DHCP
    settings, so the app keeps static IPs and reservations out of it. A subnet can sit inside another
-   one. A host always belongs to the smallest subnet that holds its address, and the gateway and pool of
-   every subnet around it still apply. Adding, resizing or deleting an inner subnet moves the hosts
-   in its range into it or back out to the subnet around it.
+   one. A subnet without a gateway inside a network is a block of it: a host of the network can take
+   any address in the block except the block's gateway and pool, and a new host goes to its network,
+   the smallest subnet with a gateway that holds its address. A host stays in the subnet it is saved
+   in; resizing or deleting a subnet moves only the hosts that end up outside it.
 2. **Add hosts**, or import them from NetBox. Choosing a subnet fills in the next free address.
 3. **Let it find the rest.** With a router connected, devices with a DHCP lease show up in the
    **Inbox**. Add Proxmox under Settings › Import sources to get your VMs and containers there too

@@ -6,7 +6,7 @@ IP Manager imports three NetBox CSV exports, in this order. Each one is optional
 |---|---|---|
 | Prefixes | IPAM › Prefixes | Subnets. Name = description (or role, or the prefix), VLAN from the VLAN column. Nested prefixes become nested subnets |
 | IP ranges | IPAM › IP Ranges | The DHCP pool of the subnet the range's mask names (a range written `10.1.255.2/16` goes to `10.1.0.0/16`), or else of the smallest subnet that holds the range |
-| IP addresses | IPAM › IP Addresses | Hosts, each in the smallest subnet that holds its address. Hostname = first label of the DNS name |
+| IP addresses | IPAM › IP Addresses | Hosts, each in the subnet its mask names (`10.1.9.2/16` goes to `10.1.0.0/16`, even with `10.1.9.0/24` imported), or else in its network. Hostname = first label of the DNS name |
 
 On each page use **Export › All data (CSV)**. Table exports ("Current view") work too, since columns
 are matched by name (`address` or `IP Address`, `dns_name` or `DNS Name`, and so on).
