@@ -32,10 +32,21 @@ option:domain-search,home.arpa
 - `option:domain-search,home.arpa`: a DNS search domain.
 - `3` with no value: no gateway at all, for a device that must stay off the internet.
 
-The values may hold letters, digits and `. _ - : , /`, no spaces or quotes. Options 3 and 6 have their own
-fields; write them as other options only to send them empty. The lease time (option 51) has its own
-field. dnsmasq lists the option names it knows with `dnsmasq --help dhcp`. Write each option once, as a
-number or as a name: IP Manager does not know that `option:ntp-server` is 42.
+The values may hold letters, digits and `. _ - : , / +`, no spaces or quotes. Options 3 and 6 have their
+own fields; write them as other options only to send them empty. The lease time (option 51) has its own
+field. Write each option once: `42,…` and `option:ntp-server,…` are the same option.
+
+dnsmasq does not start when it cannot read an option, and then the network has no DHCP and no DNS. So
+each option is checked the way dnsmasq reads it before it is saved:
+
+- A name must be one dnsmasq knows (`dnsmasq --help dhcp` lists them). The ones dnsmasq sets itself,
+  such as `client-id` or `hostname`, are refused. The newest (91, 92, 108 and 114) are taken by number
+  only, since an older dnsmasq on the router does not know their names.
+- Options that carry addresses (3, 6, 42, 44, 150 and the others dnsmasq marks so) take IPv4 addresses,
+  comma separated.
+- `domain-search` (119) takes domain names.
+- For any other option, a value made of digits, dots and commas, such as `1.5`, is read as addresses,
+  so it must be addresses. A plain number, or text with a letter in it, is fine.
 
 ## Subnet defaults
 
