@@ -81,8 +81,8 @@ def test_the_test_button_reads_a_source_without_touching_the_inbox(client, con, 
     assert client.post("/settings/sources/test", {"source": "nope"}).status_code == 404
 
 
-def test_a_failing_source_shows_its_error(client, settings, tmp_path):
-    settings.set("docker.url", f"unix://{tmp_path}/missing.sock")
+def test_a_failing_source_shows_its_error(client, settings):
+    settings.set("docker.url", "unix:///nonexistent/docker.sock")
     r = client.post("/settings/sources/test", {"source": "docker"}, follow_redirects=True)
     assert re.search(r"Docker: docker: \[Errno 2\]", text(r))
     page = text(client.post("/inbox/scan", {"source": "docker", "back": "settings"}, follow_redirects=True))

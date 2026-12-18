@@ -1,5 +1,6 @@
 import json
 import socketserver
+import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -131,8 +132,15 @@ class UnixHandler(Engine):
         return "unix"
 
 
-def test_reads_the_engine_over_a_unix_socket(tmp_path):
-    path = str(tmp_path / "docker.sock")
+@pytest.fixture
+def short_dir():
+    """A socket path has to fit in 108 bytes, which pytest's tmp_path can exceed."""
+    with tempfile.TemporaryDirectory(prefix="ipm") as d:
+        yield d
+
+
+def test_reads_the_engine_over_a_unix_socket(short_dir):
+    path = f"{short_dir}/docker.sock"
     server = UnixEngine(path, UnixHandler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
@@ -140,7 +148,7 @@ def test_reads_the_engine_over_a_unix_socket(tmp_path):
     finally:
         server.shutdown()
     with pytest.raises(SourceError, match="docker: "):
-        DockerAPI(f"unix://{tmp_path}/missing.sock").get("/networks")
+        DockerAPI(f"unix://{short_dir}/missing.sock").get("/networks")
 
 
 def test_over_http_errors_and_redirects_fail():
