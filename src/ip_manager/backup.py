@@ -51,7 +51,7 @@ NAME_RE = re.compile(r"ip-manager-\d{8}-\d{6}\.tar\.gz")  # the only files reten
 MAX_UPLOAD = 256 * 1024 * 1024  # a restore upload; the app's other forms stay at 5 MB
 MAX_MEMBER = 512 * 1024 * 1024  # unpacked, per file: a real database is tens of MB, a gzip bomb is not
 MIN_PASSPHRASE = 12
-PASSPHRASE_ENV = "IPM_BACKUP_PASSPHRASE"  # noqa: S105 (the name, not the value)
+PASSPHRASE_ENV = "IPM_BACKUP_PASSPHRASE"  # noqa: S105
 COUNTS = {
     "subnets": "Subnets",
     "hosts": "Hosts",
@@ -247,7 +247,7 @@ def check(archive: Archive, con: sqlite3.Connection, config: Config, phrase: str
     with closing(_open(archive)) as old:
 
         def count(c, table):
-            return c.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]  # noqa: S608 (names from COUNTS)
+            return c.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]  # noqa: S608
 
         def pairs(c, sql):
             return {r[0]: r[-1] for r in c.execute(sql)}
@@ -281,13 +281,13 @@ def check(archive: Archive, con: sqlite3.Connection, config: Config, phrase: str
 
 def restore(archive: Archive, con: sqlite3.Connection, settings: db.Settings, phrase: str = "") -> dict:
     """Replace the data with the archive's, after writing a copy of the current data to the backup
-    folder. With the passphrase, also write the key and secret files. Returns ``check``'s summary
-    plus ``safety`` (the copy), ``written`` and ``failed`` (secret files; a file that cannot be written
-    does not stop the restore). Raises BackupError or OSError before the data is replaced."""
-    summary = check(archive, con, settings.config, phrase)
-    secrets = _secrets(archive, phrase) if archive.secrets and phrase else {}
-    safety = write(con, settings, suffix="-pre-restore")
+    folder. With the passphrase, also write the key and secret files. Returns the backup's
+    ``created_at``, ``safety`` (the copy), ``written`` and ``failed`` (secret files; a file that cannot
+    be written does not stop the restore). Raises BackupError or OSError before the data is replaced."""
+    made = archive.manifest["created_at"]
     with closing(_open(archive)) as old:
+        secrets = _secrets(archive, phrase) if archive.secrets and phrase else {}
+        safety = write(con, settings, suffix="-pre-restore")
         try:
             old.backup(con)
         except sqlite3.Error as e:
@@ -303,15 +303,14 @@ def restore(archive: Archive, con: sqlite3.Connection, settings: db.Settings, ph
                 written.append(str(target))
         except OSError as e:  # the data is restored already: report the file and go on
             failed.append(f"{target}: {e.strerror}")
-    audit.record(
-        con,
-        "backup",
-        "restore",
-        summary["created_at"],
-        f"Restored the backup from {summary['created_at']}",
-        after={"version": summary["version"], "copy_before": str(safety), "secret_files": written, "failed": failed},
-    )
-    return {**summary, "safety": safety, "written": written, "failed": failed}
+    after = {
+        "version": archive.manifest.get("version"),
+        "copy_before": str(safety),
+        "secret_files": written,
+        "failed": failed,
+    }
+    audit.record(con, "backup", "restore", made, f"Restored the backup from {made}", after=after)
+    return {"created_at": made, "safety": safety, "written": written, "failed": failed}
 
 
 def scheduled_passphrase(settings: db.Settings) -> str:

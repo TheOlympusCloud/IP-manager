@@ -17,7 +17,7 @@
     {% if s.settings_changed %}<dt>Settings that change</dt><dd class="mono">{{ s.settings_changed|join(", ") }}</dd>{% endif %}
     <dt>Users afterwards</dt><dd>{% for name, role in s.users %}<span class="mono">{{ name }}</span> ({{ role }}){{ ", " if not loop.last }}{% else %}none: the app asks for a setup code{% endfor %}</dd>
     <dt>Config file</dt><dd>{% if s.config is none %}Not in the backup.{% elif s.config == "same" %}The backup's copy is the same as the current one.{% else %}The backup's copy of <span class="mono">{{ s.config_file }}</span> differs from the current one. It is not restored; the docs show how to take it out of the file.{% endif %}</dd>
-    <dt>Keys and secrets</dt><dd>{% if s.secret_files %}Restored to {% for name, path in s.secret_files.items() %}<span class="mono">{{ path or name ~ " (no place for it in this config, skipped)" }}</span>{{ ", " if not loop.last }}{% endfor %}.{% elif s.secrets_included %}In the backup, but left as they are: give the passphrase to restore them.{% else %}Not in the backup; the current ones stay.{% endif %}</dd>
+    <dt>Keys and secrets</dt><dd>{% if s.secret_files %}Restored to {% for name, path in s.secret_files.items() %}<span class="mono">{{ path or name ~ " (no place for it in this config, skipped)" }}</span>{{ ", " if not loop.last }}{% endfor %}.{% elif s.secrets_included %}In the backup, but left as they are. To restore them too, cancel and check the backup again with its passphrase.{% else %}Not in the backup; the current ones stay.{% endif %}</dd>
   </dl>
   <form method="post" action="{{ url_for('backup.restore_apply') }}" class="stack">{{ csrf() }}
     <input type="hidden" name="sha256" value="{{ sha256 }}">

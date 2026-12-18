@@ -167,6 +167,9 @@ def test_restore_writes_secrets_where_this_config_keeps_them(tmp_path, con, conf
     (tmp_path / "notify/phone").unlink()
     moved = make_config(tmp_path, **{"router.key_file": str(tmp_path / "keys/router")})
     settings = db.Settings(con, moved)
+    with pytest.raises(BackupError, match="Wrong passphrase"):
+        backup.restore(archive, con, settings, "another long passphrase")
+    assert not (tmp_path / "app-backups").exists(), "a wrong passphrase stops the restore before anything"
     backup.restore(archive, con, settings)  # no passphrase: the keys stay as they are
     assert not (tmp_path / "keys/router").exists() and not (tmp_path / "notify/phone").exists()
     done = backup.restore(archive, con, settings, PHRASE)
@@ -286,9 +289,6 @@ def test_the_scheduler_prunes_the_audit_log_and_backs_up(tmp_path, con, config, 
     assert settings.state("backup.last")["ok"] and len(list((tmp_path / "app-backups").iterdir())) == 1
 
 
-# The Settings page
-
-
 def test_download(client, con, keys):
     r = client.post("/settings/backup/download")
     assert r.status_code == 200 and r.mimetype == "application/gzip"
@@ -365,9 +365,6 @@ def test_schedule_settings(client, settings, monkeypatch, tmp_path):
     )
     assert settings.get("backup.secrets") is True
     assert str(tmp_path / "backup-passphrase") in client.get("/settings").get_data(as_text=True)
-
-
-# The command line
 
 
 @pytest.fixture
