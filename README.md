@@ -9,7 +9,12 @@ subnets and hosts, and writes them to the router's DHCP and DNS.
 
 - **Subnets**: CIDR, VLAN, gateway, DHCP pool, with an address map of every /24.
 - **Hosts**: hostname, IP, MAC, type, tags, notes and source. A *static* host is set on the device
-  and only gets a DNS name. A *reservation* is a DHCP reservation plus a DNS name.
+  and only gets a DNS name. A *reservation* is a DHCP reservation plus a DNS name. **DNS aliases** give
+  a host more names (`jellyfin`, `media`), written to the router as CNAMEs.
+- **Knows what a device is**: the vendor of every MAC from the IEEE registry, offline, with a command
+  to refresh it; a guess at the device type (phone, camera, IoT…) for new devices; and a warning, with
+  the fix for iPhone and Android, when a device uses a private (randomised) MAC that would break its
+  reservation.
 - **Checks before anything is saved**: no duplicate IPs, MACs or hostnames; every IP inside its subnet;
   static IPs and reservations outside the DHCP pool; valid hostnames. The add form suggests the next
   free address.
@@ -96,6 +101,7 @@ ipam.example.org {
 | `ip-manager sync preview\|dry-run\|apply [--replace-clashing]` | Sync from a script or a timer |
 | `ip-manager scan [--source proxmox\|lease]` | Look for new devices now (the service also scans on a schedule) |
 | `ip-manager export` | Print the YAML export |
+| `ip-manager update-oui [CSV or URL…]` | Refresh the MAC vendor list from the IEEE registry ([details](docs/devices.md#mac-vendors)) |
 
 ## Using it
 
@@ -110,7 +116,7 @@ ipam.example.org {
    config, and offers *Dry run* and *Apply*.
 
 Entries on the router that IP Manager did not create are left alone. The exception is an entry that
-clashes with the inventory (same hostname, or a reservation for the same IP or MAC). The Sync page
+clashes with the inventory (same hostname or alias, or a reservation for the same IP or MAC). The Sync page
 lists those, and you can choose to delete them in the same apply. This is common the first time, when
 an older script or LuCI made the reservations.
 
@@ -126,6 +132,8 @@ an older script or LuCI made the reservations.
   made, and the API.
 - [Notifications](docs/notifications.md): channels and their secrets, the events, the rules against
   spam, and the webhook format.
+- [Vendors, device types and private MACs](docs/devices.md): the vendor list and how to refresh it,
+  the type guesses, and what to do about private MACs.
 - [Importing from NetBox](docs/netbox-import.md).
 
 ## Development
@@ -155,6 +163,7 @@ selection. The design tokens and components are plain CSS in `static/tokens.css`
 | `src/ip_manager/sources/`, `inbox.py` | Import sources (router leases, Proxmox), and the inbox and scan schedule they feed |
 | `src/ip_manager/telemetry.py` | Traffic readings, their storage at three resolutions, and the totals and charts read from them |
 | `src/ip_manager/notify/` | Notification channels (ntfy, Gotify, webhook, email), the rules and the history |
+| `src/ip_manager/devices.py`, `data/oui.tsv` | MAC vendor lookup and the bundled IEEE list, device type guesses, private MACs |
 | `src/ip_manager/web/` | App factory (login gate, CSRF, proxy handling) and one blueprint per area |
 | `src/ip_manager/export.py`, `netbox.py` | Git export, NetBox import |
 | `deploy/` | Install script and systemd unit |
