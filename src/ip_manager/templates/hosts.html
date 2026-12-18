@@ -29,6 +29,7 @@
 <form id="bulk" method="post" action="{{ url_for('inventory.hosts_delete') }}">{{ csrf() }}
 {% if can_edit %}
 <div class="bulkbar" role="toolbar" aria-label="Bulk actions" hidden><b><span data-count>0</span> selected</b><span class="grow"></span>
+  {% if wol %}<button class="btn btn-sm" type="submit" formaction="{{ url_for('inventory.hosts_wake') }}" title="Send a Wake-on-LAN magic packet to each selected host with a MAC">{{ icon('power') }}Wake</button>{% endif %}
   <button class="btn btn-sm" type="submit" data-confirm="Delete the selected hosts? Their reservations and DNS names are removed from the router at the next apply.">Delete</button></div>
 {% endif %}
 <div class="table-wrap"><div class="table-scroll"><table class="table table-cards">

@@ -66,6 +66,13 @@ FIELDS: dict[str, Field] = {
         False, bool, ui=True, help="Also read DHCPv6 leases, the IPv6 neighbour table and the router's IPv6 prefixes"
     ),
     "wifi.enabled": Field(False, bool, ui=True, help="Read the router's Wi-Fi clients at each lease scan"),
+    "wol.enabled": Field(False, bool, ui=True, help="Wake-on-LAN buttons for hosts, sent through the router"),
+    "wol.local": Field(
+        True,
+        bool,
+        ui=True,
+        help="When the router cannot send it, send the magic packet from this server if on the host's subnet",
+    ),
     "docker.url": Field(
         "",
         str,

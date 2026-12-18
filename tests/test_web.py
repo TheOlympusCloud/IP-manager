@@ -4,6 +4,7 @@ import pytest
 from conftest import PASSWORD, Client
 
 from ip_manager import auth
+from ip_manager import validation as val
 from ip_manager.web import TrustedProxies
 
 
@@ -324,6 +325,7 @@ def test_concurrent_duplicate_is_a_problem_not_a_crash(inv, servers, monkeypatch
     assert inv.save_host(form)[0]
     # Pretend validation ran before the other save landed.
     values = dict(form, mac=None, tags="", aliases="", notes="", check_ping=False, check_ports="", ipv6="")
+    values |= dict.fromkeys(val.DHCP_FIELDS, "")
     monkeypatch.setattr(inv, "check_host", lambda f, i=None: (values, []))
     host, problems = inv.save_host(form)
     assert host is None and "just saved" in problems[0].message

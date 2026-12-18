@@ -9,11 +9,12 @@ import time
 
 from flask import Blueprint, Response, abort, flash, jsonify, redirect, render_template, request, url_for
 
-from .. import devices, netbox, sources, uptime, wifi
+from .. import devices, netbox, sources, uptime, wifi, wol
 from .. import telemetry as tm
 from .. import validation as val
 from ..inbox import Inbox
 from ..sources import discovery
+from ..sync import dhcp_rows
 from .common import by_field, changed, con, config, inv, mark_online, settings, syncer
 from .traffic import RANGE_LABELS, chart_view, range_arg
 from .traffic import enabled as telemetry_on
@@ -212,6 +213,7 @@ def _render_hosts(drawer=None, form=None, problems=(), host=None):
         problems=by_field(problems),
         traffic=traffic,
         traffic_max=max((traffic or {}).values(), default=0) or 1,
+        wol=settings().get("wol.enabled"),
         states=uptime.states(con()),
         wifi=wifi.snapshot(settings()),
     )
@@ -254,6 +256,8 @@ def host_detail(host_id: int):
         station=snap["clients"].get(host["mac"]) if snap and host["mac"] else None,
         router_name=settings().get("router.name"),
         announced=discovery.announced(con(), host["ip"]),
+        dhcp=dhcp_rows(host, i.subnet(host["subnet_id"])) if host["type"] == "reservation" else [],
+        wol=settings().get("wol.enabled"),
     )
 
 
@@ -302,6 +306,34 @@ def hosts_delete():
     if names:
         changed(f"Delete {len(names)} hosts: {', '.join(names[:10])}")
         flash(f"Deleted {len(names)} host(s). The router keeps them until you apply.")
+    return redirect(url_for("inventory.hosts"))
+
+
+@bp.post("/hosts/<int:host_id>/wake")
+def host_wake(host_id: int):
+    host = inv().host(host_id) or abort(404)
+    try:
+        flash(f"Magic packet sent to {host['hostname']}. {wol.wake(syncer(), host)}")
+    except wol.WakeError as e:
+        flash(str(e), "error")
+    return redirect(url_for("inventory.host_detail", host_id=host_id))
+
+
+@bp.post("/hosts/wake")
+def hosts_wake():
+    # shortcut: one router call per host, fine for a handful; batch the etherwake calls if people wake dozens
+    sy, sent, failed = syncer(), [], []
+    ids = dict.fromkeys(int(x) for x in request.form.getlist("ids") if x.isdigit())
+    for host in filter(None, map(inv().host, ids)):
+        try:
+            wol.wake(sy, host)
+            sent.append(host["hostname"])
+        except wol.WakeError as e:
+            failed.append(f"{host['hostname']}: {e}")
+    if sent:
+        flash(f"Magic packet sent to {len(sent)} host(s): {', '.join(sent[:10])}")
+    if failed:
+        flash(f"Not sent to {len(failed)} host(s). {' · '.join(failed[:5])}", "error")
     return redirect(url_for("inventory.hosts"))
 
 

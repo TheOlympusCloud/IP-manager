@@ -10,6 +10,9 @@ from . import audit
 from . import validation as val
 from .db import now
 
+DHCP_SET = ", ".join(f"{k}=:{k}" for k in val.DHCP_FIELDS)
+DHCP_COLUMNS = ", ".join(val.DHCP_FIELDS)
+DHCP_VALUES = ", ".join(f":{k}" for k in val.DHCP_FIELDS)
 HOSTS_SQL = (
     "SELECT h.*, s.name AS subnet_name, s.ipv6_prefix AS subnet_ipv6_prefix"
     " FROM hosts h JOIN subnets s ON s.id = h.subnet_id"
@@ -69,16 +72,17 @@ class Inventory:
         with self.con:
             if subnet_id:
                 self.con.execute(
-                    "UPDATE subnets SET name=:name, cidr=:cidr, vlan=:vlan, gateway=:gateway, dhcp_start=:dhcp_start,"
+                    "UPDATE subnets SET name=:name, cidr=:cidr, vlan=:vlan, gateway=:gateway, dhcp_start=:dhcp_start,"  # noqa: S608
                     " dhcp_end=:dhcp_end, notes=:notes, ipv6_mode=:ipv6_mode, ipv6_prefix=:ipv6_prefix,"
-                    " ipv6_iface=:ipv6_iface, updated_at=:ts WHERE id=:id",
+                    f" ipv6_iface=:ipv6_iface, {DHCP_SET}, updated_at=:ts WHERE id=:id",
                     {**values, "ts": ts, "id": subnet_id},
                 )
             else:
                 subnet_id = self.con.execute(
-                    "INSERT INTO subnets (name, cidr, vlan, gateway, dhcp_start, dhcp_end, notes, ipv6_mode,"
-                    " ipv6_prefix, ipv6_iface, created_at, updated_at) VALUES (:name, :cidr, :vlan, :gateway,"
-                    " :dhcp_start, :dhcp_end, :notes, :ipv6_mode, :ipv6_prefix, :ipv6_iface, :ts, :ts)",
+                    "INSERT INTO subnets (name, cidr, vlan, gateway, dhcp_start, dhcp_end, notes, ipv6_mode,"  # noqa: S608
+                    f" ipv6_prefix, ipv6_iface, {DHCP_COLUMNS}, created_at, updated_at) VALUES (:name, :cidr, :vlan,"
+                    " :gateway, :dhcp_start, :dhcp_end, :notes, :ipv6_mode, :ipv6_prefix, :ipv6_iface,"
+                    f" {DHCP_VALUES}, :ts, :ts)",
                     {**values, "ts": ts},
                 ).lastrowid
         return subnet_id
@@ -122,17 +126,17 @@ class Inventory:
         with self.con:
             if host_id:
                 self.con.execute(
-                    "UPDATE hosts SET hostname=:hostname, subnet_id=:subnet_id, ip=:ip, ipv6=:ipv6, mac=:mac,"
+                    "UPDATE hosts SET hostname=:hostname, subnet_id=:subnet_id, ip=:ip, ipv6=:ipv6, mac=:mac,"  # noqa: S608
                     " type=:type, tags=:tags, aliases=:aliases, notes=:notes, check_ping=:check_ping,"
-                    " check_ports=:check_ports, updated_at=:ts WHERE id=:id",
+                    f" check_ports=:check_ports, {DHCP_SET}, updated_at=:ts WHERE id=:id",
                     {**values, "ts": ts, "id": host_id},
                 )
             else:
                 host_id = self.con.execute(
-                    "INSERT INTO hosts (hostname, subnet_id, ip, ipv6, mac, type, tags, aliases, notes, check_ping,"
-                    " check_ports, source, source_ref, created_at, updated_at) VALUES (:hostname, :subnet_id, :ip,"
-                    " :ipv6, :mac, :type, :tags, :aliases, :notes, :check_ping, :check_ports, :source, :ref, :ts,"
-                    " :ts)",
+                    "INSERT INTO hosts (hostname, subnet_id, ip, ipv6, mac, type, tags, aliases, notes, check_ping,"  # noqa: S608
+                    f" check_ports, {DHCP_COLUMNS}, source, source_ref, created_at, updated_at) VALUES (:hostname,"
+                    " :subnet_id, :ip, :ipv6, :mac, :type, :tags, :aliases, :notes, :check_ping, :check_ports,"
+                    f" {DHCP_VALUES}, :source, :ref, :ts, :ts)",
                     {**values, "source": source, "ref": source_ref, "ts": ts},
                 ).lastrowid
         return host_id

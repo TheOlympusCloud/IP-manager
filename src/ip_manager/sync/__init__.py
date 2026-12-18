@@ -33,6 +33,9 @@ class Entry:
     mac: str = ""
     target: str = ""  # an alias's host, as an FQDN
     hostid: str = ""  # a reservation's IPv6 interface ID in hex, for DHCPv6 ("10" is ::10)
+    leasetime: str = ""  # a reservation's lease time as dnsmasq takes it (12h, infinite); "" for the pool's
+    options: str = ""  # a reservation's DHCP options, "code,value" items (3,10.0.10.254) separated by spaces
+    boot: str = ""  # a reservation's network boot file, then ",<next server>" when another server has it
 
 
 @dataclass
@@ -155,6 +158,10 @@ class RouterAdapter:
         """The WireGuard peers set up on the router, with a tunnel address. Feeds the inbox."""
         raise Unsupported(f"{self.label} cannot list WireGuard peers")
 
+    def wake(self, mac: str, ip: str) -> str:
+        """Send a Wake-on-LAN magic packet for ``mac`` on the network ``ip`` is in. Returns how it was sent."""
+        raise Unsupported(f"{self.label} cannot send Wake-on-LAN packets")
+
 
 def _openwrt(settings: Settings) -> RouterAdapter:
     from .openwrt import OpenWrtAdapter, OpenWrtUbusAdapter
@@ -186,15 +193,53 @@ def make_adapter(settings: Settings) -> RouterAdapter | None:
     return ADAPTERS[kind][1](settings)
 
 
-def desired_entries(hosts: list[Mapping], domain: str) -> list[Entry]:
+def _dhcp_options(x: Mapping) -> dict[str, str]:
+    """A host's or a subnet's DHCP options by option code: the gateway and DNS fields, then the others."""
+    out = {"3": f"3,{x['dhcp_gateway']}"} if x.get("dhcp_gateway") else {}
+    if x.get("dhcp_dns"):
+        out["6"] = f"6,{x['dhcp_dns']}"
+    return out | {val.option_code(o): o for o in (x.get("dhcp_options") or "").split()}
+
+
+def dhcp_extras(host: Mapping, subnet: Mapping) -> dict[str, str]:
+    """A reservation's lease time, DHCP options and boot entry, as ``Entry`` fields. Each field is the host's
+    own value or else its subnet's, and an option the host sets replaces the subnet's for the same code."""
+    boot = host.get("dhcp_boot") or subnet.get("dhcp_boot") or ""
+    server = host.get("dhcp_server") or subnet.get("dhcp_server") or ""
+    return {
+        "leasetime": host.get("dhcp_lease") or subnet.get("dhcp_lease") or "",
+        "options": " ".join((_dhcp_options(subnet) | _dhcp_options(host)).values()),
+        "boot": f"{boot},{server}" if boot and server else boot,
+    }
+
+
+def dhcp_rows(host: Mapping, subnet: Mapping) -> list[tuple[str, str, bool]]:
+    """What a reservation gets from DHCP besides its address, for its page: (label, value, from the subnet)."""
+    lease = [("Lease time", host["dhcp_lease"] or subnet["dhcp_lease"], not host["dhcp_lease"])]
+    opts = {c: (o, True) for c, o in _dhcp_options(subnet).items()}
+    opts |= {c: (o, False) for c, o in _dhcp_options(host).items()}
+    rows = []
+    for code, (o, inherited) in opts.items():
+        label = {"3": "Gateway", "6": "DNS servers"}.get(code, f"Option {code}")
+        rows.append((label, o.partition(",")[2] or "none", inherited))
+    boot = [
+        (label, host[k] or subnet[k], not host[k])
+        for k, label in (("dhcp_boot", "Boot file"), ("dhcp_server", "Boot server"))
+    ]
+    return [r for r in lease + rows + boot if r[1]]
+
+
+def desired_entries(hosts: list[Mapping], domain: str, subnets: Mapping[int, Mapping] | None = None) -> list[Entry]:
     """A host's IPv6 record needs its subnet's prefix; a reservation's ``hostid`` does not, so DHCPv6
-    keeps handing out the same interface ID while a tracked prefix is unknown."""
+    keeps handing out the same interface ID while a tracked prefix is unknown. ``subnets`` (by id) give
+    the defaults of their reservations' DHCP options."""
     out = []
     for h in hosts:
         fqdn = f"{h['hostname']}.{domain}"
         if h["type"] == "reservation":
             hostid = val.hostid(h["ipv6"]) if h.get("ipv6") else ""
-            out.append(Entry("reservation", h["hostname"], h["ip"], h["mac"], hostid=hostid))
+            extras = dhcp_extras(h, (subnets or {}).get(h.get("subnet_id"), {}))
+            out.append(Entry("reservation", h["hostname"], h["ip"], h["mac"], hostid=hostid, **extras))
         else:
             out.append(Entry("dns", fqdn, h["ip"]))
         if h.get("ipv6_address"):
@@ -291,7 +336,8 @@ class Syncer:
         return self.settings.get("router.name") or self.settings.get("router.host") or "router"
 
     def desired(self) -> list[Entry]:
-        return desired_entries(self.inventory.hosts(), self.settings.get("domain"))
+        subnets = {s["id"]: s for s in self.inventory.subnets()}
+        return desired_entries(self.inventory.hosts(), self.settings.get("domain"), subnets)
 
     def refresh_prefixes(self) -> None:
         """Read the router's IPv6 prefixes into the tracked subnets, if there are any. Raises AdapterError."""

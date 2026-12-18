@@ -249,6 +249,12 @@ def router_test():
     return _back("routers")
 
 
+@bp.post("/settings/wol")
+def wol_settings():
+    _flash_saved(_save(["wol.enabled", "wol.local"], request.form))
+    return _back("wol")
+
+
 @bp.post("/settings/sources")
 def import_sources():
     form, s = request.form, settings()

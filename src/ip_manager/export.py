@@ -11,12 +11,18 @@ from pathlib import Path
 
 import yaml
 
+from . import validation as val
 from .db import Settings, now
 from .inventory import Inventory
 
 log = logging.getLogger(__name__)
 _lock = threading.Lock()
 HEADER = "# Inventory exported by IP Manager after every change. Edits to this file are not read back.\n"
+
+
+def _dhcp(x) -> dict:
+    """A host's or subnet's DHCP options that are set, with the other options as a list."""
+    return {k: x[k].split() if k == "dhcp_options" else x[k] for k in val.DHCP_FIELDS if x[k]}
 
 
 def inventory_yaml(inv: Inventory, domain: str) -> str:
@@ -37,6 +43,7 @@ def inventory_yaml(inv: Inventory, domain: str) -> str:
                     # A tracked prefix comes from the router and is left out, so an ISP change makes no commit.
                     "ipv6_prefix": s["ipv6_prefix"] if s["ipv6_mode"] != "tracked" else "",
                     "ipv6_interface": s["ipv6_iface"],
+                    **_dhcp(s),
                     "notes": s["notes"],
                 }.items()
                 if v not in ("", None)
@@ -55,6 +62,7 @@ def inventory_yaml(inv: Inventory, domain: str) -> str:
                     "mac": h["mac"],
                     "type": h["type"],
                     "tags": h["tags"].split(",") if h["tags"] else [],
+                    **_dhcp(h),
                     "notes": h["notes"],
                     "source": h["source"],
                 }.items()

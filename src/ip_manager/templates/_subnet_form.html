@@ -29,6 +29,7 @@
       <span class="hint">A /64, as set on the router for this interface.</span>{{ problems_for(problems, 'ipv6_prefix') }}</div>
     <div class="field" data-v6="tracked"><label for="s6i">Router interface</label><input class="input mono" id="s6i" name="ipv6_iface" value="{{ form.ipv6_iface or '' }}" placeholder="lan" autocomplete="off"{{ invalid(problems, 'ipv6_iface') }}>
       <span class="hint">Its name under Network › Interfaces. The prefix it gets from the ISP is read at every sync{% if form.ipv6_mode == "tracked" and form.ipv6_prefix %}; now <span class="mono">{{ form.ipv6_prefix }}</span>{% endif %}.</span>{{ problems_for(problems, 'ipv6_iface') }}</div>
+    {% with for_host = false %}{% include "_dhcp_fields.html" %}{% endwith %}
     <div class="field"><label for="snotes">Notes <span class="opt">optional</span></label><textarea class="textarea" id="snotes" name="notes">{{ form.notes or '' }}</textarea></div>
   </div>
   <div class="drawer-foot">

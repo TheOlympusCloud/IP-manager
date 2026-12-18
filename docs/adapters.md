@@ -78,7 +78,8 @@ this as `/usr/share/rpcd/acl.d/ip-manager.json` on the router:
       },
       "uci": ["dhcp"],
       "file": {
-        "/etc/init.d/dnsmasq reload": ["exec"]
+        "/etc/init.d/dnsmasq reload": ["exec"],
+        "/usr/bin/etherwake -i *": ["exec"]
       }
     }
   }

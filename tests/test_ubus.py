@@ -3,6 +3,7 @@ import json
 import re
 import secrets
 import threading
+from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -337,14 +338,16 @@ def test_the_documented_acl_allows_every_call_the_adapter_makes():
     router = FakeRouter.from_uci(FIXTURE)
     router.wifi, router.wan_bytes = WIFI, (1, 2)
     router.nlbw = json.dumps({"columns": ["mac", "ip", "rx_bytes", "tx_bytes"], "data": []})
-    router.interfaces = json.dumps({"interface": [{"interface": "wan", "l3_device": "eth1"}]})
+    lan = {"interface": "lan", "l3_device": "br-lan", "ipv4-address": [{"address": "10.0.40.1", "mask": 24}]}
+    router.interfaces = json.dumps({"interface": [{"interface": "wan", "l3_device": "eth1"}, lan]})
     router.ipv6_leases = json.dumps({"device": {}})
     ad, fake = adapter(router, ipv6_leases=True)
     fake.cli_staged = 0
     ad.test()
-    ad.apply(ad.read(), [CAM, NAS], [], dry_run=True)
-    ad.apply(ad.read(), [CAM, NAS], [], dry_run=False)
-    ad.leases(), ad.traffic(), ad.wifi(), ad.prefixes()
+    booting = replace(CAM, options="42,10.0.40.1", boot="ipxe.efi,10.0.40.5")
+    ad.apply(ad.read(), [booting, NAS], [], dry_run=True)
+    ad.apply(ad.read(), [booting, NAS], [], dry_run=False)
+    ad.leases(), ad.traffic(), ad.wifi(), ad.prefixes(), ad.wake(CAM.mac, CAM.ip)
     fake.has_ip = False
     ad.leases()
 

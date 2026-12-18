@@ -210,6 +210,28 @@ paths:
       responses:
         "204": {description: Deleted}
         "404": {$ref: "#/components/responses/NotFound"}
+  /hosts/{host_id}/wake:
+    parameters:
+      - {name: host_id, in: path, required: true, schema: {type: integer}}
+    post:
+      tags: [Hosts]
+      summary: Wake a host (Wake-on-LAN)
+      description: >-
+        Sends the host's MAC a magic packet: through the router, or from this server when the router cannot and
+        this server is in the host's subnet. Needs wol.enabled. The body is empty.
+      x-scope: sync
+      responses:
+        "200":
+          description: Sent
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sent: {type: string, examples: ["Sent by the router on br-lan"], description: How it was sent}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {description: Not sent; error says why, content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
   /hosts/{host_id}/aliases:
     parameters:
       - {name: host_id, in: path, required: true, schema: {type: integer}}
@@ -573,6 +595,19 @@ components:
           examples: ["fd12:3456:789a:10::/64"]
           description: "static and ula: the /64. tracked: read only, the prefix last read from the router, or empty"
         ipv6_iface: {type: string, examples: [lan], description: "tracked: the router's interface name"}
+        dhcp_lease: {type: string, examples: [12h], description: "Default lease time for the reservations in it: a number with s, m, h, d or w, or infinite; at least 2m. Empty: the DHCP pool's"}
+        dhcp_gateway: {type: string, examples: [10.0.10.254], description: Gateway (DHCP option 3) for its reservations; an address in the subnet}
+        dhcp_dns: {type: array, items: {type: string}, maxItems: 4, examples: [[10.0.10.53, 1.1.1.1]], description: DNS servers (DHCP option 6) for its reservations}
+        dhcp_boot: {type: string, examples: [pxelinux.0], description: Network boot (PXE) file name}
+        dhcp_server: {type: string, examples: [10.0.10.5], description: "Network boot server (next server) with the boot file; empty: the router"}
+        dhcp_options:
+          type: array
+          items: {type: string}
+          maxItems: 20
+          examples: [["42,10.0.10.1", "option:domain-search,home.arpa"]]
+          description: >-
+            Other DHCP options as dnsmasq takes them: the number or option:name, a comma and the value. One with
+            no value, such as "3", sends the option empty
     Subnet:
       allOf:
         - {$ref: "#/components/schemas/SubnetInput"}
@@ -606,6 +641,19 @@ components:
         notes: {type: string}
         check_ping: {type: boolean, description: Ping the host in the uptime checks}
         check_ports: {type: array, items: {type: integer, minimum: 1, maximum: 65535}, maxItems: 8, description: TCP ports the uptime checks try, examples: [[22, 443]]}
+        dhcp_lease: {type: string, examples: [12h], description: "Reservations only, each empty field taking the subnet's value. Lease time: a number with s, m, h, d or w, or infinite; at least 2m. Empty: the DHCP pool's"}
+        dhcp_gateway: {type: string, examples: [10.0.10.254], description: Gateway (DHCP option 3) to hand out; an address in the subnet}
+        dhcp_dns: {type: array, items: {type: string}, maxItems: 4, examples: [[10.0.10.53, 1.1.1.1]], description: DNS servers (DHCP option 6) to hand out}
+        dhcp_boot: {type: string, examples: [pxelinux.0], description: Network boot (PXE) file name}
+        dhcp_server: {type: string, examples: [10.0.10.5], description: "Network boot server (next server) with the boot file; empty: the router"}
+        dhcp_options:
+          type: array
+          items: {type: string}
+          maxItems: 20
+          examples: [["42,10.0.10.1", "option:domain-search,home.arpa"]]
+          description: >-
+            Other DHCP options as dnsmasq takes them: the number or option:name, a comma and the value. One with
+            no value, such as "3", sends the option empty
     Host:
       type: object
       properties:
@@ -623,6 +671,12 @@ components:
         notes: {type: string}
         check_ping: {type: boolean}
         check_ports: {type: array, items: {type: integer}}
+        dhcp_lease: {type: string}
+        dhcp_gateway: {type: string}
+        dhcp_dns: {type: array, items: {type: string}}
+        dhcp_boot: {type: string}
+        dhcp_server: {type: string}
+        dhcp_options: {type: array, items: {type: string}}
         source: {type: string, examples: [manual, import, lease, proxmox, docker, tailscale, wireguard, discovery]}
         online: {type: boolean, description: The router heard from it within the offline_after setting}
         up:
@@ -684,6 +738,9 @@ components:
         mac: {type: string}
         target: {type: string}
         hostid: {type: string, description: "A reservation's IPv6 interface ID in hex, for DHCPv6; empty for none"}
+        leasetime: {type: string, description: "A reservation's lease time; empty for the pool's"}
+        options: {type: string, description: "A reservation's DHCP options as code,value items, separated by spaces"}
+        boot: {type: string, description: "A reservation's boot file, then a comma and the next server if there is one"}
     Change:
       type: object
       properties:

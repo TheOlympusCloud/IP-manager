@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 import shlex
 
 from ip_manager.sync import AdapterError
@@ -36,6 +37,7 @@ class FakeRouter:
         self.wifi: dict | None = None  # {ifname: (iwinfo info, iwinfo assoclist)}; None: rpcd-mod-iwinfo missing
         self.wg: str | None = None  # `wg show all allowed-ips`; None: wireguard-tools missing
         self.wg_names = ""  # the public_key and description lines of `uci -X show network`
+        self.woken: list[tuple[str, str]] | None = []  # (device, mac) etherwake was run with; None: not installed
 
     @classmethod
     def from_uci(cls, text: str) -> FakeRouter:
@@ -58,7 +60,9 @@ class FakeRouter:
         for sid, sec in self.sections.items():
             name = "" if sid.startswith("cfg") else f" '{sid}'"
             out.append(f"config {sec['.type']}{name}")
-            out += [f"\toption {k} '{v}'" for k, v in sec.items() if k != ".type" and not isinstance(v, list)]
+            for k, v in sec.items():
+                if k != ".type":
+                    out += [f"\tlist {k} '{x}'" for x in v] if isinstance(v, list) else [f"\toption {k} '{v}'"]
             out.append("")
         return "\n".join(out)
 
@@ -92,6 +96,14 @@ class FakeRouter:
             )
         if command == ow.WG_CMD:
             return f"{ow.NO_WG if self.wg is None else self.wg}\n{ow.SPLIT}\n{self.wg_names}"
+        m = re.fullmatch(
+            r"if command -v etherwake >/dev/null; then etherwake -i (\S+) (\S+); else echo \S+; fi", command
+        )
+        if m:
+            if self.woken is None:
+                return ow.NO_ETHERWAKE + "\n"
+            self.woken.append((shlex.split(m.group(1))[0], shlex.split(m.group(2))[0]))
+            return ""
         if command == ow.TEST_CMD:
             return "OpenWrt 24.10.0 r28427\n"
         if command == ow.BATCH_CMD:
@@ -132,6 +144,10 @@ class FakeRouter:
                     work[parts[1]] = {".type": value}
                 else:
                     work[parts[1]][parts[2]] = shlex.split(value)[0]
+            elif verb == "add_list":
+                path, _, value = arg.partition("=")
+                _, sid, opt = path.split(".")
+                work[sid].setdefault(opt, []).append(shlex.split(value)[0])
             elif verb == "commit":
                 self.sections, work = work, None
                 self.staged = None
@@ -294,6 +310,11 @@ class FakeUbus:
             if self.router.wg is None:
                 raise self._missing(cmd)
             return {"code": 0, "stdout": self.router.wg}
+        if cmd == "/usr/bin/etherwake" and len(args) == 3 and args[0] == "-i":
+            if self.router.woken is None:
+                raise self._missing(cmd)
+            self.router.woken.append((args[1], args[2]))
+            return {"code": 0}
         if cmd == "/usr/sbin/nlbw" and args == ("-c", "json", "-g", "mac,ip"):
             if self.router.nlbw is None:
                 raise self._missing(cmd)

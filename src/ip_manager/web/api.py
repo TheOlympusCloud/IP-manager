@@ -18,7 +18,7 @@ from importlib.resources import files
 import yaml
 from flask import Blueprint, abort, current_app, g, jsonify, request, url_for
 
-from .. import auth, devices, uptime
+from .. import auth, devices, uptime, wol
 from .. import inbox as ib
 from .. import validation as val
 from ..audit import ACTOR
@@ -39,6 +39,7 @@ SUBNET_FIELDS = (
     "ipv6_mode",
     "ipv6_prefix",
     "ipv6_iface",
+    *val.DHCP_FIELDS,
 )
 HOST_FIELDS = (
     "hostname",
@@ -52,10 +53,12 @@ HOST_FIELDS = (
     "notes",
     "check_ping",
     "check_ports",
+    *val.DHCP_FIELDS,
 )
 APPROVE_FIELDS = ("hostname", "subnet_id", "ip", "ipv6", "type", "tags")
 SYNC_FIELDS = ("replace_clashing", "fingerprint")
 BOOLEANS = {"replace_clashing", "check_ping"}
+LINES = {"dhcp_options"}  # lists whose items may hold commas: one per line
 
 
 def scope(name: str):
@@ -137,7 +140,7 @@ def _body(fields: tuple[str, ...]) -> dict:
             abort(400, f"{k}: expected a value or a list of values.")
         if isinstance(v, bool) != (k in BOOLEANS):
             abort(400, f"{k}: expected true or false." if k in BOOLEANS else f"{k}: expected text or a number.")
-        out[k] = ",".join(map(str, v)) if isinstance(v, list) else "" if v is None else v
+        out[k] = ("\n" if k in LINES else ",").join(map(str, v)) if isinstance(v, list) else "" if v is None else v
     return out
 
 
@@ -159,6 +162,15 @@ def _hosts(rows: list[dict]) -> list[dict]:
     return [_host(h) for h in rows]
 
 
+def _dhcp_lists(row: dict) -> dict:
+    """``row`` with its DNS servers and DHCP options as lists."""
+    return {
+        **row,
+        "dhcp_dns": [x for x in row["dhcp_dns"].split(",") if x],
+        "dhcp_options": row["dhcp_options"].split(),
+    }
+
+
 def _host(h: dict) -> dict:
     out = {k: h[k] for k in ("id", "hostname", "subnet_id", "ip", "ipv6", "mac", "type", "notes", "source")}
     return {
@@ -169,6 +181,7 @@ def _host(h: dict) -> dict:
         "aliases": val.split_aliases(h["aliases"]),
         "check_ping": bool(h["check_ping"]),
         "check_ports": [int(p) for p in h["check_ports"].split(",") if p],
+        **_dhcp_lists({k: h[k] for k in val.DHCP_FIELDS}),
         "online": h.get("online", False),
         "up": h.get("up"),
         **{k: h[k] for k in ("last_seen", "missing_since", "created_at", "updated_at")},
@@ -197,7 +210,7 @@ def status():
 
 @bp.get("/subnets")
 def subnets():
-    return jsonify(subnets=inv().subnets())
+    return jsonify(subnets=[_dhcp_lists(s) for s in inv().subnets()])
 
 
 @bp.post("/subnets")
@@ -207,12 +220,12 @@ def subnet_create():
         return _problems(problems)
     changed(f"Add subnet {subnet['name']}")
     location = url_for(".subnet_get", subnet_id=subnet["id"])
-    return jsonify(subnet=subnet, warnings=_warnings(problems)), 201, {"Location": location}
+    return jsonify(subnet=_dhcp_lists(subnet), warnings=_warnings(problems)), 201, {"Location": location}
 
 
 @bp.get("/subnets/<int:subnet_id>")
 def subnet_get(subnet_id: int):
-    return jsonify(subnet=inv().subnet(subnet_id) or abort(404, "No such subnet."))
+    return jsonify(subnet=_dhcp_lists(inv().subnet(subnet_id) or abort(404, "No such subnet.")))
 
 
 @bp.patch("/subnets/<int:subnet_id>")
@@ -222,7 +235,7 @@ def subnet_update(subnet_id: int):
     if subnet is None:
         return _problems(problems)
     changed(f"Update subnet {subnet['name']}")
-    return jsonify(subnet=subnet, warnings=_warnings(problems))
+    return jsonify(subnet=_dhcp_lists(subnet), warnings=_warnings(problems))
 
 
 @bp.delete("/subnets/<int:subnet_id>")
@@ -312,6 +325,18 @@ def alias_delete(host_id: int, name: str):
         abort(404, f"{name} is not an alias of this host.")
     host, out = _save_host({**form, "aliases": ",".join(a for a in aliases if a != name.lower())}, host_id)
     return out if host is None else jsonify(host=_host_out(host), warnings=out)
+
+
+@bp.post("/hosts/<int:host_id>/wake")
+@scope("sync")
+def host_wake(host_id: int):
+    """Send the host a Wake-on-LAN magic packet, through the router or, failing that, from this server."""
+    host = inv().host(host_id) or abort(404, "No such host.")
+    _body(())
+    try:
+        return jsonify(sent=wol.wake(syncer(), host))
+    except wol.WakeError as e:
+        return fail(409, str(e))
 
 
 def _device(d: dict) -> dict:

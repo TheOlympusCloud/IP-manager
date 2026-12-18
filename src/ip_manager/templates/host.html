@@ -1,12 +1,14 @@
 {% extends "base.html" %}
-{% from "_macros.html" import icon, type_badge, source, chart, traffic_note, amount, private_mac_note, uptime_dot, signal %}
+{% from "_macros.html" import icon, csrf, type_badge, source, chart, traffic_note, amount, private_mac_note, uptime_dot, signal %}
 {% set active = "hosts" %}
 {% block title %}{{ host.hostname }}{% endblock %}
 {% block main %}
 <main class="page page-narrow">
 <nav class="crumb" aria-label="Breadcrumb"><a href="{{ url_for('inventory.hosts') }}">Hosts</a>{{ icon('chev', 'icon-sm') }}<span>{{ host.hostname }}</span></nav>
 <div class="page-head"><div><h1>{{ host.hostname }}</h1>{% if domain %}<p class="mono">{{ host.hostname }}.{{ domain }}</p>{% endif %}</div>
-  {% if can_edit %}<div class="row"><a class="btn" href="{{ url_for('inventory.host_edit', host_id=host.id) }}">{{ icon('edit') }}Edit</a></div>{% endif %}</div>
+  {% if can_edit %}<div class="row">{% if wol and host.mac %}<button class="btn" type="submit" form="wake-host" title="Send a Wake-on-LAN magic packet to {{ host.mac }}">{{ icon('power') }}Wake</button>{% endif %}
+    <a class="btn" href="{{ url_for('inventory.host_edit', host_id=host.id) }}">{{ icon('edit') }}Edit</a></div>{% endif %}</div>
+{% if can_edit and wol and host.mac %}<form id="wake-host" method="post" action="{{ url_for('inventory.host_wake', host_id=host.id) }}">{{ csrf() }}</form>{% endif %}
 <dl class="kv-inline">
   <div><dt>IP</dt><dd class="mono">{{ host.ip }}</dd></div>
   {% if host.ipv6 %}<div><dt>IPv6</dt><dd class="mono">{{ host.ipv6_address or host.ipv6 ~ " (prefix not known yet)" }}</dd></div>{% endif %}
@@ -21,6 +23,15 @@
   {% if host.aliases %}<div><dt>DNS aliases</dt><dd class="mono">{% for a in host.aliases.split(",") %}{{ a }}{% if domain %}.{{ domain }}{% endif %}{{ ", " if not loop.last }}{% endfor %}</dd></div>{% endif %}
 </dl>
 {% if private %}<div style="margin-top:var(--space-5)">{{ private_mac_note("Then reconnect it: it shows up in the inbox with its real MAC. Merge it into " ~ host.hostname ~ " to move the reservation to that MAC.") }}</div>{% endif %}
+
+{% if dhcp %}
+<section class="section" style="margin-top:var(--space-8)" id="dhcp">
+  <div class="section-head"><h2>DHCP options</h2></div>
+  <div class="panel panel-pad"><dl class="kv-inline">
+    {%- for label, value, inherited in dhcp %}<div><dt>{{ label }}</dt><dd><span class="mono">{{ value }}</span>{% if inherited %} <span class="subtle">· from {{ host.subnet_name }}</span>{% endif %}</dd></div>{% endfor -%}
+  </dl></div>
+</section>
+{% endif %}
 
 {% if wifi %}
 <section class="section" style="margin-top:var(--space-8)" id="wifi">

@@ -9,7 +9,7 @@
 <main class="page">
 <div class="page-head"><div><h1>Settings</h1><p>Everything here can also be set in the config file{% if config_source %} (<span class="mono">{{ config_source }}</span>){% endif %} or the environment. Values set there are locked here.</p></div></div>
 <div class="settings">
-<nav class="settings-nav" aria-label="Settings sections"><a href="#general" aria-current="true">General</a><a href="#routers">Router</a><a href="#import">Import sources</a><a href="#telemetry">Telemetry</a><a href="#uptime">Uptime checks</a><a href="#notifications">Notifications</a><a href="#git">Git export</a><a href="#backup">Backup</a><a href="#audit">Audit log</a><a href="#api">API tokens</a><a href="#users">Users &amp; sign-in</a></nav>
+<nav class="settings-nav" aria-label="Settings sections"><a href="#general" aria-current="true">General</a><a href="#routers">Router</a><a href="#wol">Wake-on-LAN</a><a href="#import">Import sources</a><a href="#telemetry">Telemetry</a><a href="#uptime">Uptime checks</a><a href="#notifications">Notifications</a><a href="#git">Git export</a><a href="#backup">Backup</a><a href="#audit">Audit log</a><a href="#api">API tokens</a><a href="#users">Users &amp; sign-in</a></nav>
 <div>
 
 <section class="settings-section" id="general"><header><h2>General</h2><p>The home domain is appended to every hostname to build its DNS name. Use the same domain as the router's local domain.</p></header>
@@ -51,6 +51,16 @@
     <div class="field" data-for-transport="ubus"><div class="row"><input class="switch" type="checkbox" id="r8" name="router.ubus_verify_tls" value="1"{% if s.get('router.ubus_verify_tls') %} checked{% endif %}{{ dis('router.ubus_verify_tls') }}><label for="r8" class="label">Check the router's TLS certificate{{ lock('router.ubus_verify_tls') }}</label></div>
       <span class="hint">OpenWrt's own self-signed certificate does not pass. Give the router a certificate for its name and its CA in <span class="mono">router.ubus_ca_file</span>, or turn this off on a LAN you trust.</span></div>
   </div>
+  {% if can_edit %}<div><button class="btn btn-primary" type="submit">Save</button></div>{% endif %}
+  </form>
+</section>
+
+<section class="settings-section" id="wol"><header><h2>Wake-on-LAN</h2><p>Wake a host from its page, or several from the hosts table, with a magic packet. The router sends it on the host's network, with the <span class="mono">etherwake</span> package (System › Software in LuCI). See the Wake-on-LAN docs.</p></header>
+  <form method="post" action="{{ url_for('settings.wol_settings') }}" class="stack">{{ csrf() }}
+  <div class="field"><div class="row"><input class="switch" type="checkbox" id="w1" name="wol.enabled" value="1"{% if s.get('wol.enabled') %} checked{% endif %}{{ dis('wol.enabled') }}><label for="w1" class="label">Wake buttons{{ lock('wol.enabled') }}</label></div>
+    <span class="hint">Admins get a Wake button on each host with a MAC address. The API wakes hosts with a token that has the sync scope.</span></div>
+  <div class="field"><div class="row"><input class="switch" type="checkbox" id="w2" name="wol.local" value="1"{% if s.get('wol.local') %} checked{% endif %}{{ dis('wol.local') }}><label for="w2" class="label">Send it from this server when the router cannot{{ lock('wol.local') }}</label></div>
+    <span class="hint">Only for hosts in a subnet this server has an address in: a magic packet does not cross routers.</span></div>
   {% if can_edit %}<div><button class="btn btn-primary" type="submit">Save</button></div>{% endif %}
   </form>
 </section>

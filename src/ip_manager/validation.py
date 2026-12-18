@@ -21,6 +21,19 @@ ULA = ipaddress.IPv6Network("fd00::/8")
 GLOBAL = ipaddress.IPv6Network("2000::/3")
 IFACE_RE = re.compile(r"[A-Za-z0-9_]{1,15}")  # an OpenWrt interface name, such as lan
 IID_BITS = 64
+# What a reservation gets from DHCP besides its address. A subnet's values are the defaults of its reservations.
+DHCP_FIELDS = ("dhcp_lease", "dhcp_gateway", "dhcp_dns", "dhcp_boot", "dhcp_server", "dhcp_options")
+LEASE_RE = re.compile(r"infinite|([0-9]{1,7})([smhdw]?)")  # dnsmasq's lease time
+LEASE_UNIT = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800}
+MIN_LEASE = 120  # dnsmasq gives at least two minutes
+MAX_DNS = 4
+BOOT_RE = re.compile(r"[A-Za-z0-9_.:/-]{1,127}")  # the BOOTP file field holds 128 bytes
+# A DHCP option as dnsmasq takes it: its number or option:name, then its value. No spaces, quotes or
+# wildcards, which the router's config scripts would split or expand.
+OPTION_RE = re.compile(r"([0-9]{1,3}|option:[a-z0-9-]{1,40})(,[A-Za-z0-9_.:,/-]{0,250})?")
+OPTION_NAMES = {"router": "3", "dns-server": "6", "lease-time": "51"}  # the names of the options with a field
+OPTION_FIELD = {"3": ("dhcp_gateway", "Gateway"), "6": ("dhcp_dns", "DNS servers")}
+MAX_OPTIONS = 20
 
 
 @dataclass
@@ -130,6 +143,84 @@ def ula_prefix(others: Iterable[Mapping], vlan: int | None = None) -> str:
         if not any(net.overlaps(u) for u in used):
             return str(net)
     return ""
+
+
+def option_code(option: str) -> str:
+    """The option a DHCP option item sets: "3" for both ``3,10.0.10.1`` and ``option:router,10.0.10.1``."""
+    code = option.split(",", 1)[0].removeprefix("option:")
+    return str(int(code)) if code.isdigit() else OPTION_NAMES.get(code, code)
+
+
+def _ipv4(value: str) -> ipaddress.IPv4Address | None:
+    try:
+        return ipaddress.IPv4Address(value)
+    except ValueError:
+        return None
+
+
+def validate_dhcp(
+    form: Mapping, net: ipaddress.IPv4Network | None, inherited: Mapping | None = None
+) -> tuple[dict, list[Problem]]:
+    """The ``DHCP_FIELDS`` of a reservation or of a subnet, normalised. ``net``: the subnet, which the gateway
+    must be in, when known. ``inherited``: the subnet's own values, when checking a host."""
+    v = {k: str(form.get(k, "") or "").strip() for k in DHCP_FIELDS}
+    p: list[Problem] = []
+    lease = v["dhcp_lease"] = v["dhcp_lease"].lower()
+    m = LEASE_RE.fullmatch(lease)
+    if lease and not m:
+        p.append(Problem("dhcp_lease", "Enter a lease time such as 45m, 12h, 7d or infinite."))
+    elif lease and m.group(1) and int(m.group(1)) * LEASE_UNIT[m.group(2)] < MIN_LEASE:
+        p.append(Problem("dhcp_lease", "The router gives a lease of at least 2 minutes.", "Use 2m", "2m"))
+
+    if v["dhcp_gateway"]:
+        gw = _ipv4(v["dhcp_gateway"])
+        if gw is None:
+            p.append(Problem("dhcp_gateway", f"{v['dhcp_gateway']} is not an IPv4 address."))
+        elif net is not None and (gw not in net or gw in (net.network_address, net.broadcast_address)):
+            p.append(Problem("dhcp_gateway", f"The gateway must be an address in {net}, where the device is."))
+        else:
+            v["dhcp_gateway"] = str(gw)
+
+    dns = list(dict.fromkeys(x for x in re.split(r"[\s,]+", v["dhcp_dns"]) if x))
+    bad = next((x for x in dns if _ipv4(x) is None), None)
+    if bad is not None:
+        p.append(Problem("dhcp_dns", f"{bad} is not an IPv4 address."))
+    elif len(dns) > MAX_DNS:
+        p.append(Problem("dhcp_dns", f"Give at most {MAX_DNS} DNS servers."))
+    else:
+        v["dhcp_dns"] = ",".join(str(ipaddress.IPv4Address(x)) for x in dns)
+
+    if v["dhcp_boot"] and not BOOT_RE.fullmatch(v["dhcp_boot"]):
+        msg = "Use letters, digits and . _ - / : in the boot file name, up to 127 characters, no spaces."
+        p.append(Problem("dhcp_boot", msg))
+    if v["dhcp_server"]:
+        server = _ipv4(v["dhcp_server"])
+        if server is None:
+            p.append(Problem("dhcp_server", f"{v['dhcp_server']} is not an IPv4 address."))
+        else:
+            v["dhcp_server"] = str(server)
+        if not (v["dhcp_boot"] or (inherited or {}).get("dhcp_boot")):
+            p.append(Problem("dhcp_boot", "Give the file the boot server hands out, such as pxelinux.0."))
+
+    items = v["dhcp_options"].split()
+    seen: set[str] = set()
+    for o in items:
+        code = option_code(o) if OPTION_RE.fullmatch(o) else ""
+        if not code or (code.isdigit() and not 1 <= int(code) <= 254):
+            msg = f"“{o}” is not a DHCP option. Write its number or option:name, a comma and the value"
+            msg += ", such as 42,10.0.10.1."
+            p.append(Problem("dhcp_options", msg))
+        elif code == "51":
+            p.append(Problem("dhcp_options", "Set the lease time in its own field."))
+        elif code in OPTION_FIELD and v[OPTION_FIELD[code][0]]:
+            p.append(Problem("dhcp_options", f"Option {code} is the {OPTION_FIELD[code][1]} field. Set it there."))
+        elif code in seen:
+            p.append(Problem("dhcp_options", f"Option {code} is given twice."))
+        seen.add(code)
+    if len(items) > MAX_OPTIONS:
+        p.append(Problem("dhcp_options", f"Give at most {MAX_OPTIONS} options."))
+    v["dhcp_options"] = "\n".join(items)
+    return v, p
 
 
 def system_addresses(subnet: Mapping) -> dict[int, str]:
@@ -286,6 +377,9 @@ def validate_subnet(form: Mapping, others: list[Mapping], hosts: list[Mapping] =
             p.append(Problem("vlan", "A VLAN ID is a number from 1 to 4094."))
 
     p += _validate_ipv6(v, others, hosts)
+    dhcp, dhcp_problems = validate_dhcp(form, net)
+    v.update(dhcp)
+    p += dhcp_problems
 
     def address(field: str, label: str) -> ipaddress.IPv4Address | None:
         try:
@@ -458,6 +552,11 @@ def validate_host(form: Mapping, subnets: Mapping[int, Mapping], others: list[Ma
 
     if v["ipv6"] and subnet is not None:
         p += _validate_host_ipv6(v, subnet, others)
+
+    # Only a reservation gets its address, and so its options, from the router's DHCP.
+    dhcp, dhcp_problems = validate_dhcp(form, network(subnet) if subnet else None, subnet)
+    v.update(dhcp if v["type"] == "reservation" else dict.fromkeys(DHCP_FIELDS, ""))
+    p += dhcp_problems if v["type"] == "reservation" else []
 
     if v["mac"]:
         mac = normalize_mac(v["mac"])

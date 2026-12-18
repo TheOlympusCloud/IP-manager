@@ -1,0 +1,26 @@
+{# The DHCP options of a reservation (for_host) or the defaults of a subnet's reservations. #}
+{% from "_macros.html" import problems_for, invalid %}
+{% set dhcp = namespace(open=false) %}
+{% for k in ["dhcp_lease", "dhcp_gateway", "dhcp_dns", "dhcp_boot", "dhcp_server", "dhcp_options"] if form.get(k) or k in problems %}{% set dhcp.open = true %}{% endfor %}
+<details class="drawer-group"{% if for_host %} data-for-type="reservation"{% if (form.type or 'static') != 'reservation' %} hidden{% endif %}{% endif %}{% if dhcp.open %} open{% endif %}>
+  <summary>DHCP options <span class="opt">optional</span></summary>
+  <div class="drawer-group-body">
+    <p class="hint">{% if for_host %}Sent to this device only. An empty field takes the subnet's default, and an empty default leaves it to the router.{% else %}Defaults for the reservations in this subnet; a host can set its own. The router's pool settings are not changed.{% endif %}</p>
+    <div class="field-row">
+      <div class="field"><label for="dl">Lease time</label><input class="input mono" id="dl" name="dhcp_lease" value="{{ form.dhcp_lease or '' }}" placeholder="e.g. 12h" autocomplete="off"{{ invalid(problems, 'dhcp_lease') }}>
+        <span class="hint">Such as 45m, 7d or infinite.</span>{{ problems_for(problems, 'dhcp_lease') }}</div>
+      <div class="field"><label for="dg">Gateway</label><input class="input mono" id="dg" name="dhcp_gateway" value="{{ form.dhcp_gateway or '' }}" autocomplete="off" inputmode="decimal"{{ invalid(problems, 'dhcp_gateway') }}>
+        <span class="hint">Instead of the router.</span>{{ problems_for(problems, 'dhcp_gateway') }}</div>
+    </div>
+    <div class="field"><label for="dd">DNS servers</label><input class="input mono" id="dd" name="dhcp_dns" value="{{ (form.dhcp_dns or '')|replace(',', ', ') }}" placeholder="e.g. 10.0.10.53, 1.1.1.1" autocomplete="off"{{ invalid(problems, 'dhcp_dns') }}>
+      <span class="hint">Up to 4, comma separated, instead of the router.</span>{{ problems_for(problems, 'dhcp_dns') }}</div>
+    <div class="field-row">
+      <div class="field"><label for="db">Boot file</label><input class="input mono" id="db" name="dhcp_boot" value="{{ form.dhcp_boot or '' }}" placeholder="e.g. pxelinux.0" autocomplete="off"{{ invalid(problems, 'dhcp_boot') }}>
+        <span class="hint">For network boot (PXE).</span>{{ problems_for(problems, 'dhcp_boot') }}</div>
+      <div class="field"><label for="dsv">Boot server</label><input class="input mono" id="dsv" name="dhcp_server" value="{{ form.dhcp_server or '' }}" placeholder="the router" autocomplete="off" inputmode="decimal"{{ invalid(problems, 'dhcp_server') }}>
+        <span class="hint">The TFTP server with the file.</span>{{ problems_for(problems, 'dhcp_server') }}</div>
+    </div>
+    <div class="field"><label for="do">Other options</label><textarea class="textarea mono" id="do" name="dhcp_options" placeholder="e.g. 42,10.0.10.1" spellcheck="false"{{ invalid(problems, 'dhcp_options') }}>{{ form.dhcp_options or '' }}</textarea>
+      <span class="hint">One per line, as dnsmasq takes them: the option's number or <span class="mono">option:</span>name, a comma and the value.</span>{{ problems_for(problems, 'dhcp_options') }}</div>
+  </div>
+</details>

@@ -217,6 +217,7 @@
   function macHint() {
     var opt = $("[data-mac-opt]", form);
     opt.textContent = form.elements.type.value === "reservation" ? "required for a reservation" : "optional for static";
+    $$("[data-for-type]", form).forEach(function (el) { el.hidden = el.dataset.forType !== form.elements.type.value; });
   }
 
   form.addEventListener("input", function (e) { if (e.target.name) { touched[e.target.name] = true; check(); } });

@@ -157,7 +157,7 @@ a.fact:hover .fact-value { color: var(--color-accent); }
 /* ---------- forms ---------- */
 .field { display: flex; flex-direction: column; gap: 6px; }
 .field > label, .label { font-size: var(--text-sm); font-weight: var(--weight-medium); }
-.field .opt { margin-left: 4px; font-weight: var(--weight-regular); color: var(--color-text-subtle); }
+.field .opt, .drawer-group .opt { margin-left: 4px; font-weight: var(--weight-regular); color: var(--color-text-subtle); }
 .field .locked { margin-left: 6px; }
 .input, .select, .textarea {
   width: 100%; height: var(--control-height); padding: 0 var(--space-3);
@@ -567,6 +567,9 @@ a.ipcell.is-system { pointer-events: none; }
 .chip select, .chip input { appearance: none; border: 0; padding: 0; background: none; font: inherit; font-weight: var(--weight-semibold); color: inherit; cursor: pointer; }
 .drawer > form { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .drawer > form + form { flex: none; }  /* the delete form: only its button, in the first form, shows */
+.drawer-group { border-top: 1px solid var(--color-border); padding-top: var(--space-4); }
+.drawer-group summary { width: max-content; cursor: pointer; font-size: var(--text-sm); font-weight: var(--weight-medium); }
+.drawer-group-body { display: flex; flex-direction: column; gap: var(--space-5); margin-top: var(--space-4); }
 .account { position: relative; }
 .account summary { list-style: none; }
 .account summary::-webkit-details-marker { display: none; }

@@ -210,6 +210,22 @@ MIGRATIONS = [
         last_heard TEXT NOT NULL
     );
     """,
+    # What a reservation gets from DHCP besides its address (see docs/dhcp-options.md). A subnet's values are
+    # the defaults of its reservations. The options are one per line, as dnsmasq takes them (42,10.0.10.1).
+    """
+    ALTER TABLE subnets ADD COLUMN dhcp_lease TEXT NOT NULL DEFAULT '';
+    ALTER TABLE subnets ADD COLUMN dhcp_gateway TEXT NOT NULL DEFAULT '';
+    ALTER TABLE subnets ADD COLUMN dhcp_dns TEXT NOT NULL DEFAULT '';
+    ALTER TABLE subnets ADD COLUMN dhcp_boot TEXT NOT NULL DEFAULT '';
+    ALTER TABLE subnets ADD COLUMN dhcp_server TEXT NOT NULL DEFAULT '';
+    ALTER TABLE subnets ADD COLUMN dhcp_options TEXT NOT NULL DEFAULT '';
+    ALTER TABLE hosts ADD COLUMN dhcp_lease TEXT NOT NULL DEFAULT '';
+    ALTER TABLE hosts ADD COLUMN dhcp_gateway TEXT NOT NULL DEFAULT '';
+    ALTER TABLE hosts ADD COLUMN dhcp_dns TEXT NOT NULL DEFAULT '';
+    ALTER TABLE hosts ADD COLUMN dhcp_boot TEXT NOT NULL DEFAULT '';
+    ALTER TABLE hosts ADD COLUMN dhcp_server TEXT NOT NULL DEFAULT '';
+    ALTER TABLE hosts ADD COLUMN dhcp_options TEXT NOT NULL DEFAULT '';
+    """,
 ]
 
 

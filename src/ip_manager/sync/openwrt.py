@@ -7,6 +7,9 @@ or over ubus (rpcd's JSON-RPC, with a limited login) by ``OpenWrtUbusAdapter``.
 - A DNS alias becomes ``config cname`` (cname, target): a CNAME to the host's FQDN.
 - A host's IPv6 address becomes a second ``config domain`` (name, ip), an AAAA record, and a
   reservation's IPv6 interface ID its ``hostid``, which odhcpd uses for the DHCPv6 address.
+- A reservation's lease time is its ``leasetime``. Its DHCP options are a ``dhcp_option`` list, sent to
+  it alone through the dnsmasq tag in its ``networkid``, and its network boot is a ``config boot``
+  (``<id>_PXE``) for that tag: the boot file and the next server, which no DHCP option can set.
 - IP Manager owns the named sections whose id starts with ``ipm_`` and replaces
   them as a set. Every other section is left alone.
 
@@ -82,6 +85,17 @@ WG_CMD = (
 )
 WG_KEY = re.compile(r"[A-Za-z0-9+/]{42}[AEIMQUYcgkosw480]=")
 NEEDS_WG = "The router has no wg command. Install wireguard-tools under System › Software."
+BOOT = "_PXE"  # a reservation's boot section is its id plus this; no hostname has capitals
+LISTS = {"dhcp_option"}  # list options: one value per line
+NO_ETHERWAKE = "----no-etherwake----"
+NEEDS_ETHERWAKE = "The router has no etherwake. Install the etherwake package under System › Software."
+
+
+def etherwake_cmd(device: str, mac: str) -> str:
+    return (
+        f"if command -v etherwake >/dev/null; then etherwake -i {shlex.quote(device)} {shlex.quote(mac)}; "
+        f"else echo {NO_ETHERWAKE}; fi"
+    )
 
 
 def traffic_cmd(wan: str) -> str:
@@ -99,7 +113,7 @@ def traffic_cmd(wan: str) -> str:
 RECENT = {"REACHABLE", "DELAY", "PROBE"}
 
 _LINE = re.compile(r"^([a-z0-9_]+)\.([A-Za-z0-9_]+)(?:\.([A-Za-z0-9_]+))?=(.*)$")
-_SAFE = re.compile(r"^[A-Za-z0-9_.:-]*$")
+_SAFE = re.compile(r"^[A-Za-z0-9_.:,/-]*$")
 
 
 def section_id(entry: Entry) -> str:
@@ -129,7 +143,13 @@ def _first(value) -> str:
     return (value or "").split()[0] if value else ""
 
 
-def to_entry(section: dict) -> Entry | None:
+def _list(value) -> list[str]:
+    """A list option as ``parse_show`` or ubus give it: a string when it has one value."""
+    return value if isinstance(value, list) else [value] if value else []
+
+
+def to_entry(section: dict, boot: dict | None = None) -> Entry | None:
+    """The entry of a section; ``boot`` is a reservation's boot section, if it has one."""
     if section.get(".type") == "cname":
         return Entry("cname", _first(section.get("cname")), "", target=_first(section.get("target")))
     kind = {"host": "reservation", "domain": "dns"}.get(section.get(".type"))
@@ -138,8 +158,19 @@ def to_entry(section: dict) -> Entry | None:
     ip = _first(section.get("ip"))
     if kind == "dns" and ":" in ip:
         kind = "dns6"
-    hostid = _first(section.get("hostid")).lower() if kind == "reservation" else ""
-    return Entry(kind, _first(section.get("name")), ip, _first(section.get("mac")).lower(), hostid=hostid)
+    if kind != "reservation":
+        return Entry(kind, _first(section.get("name")), ip, _first(section.get("mac")).lower())
+    file, server = _first((boot or {}).get("filename")), _first((boot or {}).get("serveraddress"))
+    return Entry(
+        kind,
+        _first(section.get("name")),
+        ip,
+        _first(section.get("mac")).lower(),
+        hostid=_first(section.get("hostid")).lower(),
+        leasetime=_first(section.get("leasetime")),
+        options=" ".join(_list(section.get("dhcp_option"))),
+        boot=f"{file},{server}" if file and server else file,
+    )
 
 
 def _ipv4(value: str) -> bool:
@@ -241,6 +272,20 @@ def parse_prefixes(text: str) -> dict[str, str]:
     except (ValueError, KeyError, TypeError, AttributeError) as e:
         raise AdapterError(f"The router did not list its interfaces as expected: {text.strip()[:300]}") from e
     return out
+
+
+def wake_device(text: str, ip: str) -> str:
+    """From ``ubus call network.interface dump``: the network device of the interface whose IPv4 network
+    ``ip`` is in, where a magic packet for it has to go out; "" when it is in none."""
+    a = ipaddress.IPv4Address(ip)
+    try:
+        for i in json.loads(text)["interface"]:
+            for n in i.get("ipv4-address") or []:
+                if a in ipaddress.IPv4Network((n["address"], int(n["mask"])), strict=False):
+                    return str(i.get("l3_device") or i.get("device") or "")
+    except (ValueError, KeyError, TypeError, AttributeError) as e:
+        raise AdapterError(f"The router did not list its interfaces as expected: {text.strip()[:300]}") from e
+    return ""
 
 
 def parse_nlbw(text: str) -> list[Counter]:
@@ -345,9 +390,8 @@ def _json(text: str) -> dict:
         raise AdapterError(f"Unexpected answer from the router: {text.strip()[:300]}") from e
 
 
-def _checked(e: Entry) -> list[tuple[str, str]]:
-    """The entry's UCI options. Refuses a value that a uci batch or the config file could read differently."""
-    opts = _options(e)
+def _checked(opts: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    """Refuses a value that a uci batch, the config file or dnsmasq's start script could read differently."""
     for _, v in opts:
         if not _SAFE.match(v):
             raise AdapterError(f"Refusing to write unexpected characters to the router: {v!r}")
@@ -357,10 +401,21 @@ def _checked(e: Entry) -> list[tuple[str, str]]:
 def _options(e: Entry) -> list[tuple[str, str]]:
     if e.kind == "reservation":
         opts = [("name", e.name), ("mac", e.mac), ("ip", e.ip), ("dns", "1")]
-        return opts + [("hostid", e.hostid)] if e.hostid else opts
+        opts += [("hostid", e.hostid)] if e.hostid else []
+        opts += [("leasetime", e.leasetime)] if e.leasetime else []
+        if e.options or e.boot:  # dnsmasq tags the host with its own section id, for its options and boot
+            opts += [("networkid", section_id(e)), *(("dhcp_option", o) for o in e.options.split())]
+        return opts
     if e.kind == "cname":
         return [("cname", e.name), ("target", e.target)]
     return [("name", e.name), ("ip", e.ip)]
+
+
+def _boot_options(e: Entry) -> list[tuple[str, str]]:
+    file, _, server = e.boot.partition(",")
+    opts = [("networkid", section_id(e)), ("filename", file)]
+    # dnsmasq's start script skips a server address without a server name, which goes in the BOOTP sname field.
+    return opts + [("servername", server), ("serveraddress", server)] if server else opts
 
 
 def _type(e: Entry) -> str:
@@ -370,15 +425,27 @@ def _type(e: Entry) -> str:
 Write = tuple[str, str, list[tuple[str, str]]]  # section id, type, options
 
 
+def sections(e: Entry) -> list[Write]:
+    """The sections an entry needs on the router: one, and a boot section for a reservation that boots."""
+    out = [(section_id(e), _type(e), _options(e))]
+    if e.kind == "reservation" and e.boot:
+        out.append((section_id(e) + BOOT, "boot", _boot_options(e)))
+    return out
+
+
+def _by_id(entries: list[Entry]) -> dict[str, Entry]:
+    return {sid: e for e in entries for sid, _, _ in sections(e)}
+
+
 def plan(state: RouterState, desired: list[Entry], remove: list[str]) -> tuple[list[str], list[Write], int]:
     """The section ids to delete, the sections to write, and how many sections that touches."""
     # The router's own ids: a managed section edited in LuCI may no longer match its name.
-    cur = dict(state.managed) or {section_id(e): e for e in state.entries}
-    want = {section_id(e): e for e in desired}
+    cur = dict(state.managed) or _by_id(state.entries)
+    want = _by_id(desired)
     touched = len(remove) + sum(cur.get(s) != want.get(s) for s in cur.keys() | want.keys())
     deletes = [sid for sid, e in sorted(cur.items()) if want.get(sid) != e] + list(remove)
-    writes = [(sid, _type(e), _checked(e)) for sid, e in sorted(want.items()) if cur.get(sid) != e]
-    return deletes, writes, touched
+    writes = [(sid, kind, _checked(opts)) for e in desired for sid, kind, opts in sections(e) if cur.get(sid) != e]
+    return deletes, sorted(writes), touched
 
 
 def batch(state: RouterState, desired: list[Entry], remove: list[str], commit: bool) -> tuple[str, int]:
@@ -387,7 +454,7 @@ def batch(state: RouterState, desired: list[Entry], remove: list[str], commit: b
     lines = [f"delete dhcp.{sid}" for sid in deletes]
     for sid, kind, opts in writes:
         lines.append(f"set dhcp.{sid}={kind}")
-        lines += [f"set dhcp.{sid}.{k}='{v}'" for k, v in opts]
+        lines += [f"{'add_list' if k in LISTS else 'set'} dhcp.{sid}.{k}='{v}'" for k, v in opts]
     if commit:
         lines.append("commit dhcp")
     return "\n".join(lines) + "\n", touched
@@ -406,14 +473,21 @@ class OpenWrtAdapter(RouterAdapter):
         return self.t.run(TEST_CMD).strip().splitlines()[0]
 
     def read(self) -> RouterState:
-        pending, sections, raw = self._read()
+        pending, found, raw = self._read()
         managed, foreign = [], []
-        for sid, section in sections.items():
-            e = to_entry(section)
+        boots = [sid for sid in found if sid.startswith(PREFIX) and sid.endswith(BOOT)]
+        for sid, section in found.items():
+            if sid in boots:
+                continue
+            e = to_entry(section, found.get(sid + BOOT) if sid.startswith(PREFIX) else None)
             if e is None:
                 continue
             (managed if sid.startswith(PREFIX) else foreign).append((sid, e))
-        return RouterState(sorted(e for _, e in managed), foreign, raw, pending, managed)
+        entries = sorted(e for _, e in managed)
+        # A boot section is rewritten or deleted with its reservation; one without it is deleted.
+        owner = dict(managed)
+        managed += [(sid, owner.get(sid[: -len(BOOT)]) or Entry("boot", sid, "")) for sid in boots]
+        return RouterState(entries, foreign, raw, pending, managed)
 
     def leases(self) -> Leases:
         parts = self._leases_raw()
@@ -429,7 +503,7 @@ class OpenWrtAdapter(RouterAdapter):
         return got
 
     def prefixes(self) -> dict[str, str]:
-        return parse_prefixes(self.t.run(PREFIXES_CMD))
+        return parse_prefixes(self._interfaces())
 
     def traffic(self) -> Traffic:
         if not WAN_NAME.fullmatch(self.wan):  # checked here, so a bad name cannot stop the sync
@@ -450,11 +524,21 @@ class OpenWrtAdapter(RouterAdapter):
     def wireguard(self) -> list[Peer]:
         return parse_peers(*self._wireguard_raw())
 
+    def wake(self, mac: str, ip: str) -> str:
+        device = wake_device(self._interfaces(), ip)
+        if not device:
+            raise AdapterError(f"{ip} is in none of the router's networks, so it cannot send the packet there.")
+        if not WAN_NAME.fullmatch(device) or not normalize_mac(mac):  # the same rule as any interface name
+            raise AdapterError(f"Refusing to run etherwake with {device!r} and {mac!r}")
+        self._etherwake(device, normalize_mac(mac))
+        return f"Sent by the router on {device}"
+
     def render(self, entries: list[Entry]) -> str:
         blocks = []
         for e in sorted(entries, key=section_id):
-            opts = "".join(f"\toption {k} '{v}'\n" for k, v in _options(e))
-            blocks.append(f"config {_type(e)} '{section_id(e)}'\n{opts}")
+            for sid, kind, opts in sections(e):
+                lines = "".join(f"\t{'list' if k in LISTS else 'option'} {k} '{v}'\n" for k, v in opts)
+                blocks.append(f"config {kind} '{sid}'\n{lines}")
         return "\n".join(blocks)
 
     def apply(self, state: RouterState, desired: list[Entry], remove: list[str], dry_run: bool) -> list[str]:
@@ -552,6 +636,14 @@ class OpenWrtAdapter(RouterAdapter):
             raise Unsupported(NEEDS_WG)
         return wg, peer_names(parse_show(names, "network"))
 
+    def _interfaces(self) -> str:
+        """``ubus call network.interface dump``, as JSON text."""
+        return self.t.run(PREFIXES_CMD)
+
+    def _etherwake(self, device: str, mac: str) -> None:
+        if self.t.run(etherwake_cmd(device, mac)).startswith(NO_ETHERWAKE):
+            raise Unsupported(NEEDS_ETHERWAKE)
+
 
 NEEDS_IWINFO = "The router lists no Wi-Fi on ubus. Install rpcd-mod-iwinfo under System › Software."
 MISSING = object()  # what _call returns for a missing object, file or command when asked to
@@ -616,9 +708,6 @@ class OpenWrtUbusAdapter(OpenWrtAdapter):
         release = board.get("release") or {}
         return str(release.get("description") or board.get("model") or "OpenWrt")
 
-    def prefixes(self) -> dict[str, str]:
-        return parse_prefixes(json.dumps(self._call("network.interface", "dump")))
-
     def _read(self) -> tuple[bool, dict[str, dict], str]:
         sections = self._dhcp()
         return self._pending(), sections, self._file(self.config_path)
@@ -629,7 +718,13 @@ class OpenWrtUbusAdapter(OpenWrtAdapter):
         for sid in deletes:
             self._call("uci", "delete", {"config": "dhcp", "section": sid})
         for sid, kind, opts in writes:
-            self._call("uci", "add", {"config": "dhcp", "type": kind, "name": sid, "values": dict(opts)})
+            values: dict = {}
+            for k, v in opts:
+                if k in LISTS:  # a list option is an array
+                    values.setdefault(k, []).append(v)
+                else:
+                    values[k] = v
+            self._call("uci", "add", {"config": "dhcp", "type": kind, "name": sid, "values": values})
         if self.t.session != session:  # the transport signed in again: what was staged before is gone
             raise AdapterError("The router's rpcd restarted while the changes were staged. Nothing was committed.")
         if commit:
@@ -674,6 +769,13 @@ class OpenWrtUbusAdapter(OpenWrtAdapter):
             d: (self._call("iwinfo", "info", {"device": d}), self._call("iwinfo", "assoclist", {"device": d}))
             for d in got.get("devices") or []
         }
+
+    def _interfaces(self) -> str:
+        return json.dumps(self._call("network.interface", "dump"))
+
+    def _etherwake(self, device: str, mac: str) -> None:
+        if self._exec("/usr/bin/etherwake", "-i", device, mac, missing=NO_ETHERWAKE) == NO_ETHERWAKE:
+            raise Unsupported(NEEDS_ETHERWAKE)
 
     def _wireguard_raw(self) -> tuple[str, dict[str, str]]:
         # No names over ubus: they sit in /etc/config/network next to the private keys, and an ACL
