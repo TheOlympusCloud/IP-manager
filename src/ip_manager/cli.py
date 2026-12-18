@@ -8,7 +8,7 @@ import logging
 import sys
 from pathlib import Path
 
-from . import __version__, auth, db, export, inbox, netbox, sources, telemetry
+from . import __version__, auth, db, devices, export, inbox, netbox, sources, telemetry
 from .config import Config
 from .inventory import Inventory
 from .sources import SourceError
@@ -58,6 +58,10 @@ def main(argv: list[str] | None = None) -> int:
 
     sub.add_parser("export", help="print the YAML export")
 
+    p = sub.add_parser("update-oui", help="refresh the MAC vendor list from the IEEE registry")
+    p.add_argument("sources", nargs="*", help="IEEE registry CSV files or URLs (default: MA-L, MA-M and MA-S)")
+    p.add_argument("--output", type=Path, help="file to write (default: oui_file, which is <data_dir>/oui.tsv)")
+
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     config = Config.load(args.config)
@@ -77,6 +81,15 @@ def main(argv: list[str] | None = None) -> int:
             threads=8,
             ident="ip-manager",
         )
+        return 0
+
+    if args.cmd == "update-oui":
+        out = args.output or config.data_path("oui_file", "oui.tsv")
+        try:
+            n = devices.update(args.sources or list(devices.IEEE_CSV), out)
+        except (OSError, ValueError) as e:
+            raise SystemExit(f"The vendor list was not updated: {e}") from e
+        print(f"Wrote {n} vendor prefixes to {out}")
         return 0
 
     con = db.connect(config.database)

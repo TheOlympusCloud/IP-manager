@@ -368,8 +368,29 @@ def test_a_guest_whose_node_is_down_keeps_its_link(con, servers):
     assert host(con, "app")["missing_since"] is None and pending(con) == []
 
 
+def test_pending_devices_get_a_vendor_and_a_type_tag(con, servers):
+    esp = Device("24:0a:c4:00:00:05", "24:0a:c4:00:00:05", "10.0.10.30", "", dhcp=True)
+    Inbox(con).record("lease", Report([PHONE, esp]))
+    Inbox(con).record("proxmox", Report([WIKI]))
+    rows = {d["mac"]: d for d in pending(con)}
+    assert (rows[esp.mac]["vendor"], rows[esp.mac]["kind"], rows[esp.mac]["suggestion"]["tags"]) == (
+        "Espressif Inc.",
+        "iot",
+        "iot",
+    )
+    assert (rows[PHONE.mac]["vendor"], rows[PHONE.mac]["kind"]) == ("", "phone")  # a private MAC has no vendor
+    assert rows[WIKI.mac]["kind"] == "lxc" and rows[WIKI.mac]["vendor"].startswith("Proxmox")
+
+
 def test_the_suggested_hostname_avoids_aliases(con, inv, servers):
     inv.save_host({"hostname": "nas", "subnet_id": servers["id"], "ip": "10.0.10.10", "aliases": "phone-kitchen"})
     Inbox(con).record("lease", Report([PHONE]))
     [d] = pending(con)
     assert d["suggestion"]["hostname"] == "phone-kitchen-2" and d["suggestion"]["ok"]
+
+
+def test_approve_keeps_the_tags(con, servers):
+    Inbox(con).record("lease", Report([PHONE]))
+    [d] = pending(con)
+    host, _ = Inbox(con).approve(d["id"], {**d["suggestion"], "tags": "phone, kitchen"})
+    assert host["tags"] == "phone,kitchen"

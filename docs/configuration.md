@@ -57,6 +57,7 @@ IP Manager reads its settings from four places. The first one that has a value w
 | `notify.history_days` | `IPM_NOTIFY_HISTORY_DAYS` | `30` | yes | Days to keep the notification history |
 | `notify.timeout` | `IPM_NOTIFY_TIMEOUT` | `10` | no | Seconds to wait for a channel to answer |
 | `notify.secret_dir` | `IPM_NOTIFY_SECRET_DIR` | `<data_dir>/notify` | no | Folder with one secret file per notification channel, named after the channel |
+| `oui_file` | `IPM_OUI_FILE` | `<data_dir>/oui.tsv` | no | MAC vendor list that `ip-manager update-oui` writes. While it does not exist, the list bundled with the app is used. See [devices](devices.md#mac-vendors) |
 | `git_export.enabled` | `IPM_GIT_EXPORT_ENABLED` | `false` | yes | Commit a YAML export after every change |
 | `git_export.path` | `IPM_GIT_EXPORT_PATH` | `<data_dir>/export` | yes | Local git repository; created if missing. Under the systemd unit only `data_dir` is writable: for a folder elsewhere, add it with `systemctl edit ip-manager` (`[Service]` then `ReadWritePaths=/that/folder`) |
 | `git_export.branch` | `IPM_GIT_EXPORT_BRANCH` | `main` | yes | Branch to commit to |

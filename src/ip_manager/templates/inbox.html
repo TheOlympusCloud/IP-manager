@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import icon, csrf, empty_art, problems_for, invalid %}
+{% from "_macros.html" import icon, csrf, empty_art, problems_for, invalid, private_mac_note %}
 {% set active = "inbox" %}
 {% block title %}Inbox{% endblock %}
 {% macro scan_button(label, source="", with_icon=False) -%}
@@ -31,14 +31,18 @@
   <div>
     <div class="inbox-title">{{ d.name or "Unknown device" }}
       {%- if s.duplicate %} <span class="badge-soft badge badge-warn">Possible duplicate</span>
-      {%- elif d.label %} <span class="badge-soft badge badge-neutral">{{ d.label }}</span>{% endif %}</div>
+      {%- elif d.label %} <span class="badge-soft badge badge-neutral">{{ d.label }}</span>
+      {%- elif d.kind %} <span class="badge-soft badge badge-neutral" title="A guess from its name and vendor">{{ types[d.kind] }}</span>{% endif %}
+      {%- if private_mac(d.mac, d.source) %} <span class="badge-soft badge badge-warn">Private MAC</span>{% endif %}</div>
     <div class="inbox-meta">
       {% if d.mac %}<span class="mono">{{ d.mac }}</span>{% endif %}
+      {% if d.vendor %}<span>{{ d.vendor }}</span>{% endif %}
       {% if d.ip %}<span>{{ "Guest reports" if d.source == "proxmox" and not d.dhcp else "Has" }} <span class="mono">{{ d.ip }}</span>{% if d.in_pool %} from the {{ d.subnet.name }} pool{% elif d.subnet %} in {{ d.subnet.name }}{% endif %}</span>{% endif %}
       <span>First seen {{ d.first_seen|ago }}</span></div>
     {% if s.ok and not s.duplicate and edit != d.id %}
-    <div class="inbox-meta"><span>Will be saved as <b style="color:var(--color-text)">{{ s.hostname }}</b> · <span class="mono">{{ s.ip }}</span> · {{ "reservation" if s.type == "reservation" else "static" }}</span></div>
+    <div class="inbox-meta"><span>Will be saved as <b style="color:var(--color-text)">{{ s.hostname }}</b> · <span class="mono">{{ s.ip }}</span> · {{ "reservation" if s.type == "reservation" else "static" }}{% if s.tags %} · <span class="tag">{{ s.tags }}</span>{% endif %}</span></div>
     {% endif %}
+    {% if private_mac(d.mac, d.source) %}<div style="margin-top:var(--space-2)">{{ private_mac_note("Then reconnect it: it shows up here again with its real MAC. Add that one, and ignore this one.") }}</div>{% endif %}
   </div>
   <div class="row inbox-actions">
   {% if can_edit and edit != d.id and merge != d.id %}
@@ -51,7 +55,7 @@
     <a class="btn btn-sm" href="{{ url_for('inbox.page', edit=d.id) }}#d{{ d.id }}">Edit</a>
     {% if s.ok %}
     <form method="post" action="{{ url_for('inbox.approve', discovery_id=d.id) }}">{{ csrf() }}
-      {%- for k in ("hostname", "subnet_id", "ip", "type") %}<input type="hidden" name="{{ k }}" value="{{ s[k] }}">{% endfor -%}
+      {%- for k in ("hostname", "subnet_id", "ip", "type", "tags") %}<input type="hidden" name="{{ k }}" value="{{ s[k] }}">{% endfor -%}
       <button class="btn btn-sm btn-primary" type="submit">Approve</button></form>
     {% else %}
     <a class="btn btn-sm btn-primary" href="{{ url_for('inbox.page', edit=d.id) }}#d{{ d.id }}">Approve…</a>
@@ -73,6 +77,8 @@
       <select class="select" id="t{{ d.id }}" name="type">
         <option value="reservation"{% if f.type == "reservation" %} selected{% endif %}{% if not d.mac %} disabled{% endif %}>Reservation</option>
         <option value="static"{% if f.type == "static" %} selected{% endif %}>Static</option></select></div>
+    <div class="field wide"><label for="g{{ d.id }}">Tags <span class="opt">optional, comma separated{% if d.kind %}; {{ d.kind }} is a guess{% endif %}</span></label>
+      <input class="input" id="g{{ d.id }}" name="tags" value="{{ (f.tags or '')|replace(',', ', ') }}" autocomplete="off"></div>
     {% if problems.type or problems.mac %}<div class="wide">{{ problems_for(problems, 'type') }}{{ problems_for(problems, 'mac') }}</div>{% endif %}
     <div class="row"><a class="btn" href="{{ url_for('inbox.page') }}">Cancel</a><button class="btn btn-primary" type="submit">Approve</button></div>
   </form>

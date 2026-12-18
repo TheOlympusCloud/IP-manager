@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import icon, type_badge, source, chart, traffic_note, amount %}
+{% from "_macros.html" import icon, type_badge, source, chart, traffic_note, amount, private_mac_note %}
 {% set active = "hosts" %}
 {% block title %}{{ host.hostname }}{% endblock %}
 {% block main %}
@@ -9,12 +9,15 @@
   {% if can_edit %}<div class="row"><a class="btn" href="{{ url_for('inventory.host_edit', host_id=host.id) }}">{{ icon('edit') }}Edit</a></div>{% endif %}</div>
 <dl class="kv-inline">
   <div><dt>IP</dt><dd class="mono">{{ host.ip }}</dd></div><div><dt>MAC</dt><dd class="mono">{{ host.mac or "—" }}</dd></div>
+  {% set private = private_mac(host.mac, host.source) %}
+  <div><dt>Vendor</dt><dd>{% if private %}<span class="badge-soft badge badge-warn">Private MAC</span>{% else %}{{ host.mac|vendor or "—" }}{% endif %}</dd></div>
   <div><dt>Type</dt><dd>{{ type_badge(host.type) }}</dd></div>
   <div><dt>Subnet</dt><dd><a href="{{ url_for('inventory.subnet_detail', subnet_id=host.subnet_id) }}">{{ host.subnet_name }}</a></dd></div>
   <div><dt>Source</dt><dd>{{ source(host.source) }}</dd></div>
   <div><dt>Last seen</dt><dd>{% if host.online %}<span class="online"><i class="dot dot-ok"></i>Online</span>{% elif host.last_seen %}<span class="online muted"><i class="dot dot-off"></i>{{ host.last_seen|ago }}</span>{% else %}<span class="subtle">—</span>{% endif %}</dd></div>
   {% if host.aliases %}<div><dt>DNS aliases</dt><dd class="mono">{% for a in host.aliases.split(",") %}{{ a }}{% if domain %}.{{ domain }}{% endif %}{{ ", " if not loop.last }}{% endfor %}</dd></div>{% endif %}
 </dl>
+{% if private %}<div style="margin-top:var(--space-5)">{{ private_mac_note("Then reconnect it: it shows up in the inbox with its real MAC. Merge it into " ~ host.hostname ~ " to move the reservation to that MAC.") }}</div>{% endif %}
 
 <section class="section" style="margin-top:var(--space-8)">
   <div class="section-head"><h2>Traffic</h2>

@@ -71,6 +71,16 @@
 
 {% macro amount(n) %}{% set v = (n|bytes).split() %}{{ v[0] }} <small>{{ v[1] }}</small>{% endmacro %}
 
+{# A randomised MAC: what goes wrong with it, and how to give the network the device's real one. #}
+{% macro private_mac_note(after) -%}
+<div class="warn-text howto">{{ icon("alert", "icon-sm") }}<div><span>Private MAC address. Phones, tablets and laptops make one up per Wi-Fi network and may change it later, and then a reservation stops matching. For a virtual machine or container it is fine.</span>
+<details><summary>Use the device's real MAC</summary>
+<ul><li><b>iPhone, iPad</b>: Settings › Wi-Fi › ⓘ next to the network › Private Wi-Fi Address › Off.</li>
+<li><b>Android</b>: Settings › Network &amp; internet › Internet › ⚙ next to the network › Privacy › Use device MAC. On Samsung: Settings › Connections › Wi-Fi › ⚙ next to the network › MAC address type › Phone MAC.</li>
+<li><b>Windows, macOS</b>: the network's settings have a similar switch (Random hardware addresses, Private Wi-Fi address).</li></ul>
+<p>{{ after }}</p></details></div></div>
+{%- endmacro %}
+
 {% macro traffic_note(lead="Measured at the router") -%}
 <p class="note">{{ icon("info", "icon-sm") }}<span>{{ lead }}: only traffic to and from the internet is counted. Traffic between your own subnets, or between two devices in one subnet, is not.</span></p>
 {%- endmacro %}

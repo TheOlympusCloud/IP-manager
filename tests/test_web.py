@@ -405,3 +405,27 @@ def test_aliases_from_the_form_to_the_sync_page(client, inv, servers, router):
         headers={"X-CSRF-Token": client.token},
     )
     assert [p["message"] for p in r.get_json()["problems"]] == ["tv is already an alias of nas."]
+
+
+def test_vendor_and_private_mac_on_hosts(client, inv, servers):
+    for name, ip, mac in (("plug", "10.0.10.20", "24:0a:c4:00:00:05"), ("phone", "10.0.10.21", "16:1f:0c:cf:5f:79")):
+        inv.save_host({"hostname": name, "subnet_id": servers["id"], "ip": ip, "type": "reservation", "mac": mac})
+    inv.save_host(
+        {
+            "hostname": "vm",
+            "subnet_id": servers["id"],
+            "ip": "10.0.10.22",
+            "type": "reservation",
+            "mac": "16:00:00:00:00:01",
+        },
+        source="proxmox",
+    )
+    table = text(client.get("/hosts"))
+    assert "Espressif Inc." in table and table.count("Private MAC</span>") == 1  # not the Proxmox guest
+    found = text(client.get("/hosts?q=espressif"))
+    assert ">plug<" in found and ">phone<" not in found
+    hosts = {h["hostname"]: h["id"] for h in inv.hosts()}
+    assert "Espressif Inc." in text(client.get(f"/hosts/{hosts['plug']}"))
+    phone = text(client.get(f"/hosts/{hosts['phone']}"))
+    assert "Private MAC address" in phone and "Private Wi-Fi Address › Off" in phone and "Merge it into phone" in phone
+    assert "Private MAC address" not in text(client.get(f"/hosts/{hosts['vm']}"))

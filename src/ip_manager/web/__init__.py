@@ -28,7 +28,7 @@ from flask import (
 )
 from werkzeug.middleware.proxy_fix import ProxyFix
 
-from .. import auth
+from .. import auth, devices
 from .. import validation as val
 from ..config import Config
 from ..inbox import Inbox
@@ -103,6 +103,8 @@ def create_app(
     app.add_template_filter(_ago, "ago")
     app.add_template_filter(_when, "when")
     app.add_template_filter(traffic.fmt_bytes, "bytes")
+    app.add_template_filter(lambda mac: devices.vendor(mac, devices.oui_path(config)), "vendor")
+    app.jinja_env.globals["private_mac"] = devices.private
     for bp in [*BLUEPRINTS, *blueprints]:
         app.register_blueprint(bp)
 

@@ -203,3 +203,19 @@ def test_clearing_the_proxmox_address_turns_it_off(client, settings):
     client.post("/settings/sources", form)
     assert settings.get("proxmox.url") == ""
     assert "must start with https://" not in text(client.get("/settings"))
+
+
+def test_inbox_shows_vendor_type_guess_and_private_mac(client, con, servers, inv):
+    esp = Device("24:0a:c4:00:00:05", "24:0a:c4:00:00:05", "10.0.10.30", "", dhcp=True)
+    Inbox(con).record("lease", Report([PHONE, esp]))
+    page = text(client.get("/inbox"))
+    assert "Espressif Inc." in page and "IoT device" in page and "Phone</span>" in page
+    assert page.count("Private MAC</span>") == 1 and "Private Wi-Fi Address › Off" in page
+    assert '<input type="hidden" name="tags" value="iot">' in page  # one-click Approve keeps the guess
+    esp_id = next(d["id"] for d in Inbox(con).pending() if d["mac"] == esp.mac)
+    s = next(d["suggestion"] for d in Inbox(con).pending() if d["mac"] == esp.mac)
+    form = {k: s[k] for k in ("hostname", "subnet_id", "ip", "type", "tags")}
+    assert client.post(f"/inbox/{esp_id}/approve", form).status_code == 302
+    assert inv.hosts()[0]["tags"] == "iot"
+    form = text(client.get(f"/inbox?edit={first_id(con)}"))
+    assert 'name="tags" value="phone"' in form and "phone is a guess" in form

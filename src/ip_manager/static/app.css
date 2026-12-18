@@ -571,3 +571,9 @@ a.ipcell.is-system { pointer-events: none; }
 .segmented a:hover { text-decoration: none; color: var(--color-text); }
 .chart-table summary { width: max-content; cursor: pointer; color: var(--color-accent); font-size: var(--text-sm); }
 .chart-table .table-wrap { margin-top: var(--space-3); max-height: 360px; overflow: auto; }
+.clip { display: inline-block; max-width: 16ch; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
+.howto details { margin-top: var(--space-1); color: var(--color-text-muted); }
+.howto summary { width: max-content; cursor: pointer; color: var(--color-accent); }
+.howto ul { margin: var(--space-2) 0; padding-left: var(--space-5); }
+.howto li + li { margin-top: var(--space-1); }
+.howto p { margin: 0; }

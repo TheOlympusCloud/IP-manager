@@ -79,6 +79,10 @@ session_hours: 12
 # Settings page. Or put the token itself in IPM_API_TOKEN.
 # api_token_file: /etc/ip-manager/api-token
 
+# MAC vendor list written by `ip-manager update-oui`. Until that file exists, the list
+# bundled with the app is used.
+# oui_file: /var/lib/ip-manager/oui.tsv
+
 # --- Notifications [ui] --------------------------------------------------------
 # Channels (ntfy, Gotify, webhook, email) are added on the Settings page; their secrets come from
 # IPM_NOTIFY_<NAME>_SECRET or <secret_dir>/<name>. See docs/notifications.md.

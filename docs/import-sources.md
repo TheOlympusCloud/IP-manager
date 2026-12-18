@@ -16,7 +16,8 @@ Each pending device comes with a suggestion: a hostname (from the name the devic
 reports, or `device-` plus the end of its MAC), the subnet its address belongs to, an address, and a
 type. Its own address is kept when it is free and outside the DHCP pool; otherwise it gets the next
 free address. It becomes a DHCP reservation when it takes its address from DHCP or has to move, and
-static otherwise.
+static otherwise. It also shows the vendor of the device's MAC, and a guess at what the device is
+(phone, camera, IoT device…), which the suggestion adds as a tag. See [devices](devices.md).
 
 - **Approve** saves the suggestion as shown. **Edit** opens the fields first. The new host waits on
   the Sync page until you apply, like any other change.
@@ -64,8 +65,9 @@ reads, in one SSH call, the dnsmasq lease file (`/tmp/dhcp.leases`, or the file 
   and so can a device that is idle when the scans run. Most devices ask the router for DNS often
   enough to stay online.
 - Phones use a different random MAC per Wi-Fi network. Turn off the private address for your home
-  network on the phone before approving it, or the reservation stops matching (the form warns about
-  it). Guests' phones are best ignored.
+  network on the phone before approving it, or the reservation stops matching. The inbox marks such
+  devices *Private MAC* and says how ([details](devices.md#private-macs)). Guests' phones are best
+  ignored.
 
 ## Proxmox (`proxmox`)
 

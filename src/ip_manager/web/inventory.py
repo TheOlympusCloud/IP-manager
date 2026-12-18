@@ -9,11 +9,11 @@ import time
 
 from flask import Blueprint, Response, abort, flash, jsonify, redirect, render_template, request, url_for
 
-from .. import netbox, sources
+from .. import devices, netbox, sources
 from .. import telemetry as tm
 from .. import validation as val
 from ..inbox import Inbox
-from .common import by_field, changed, con, inv, mark_online, settings, syncer
+from .common import by_field, changed, con, config, inv, mark_online, settings, syncer
 from .traffic import RANGE_LABELS, chart_view, range_arg
 from .traffic import enabled as telemetry_on
 
@@ -148,10 +148,11 @@ def _filtered_hosts():
     q = request.args.get("q", "").strip().lower()
     f = {k: request.args.get(k, "") for k in ("subnet", "type", "source", "online")}
     if q:
+        oui = devices.oui_path(config())
 
         def match(h: dict) -> bool:
             fields = (h["hostname"], h["ip"], h["mac"] or "", h["tags"], h["aliases"], h["notes"].lower())
-            return any(q in x for x in fields)
+            return any(q in x for x in fields) or q in devices.vendor(h["mac"], oui).lower()
 
         hosts = [h for h in hosts if match(h)]
     if f["subnet"]:

@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from flask import Blueprint, flash, redirect, render_template, request, url_for
 
-from .. import sources
+from .. import devices, sources
 from ..inbox import Inbox, scan
 from ..sources import SourceError
-from .common import by_field, changed, con, ext, inv, settings
+from .common import by_field, changed, con, config, ext, inv, settings
 
 bp = Blueprint("inbox", __name__)
 
@@ -26,7 +26,7 @@ def _render(edit: int | None = None, form=None, problems=(), status: int = 200):
     page = render_template(
         "inbox.html",
         view=view,
-        rows=ib.pending() if view == "pending" else ib.ignored(),
+        rows=ib.pending(devices.oui_path(config())) if view == "pending" else ib.ignored(),
         counts=ib.counts(),
         edit=edit if edit is not None else request.args.get("edit", type=int),
         merge=request.args.get("merge", type=int),
@@ -38,6 +38,7 @@ def _render(edit: int | None = None, form=None, problems=(), status: int = 200):
         labels={n: k.label for n, k in sources.SOURCES.items()},
         subnets=inv().subnets(),
         hosts=inv().hosts(),
+        types=devices.TYPES,
     )
     return page, status
 

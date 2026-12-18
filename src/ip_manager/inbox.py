@@ -21,8 +21,9 @@ import sqlite3
 import threading
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
-from . import db, notify, sources
+from . import db, devices, notify, sources
 from . import validation as val
 from .config import Config
 from .db import Settings, now
@@ -61,7 +62,7 @@ def suggest(d: Mapping, subnets: list[dict], hosts: list[dict]) -> dict:
 
     The device keeps its own address when that is free and outside the DHCP pool; otherwise
     it gets the next free one. It becomes a reservation when it takes its address from DHCP or
-    has to move, and has a MAC to reserve for.
+    has to move, and has a MAC to reserve for. Its guessed type (``kind``), if any, becomes a tag.
     """
     base = val.suggest_hostname(d["name"]) or ("device-" + d["mac"].replace(":", "")[-4:] if d["mac"] else "device")
     names = {h["hostname"] for h in hosts} | {a for h in hosts for a in val.split_aliases(h.get("aliases"))}
@@ -83,6 +84,7 @@ def suggest(d: Mapping, subnets: list[dict], hosts: list[dict]) -> dict:
         "ip": ip,
         "type": "reservation" if d["mac"] and (d["dhcp"] or moved) else "static",
         "mac": d["mac"],
+        "tags": d.get("kind", ""),
     }
     _, problems = val.validate_host(form, {s["id"]: s for s in subnets}, hosts)
     duplicate = next((h for h in hosts if h["hostname"] == base), None)
@@ -177,13 +179,16 @@ class Inbox:
             out.append(r)
         return out
 
-    def pending(self) -> list[dict]:
-        """Pending devices, newest first, each with its ``suggestion``."""
+    def pending(self, oui: Path = devices.BUNDLED) -> list[dict]:
+        """Pending devices, newest first, each with its vendor (from the list at ``oui``), a guess at
+        its type (``kind``) and its ``suggestion``."""
         rows = self.grouped("pending")
         subnets, hosts = self.inv.subnets(), self.inv.hosts()
         for r in rows:
             r["subnet"] = subnet_of(r["ip"], subnets)
             r["in_pool"] = bool(r["subnet"] and val.in_pool(r["subnet"], r["ip"]))
+            r["vendor"] = devices.vendor(r["mac"], oui)
+            r["kind"] = devices.guess(r["name"], r["vendor"], r["source"], r["ref"])
             r["suggestion"] = suggest(r, subnets, hosts)
         return sorted(rows, key=lambda r: (r["first_seen"], r["id"]), reverse=True)
 
@@ -208,11 +213,11 @@ class Inbox:
             self.con.execute("DELETE FROM discoveries WHERE id = ? OR (mac != '' AND mac = ?)", (d["id"], d["mac"]))
 
     def approve(self, discovery_id: int, form: Mapping) -> tuple[dict | None, list[val.Problem]]:
-        """Save the device as a host with the hostname, subnet, IP and type in ``form``."""
+        """Save the device as a host with the hostname, subnet, IP, type and tags in ``form``."""
         d = self.get(discovery_id)
         if d is None:
             return None, [val.Problem("hostname", "This device is no longer in the inbox.")]
-        fields = {k: form.get(k, "") for k in ("hostname", "subnet_id", "ip", "type")}
+        fields = {k: form.get(k, "") for k in ("hostname", "subnet_id", "ip", "type", "tags")}
         ref = f"{d['source']}:{d['ref']}" if _tracks_removal(d["source"]) else ""
         host, problems = self.inv.save_host({**fields, "mac": d["mac"]}, source=d["source"], source_ref=ref)
         if host:

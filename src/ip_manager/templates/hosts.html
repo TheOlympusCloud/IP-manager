@@ -10,7 +10,7 @@
 
 {% if total %}
 <form class="toolbar" method="get" action="{{ url_for('inventory.hosts') }}" role="search">
-  <div class="search">{{ icon('search') }}<input class="input" type="search" name="q" value="{{ q }}" placeholder="Search name, IP, MAC or tag" aria-label="Search hosts" data-slash><kbd>/</kbd></div>
+  <div class="search">{{ icon('search') }}<input class="input" type="search" name="q" value="{{ q }}" placeholder="Search name, IP, MAC, vendor or tag" aria-label="Search hosts" data-slash><kbd>/</kbd></div>
   <label class="chip"{% if f.subnet %} aria-pressed="true"{% endif %}>Subnet <select name="subnet" data-autosubmit>
     <option value="">All</option>{% for s in subnets %}<option value="{{ s.id }}"{% if f.subnet == s.id|string %} selected{% endif %}>{{ s.name }}</option>{% endfor %}</select></label>
   <label class="chip"{% if f.type %} aria-pressed="true"{% endif %}>Type <select name="type" data-autosubmit>
@@ -38,7 +38,7 @@
   <th{% if sort == "hostname" %} aria-sort="ascending"{% endif %}><a href="{{ url_for('inventory.hosts', **dict(args, sort='hostname')) }}" style="color:inherit">Hostname</a></th>
   <th>FQDN</th>
   <th{% if sort == "ip" %} aria-sort="ascending"{% endif %}><a href="{{ url_for('inventory.hosts', **dict(args, sort='ip')) }}" style="color:inherit">IP</a></th>
-  <th>MAC</th><th>Subnet</th><th>Type</th><th>Source</th><th>Last seen</th><th>Tags</th>
+  <th>MAC</th><th>Vendor</th><th>Subnet</th><th>Type</th><th>Source</th><th>Last seen</th><th>Tags</th>
   {% if traffic is not none %}<th class="col-num"{% if sort == "traffic" %} aria-sort="descending"{% endif %}><a href="{{ url_for('inventory.hosts', **dict(args, sort='traffic')) }}" style="color:inherit" title="Download plus upload through the router, last 24 hours">24 h traffic</a></th>{% endif %}</tr></thead>
 <tbody>
 {% for h in hosts %}<tr>
@@ -47,6 +47,7 @@
 <td class="mono muted">{% if domain %}{{ h.hostname }}.{{ domain }}{% else %}—{% endif %}{% if h.aliases %} {% set n = h.aliases.split(",")|length %}<span class="tag" title="DNS aliases: {{ h.aliases|replace(',', ', ') }}">+{{ n }} alias{{ "es" if n != 1 }}</span>{% endif %}</td>
 <td class="mono" data-m="end">{{ h.ip }}</td>
 <td class="mono muted">{{ h.mac or "—" }}</td>
+<td class="muted">{% if private_mac(h.mac, h.source) %}<span class="badge-soft badge badge-warn" title="A made-up MAC that the device may change. Open the host for how to turn it off.">Private MAC</span>{% else %}{% set v = h.mac|vendor %}<span class="clip" title="{{ v }}">{{ v or "—" }}</span>{% endif %}</td>
 <td class="muted">{{ h.subnet_name }}</td>
 <td data-m="meta">{{ type_badge(h.type) }}<span class="subtle m-only"> · {{ h.subnet_name }}</span></td>
 <td>{{ source(h.source) }}{% if h.missing_since %} <span class="badge-soft badge badge-warn" title="Its import source stopped reporting it {{ h.missing_since|ago }}. Delete the host if it is gone for good.">Missing</span>{% endif %}</td>
@@ -59,7 +60,7 @@
 </form>
 {% if traffic is not none %}<div style="margin-top:var(--space-3)">{{ traffic_note("24 h traffic is download plus upload, measured at the router") }}</div>{% endif %}
 {% else %}
-<div class="empty"><h2>No host matches{% if q %} “{{ q }}”{% endif %}</h2><p>Search looks at hostname, aliases, IP, MAC, tags and notes, within the filters above.</p>
+<div class="empty"><h2>No host matches{% if q %} “{{ q }}”{% endif %}</h2><p>Search looks at hostname, aliases, IP, MAC, vendor, tags and notes, within the filters above.</p>
   <div class="row"><a class="btn" href="{{ url_for('inventory.hosts') }}">Clear search and filters</a></div></div>
 {% endif %}
 {% else %}
