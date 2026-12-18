@@ -116,14 +116,16 @@
 
 {% set us, every = uptime_status, s.get('uptime.interval') %}
 <section class="settings-section" id="uptime"><header><h2>Uptime checks</h2><p>This server pings hosts or tries their TCP ports on a schedule. Turn a check on for a host in its edit form. A host counts as down, or back up, only once several checks in a row agree, and each change is sent as the uptime notification.</p></header>
-  {% if us and us.ping == false %}<div class="banner banner-warn">{{ icon('alert') }}<div class="banner-body"><b>This server may not send pings.</b> Hosts that also have TCP ports are checked on those alone; the others stay unknown. Allow unprivileged ping as root with <span class="mono">sysctl -w net.ipv4.ping_group_range="0 2147483647"</span>, and keep it in <span class="mono">/etc/sysctl.d/</span> (see the uptime docs).</div></div>{% endif %}
+  {% if us and us.ping == false %}<div class="banner banner-warn">{{ icon('alert') }}<div class="banner-body"><b>This server may not send pings.</b> Hosts that also have TCP ports are checked on those alone; the others stay unknown. To allow it for this service's group only, as root: put <span class="mono">net.ipv4.ping_group_range = {{ gid }} {{ gid }}</span> in <span class="mono">/etc/sysctl.d/60-ip-manager-ping.conf</span>, then run <span class="mono">sysctl -p /etc/sysctl.d/60-ip-manager-ping.conf</span>. Running <span class="mono">deploy/install.sh</span> again does the same (see the uptime docs).</div></div>{% endif %}
   <form method="post" action="{{ url_for('settings.uptime_settings') }}" class="stack">{{ csrf() }}
   <div class="row row-wrap"><span class="label">Status</span>
     {% if every <= 0 %}<span class="badge-soft badge badge-neutral">Off</span>
     {%- elif not us %}<span class="badge-soft badge badge-neutral">No check yet</span>
+    {%- elif us.ok == false %}<span class="badge-soft badge badge-danger">Failed {{ us.at|ago }}</span>
     {%- elif not us.hosts %}<span class="badge-soft badge badge-neutral">No host has a check</span>
     {%- elif us.down %}<span class="badge-soft badge badge-danger">{{ us.down }} of {{ us.hosts }} down · checked {{ us.at|ago }}</span>
     {%- else %}<span class="badge-soft badge badge-ok">{{ us.hosts }} host{{ "s" if us.hosts != 1 }} up · checked {{ us.at|ago }}</span>{% endif %}</div>
+  {% if us and us.ok == false %}<div class="error-text">{{ icon('alert', 'icon-sm') }}<span class="mono">{{ us.error }}</span></div>{% endif %}
   <div class="form-grid">
     <div class="field"><label for="u1">Check every{{ lock('uptime.interval') }}</label><select class="select" id="u1" name="uptime.interval"{{ dis('uptime.interval') }}>{% for sec, label in uptime_intervals %}<option value="{{ sec }}"{% if every == sec %} selected{% endif %}>{{ label }}</option>{% endfor %}</select><span class="hint">Off stops every check, and keeps the results.</span></div>
     <div class="field"><label for="u2">Wait for an answer for{{ lock('uptime.timeout') }}</label><div class="input-group"><input class="input num" id="u2" name="uptime.timeout" value="{{ s.get('uptime.timeout') }}" inputmode="numeric"{{ ro('uptime.timeout') }}><span class="addon">seconds</span></div><span class="hint">Per ping or port. A slower answer counts as none.</span></div>

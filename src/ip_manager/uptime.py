@@ -190,7 +190,7 @@ def run_round(con: sqlite3.Connection, settings: Settings, at: float | None = No
     if settings.state("uptime.pruned") != int(at) // 3600:  # once an hour is enough
         prune(con, settings, at)
         settings.set_state("uptime.pruned", int(at) // 3600)
-    status = {"at": stamp, "hosts": len(hosts), "down": sum(s["up"] == 0 for s in states(con).values())}
+    status = {"ok": True, "at": stamp, "hosts": len(hosts), "down": sum(s["up"] == 0 for s in states(con).values())}
     if any(h["check_ping"] for h in hosts):
         status["ping"] = can_ping()
     settings.set_state("uptime.status", status)
@@ -270,7 +270,7 @@ def spark(con: sqlite3.Connection, host_id: int, now: float, span: int = 86400, 
         "SELECT at, checks, up, latency FROM uptime WHERE host_id = ? AND step = 60 AND at >= ?", (host_id, start)
     ):
         i = (at - start) // bucket
-        if i < len(sums):
+        if i < len(sums):  # not a row from after ``now``, should the clock go back
             sums[i] = [sums[i][0] + checks, sums[i][1] + up, sums[i][2] + ms]
     return [
         {"at": start + i * bucket, "checks": c, "up": u, "latency": ms / u if u else None}
@@ -311,16 +311,21 @@ def due(settings: Settings, now: float) -> bool:
 def run_checker(config: Config, stop: threading.Event, tick: float = 5) -> None:
     """Run a round whenever one is due, until ``stop`` is set."""
     con = db.connect(config.database)
+    settings = Settings(con, config)
     try:
         while not stop.wait(tick):
             try:
-                settings = Settings(con, config)
                 if due(settings, time.time()):
                     run_round(con, settings)
-            except Exception:  # keep checking whatever one round does, but not at every tick
+            except Exception as e:  # record it, so the pages do not show the last good round as current
                 con.rollback()
                 log.exception("Uptime checks failed")
-                stop.wait(60)
+                try:  # the failure's time makes the next round wait for the interval
+                    settings.set_state(
+                        "uptime.status", {"ok": False, "error": f"Unexpected error: {e}", "at": db.now()}
+                    )
+                except sqlite3.Error:  # the database itself fails: not again at every tick
+                    stop.wait(60)
     finally:
         con.close()
 

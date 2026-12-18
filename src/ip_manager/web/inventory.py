@@ -41,6 +41,8 @@ def overview():
     checking = checked and settings().get("uptime.interval") > 0
     states = uptime.states(con())
     down = [(h, states[h["id"]]) for h in checked if states.get(h["id"], {}).get("up") == 0]
+    unknown = sum(states.get(h["id"], {}).get("up") is None for h in checked)
+    last = settings().state("uptime.status")
     found = [d["source"] for d in Inbox(con()).grouped("pending")]
     labels = {n: k.label for n, k in sources.SOURCES.items()}
     return render_template(
@@ -57,7 +59,14 @@ def overview():
         total=sum(u["size"] for _, u in rows),
         used=sum(u["used"] for _, u in rows),
         traffic=traffic,
-        uptime={"checked": len(checked), "down": sorted(down, key=lambda x: x[1]["since"])} if checking else None,
+        uptime={
+            "checked": len(checked),
+            "down": sorted(down, key=lambda x: x[1]["since"]),
+            "unknown": unknown,
+            "failed": last if last and last.get("ok") is False else None,
+        }
+        if checking
+        else None,
     )
 
 
@@ -223,6 +232,7 @@ def host_detail(host_id: int):
             "spark": uptime.spark_view(uptime.spark(con(), host_id, now)),
             "interval": max(every, uptime.MIN_INTERVAL) if every > 0 else 0,
             "threshold": settings().get("uptime.flap_threshold"),
+            "status": settings().state("uptime.status"),
         }
     return render_template(
         "host.html",

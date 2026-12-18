@@ -27,6 +27,7 @@
     {% if can_edit %}<a class="btn btn-sm" href="{{ url_for('inventory.host_edit', host_id=host.id) }}">{{ icon('edit') }}Edit</a>{% endif %}</div></div>
 {% else %}
   {% set st, sp = check.state, check.spark %}
+  {% if check.status and check.status.ok == false %}<div class="banner banner-warn" style="margin-bottom:var(--space-3)">{{ icon('alert') }}<div class="banner-body"><b>The last round of uptime checks failed {{ check.status.at|ago }}.</b> What follows may be out of date. <span class="mono">{{ check.status.error }}</span></div></div>{% endif %}
   {% if check.interval <= 0 %}<div class="banner banner-warn" style="margin-bottom:var(--space-3)">{{ icon('info') }}<div class="banner-body"><b>Uptime checks are off.</b> Choose how often to check in <a href="{{ url_for('settings.page') }}#uptime">Settings</a>.</div></div>{% endif %}
   <div class="panel panel-pad stack" style="gap:var(--space-5)">
     <div class="traffic-stats">

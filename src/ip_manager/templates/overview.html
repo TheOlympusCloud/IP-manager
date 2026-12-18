@@ -37,12 +37,14 @@
 {% if uptime %}
 <section class="section" style="margin-top:var(--space-8)" id="down">
   <div class="section-head"><h2>Down now</h2><span class="subtle" style="font-size:var(--text-sm)">uptime checks on {{ uptime.checked }} host{{ "s" if uptime.checked != 1 }}</span></div>
+  {% if uptime.failed %}<p class="error-text" style="margin-bottom:var(--space-3)">{{ icon('alert', 'icon-sm') }}<span>The last round of uptime checks failed {{ uptime.failed.at|ago }}, so this may be out of date: <span class="mono">{{ uptime.failed.error }}</span> <a href="{{ url_for('settings.page') }}#uptime">Settings</a></span></p>{% endif %}
   {% if uptime.down %}<div class="panel">
   {%- for h, st in uptime.down %}
     <div class="conn"><div><div class="conn-title"><i class="dot dot-error"></i><a href="{{ url_for('inventory.host_detail', host_id=h.id) }}#uptime" style="color:inherit">{{ h.hostname }}</a><span class="mono subtle" style="font-weight:var(--weight-regular)">{{ h.ip }}</span></div>
       <div class="inbox-meta"><span>Down since {{ st.since|when }} ({{ st.since|ago }})</span><span class="mono">{{ st.error }}</span></div></div></div>
   {%- endfor %}</div>
-  {% else %}<p class="muted"><span class="online"><i class="dot dot-ok"></i>Every checked host answers.</span></p>{% endif %}
+  {% elif not uptime.unknown and not uptime.failed %}<p class="muted"><span class="online"><i class="dot dot-ok"></i>Every checked host answers.</span></p>{% endif %}
+  {% if uptime.unknown %}<p class="muted"{% if uptime.down %} style="margin-top:var(--space-3)"{% endif %}><span class="online"><i class="dot"></i>{{ "No host is down. " if not uptime.down }}{{ uptime.unknown }} host{{ "s" if uptime.unknown != 1 }} with no result yet: the first check has not run, or this server may not send pings (see <a href="{{ url_for('settings.page') }}#uptime">Settings</a>).</span></p>{% endif %}
 </section>
 {% endif %}
 

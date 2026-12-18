@@ -1,5 +1,8 @@
+import os
 import socket
+import sqlite3
 import struct
+import time
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
@@ -205,7 +208,9 @@ def test_the_state_changes_only_when_enough_checks_in_a_row_agree():
 
 def test_a_round_stores_each_result_per_minute_and_hour(con, settings, hosts, net):
     status = uptime.run_round(con, settings, at=T)
-    assert status == {"at": stamp(T), "hosts": 2, "down": 0, "ping": True} == settings.state("uptime.status")
+    assert (
+        status == {"ok": True, "at": stamp(T), "hosts": 2, "down": 0, "ping": True} == settings.state("uptime.status")
+    )
     states = uptime.states(con)
     assert set(states) == {hosts.nas["id"], hosts.web["id"]}  # tv has no check
     assert states[hosts.nas["id"]]["latency"] == 2.5 and states[hosts.web["id"]]["latency"] == 4.0
@@ -335,14 +340,15 @@ def test_the_host_form_turns_checks_on_and_the_pages_show_the_state(client, con,
     assert (host["check_ping"], host["check_ports"]) == (1, "22,443")
     assert "Waiting <small>for the first check" in text(client.get(f"/hosts/{host['id']}"))
     assert "22, 443" in text(client.get(f"/hosts/{host['id']}/edit"))
-    uptime.run_round(con, settings, at=T)
+    now = time.time()  # the pages read the last 24 hours up to the real clock
+    uptime.run_round(con, settings, at=now - 120)
     page = text(client.get(f"/hosts/{host['id']}"))
     assert "Ping and TCP 22, 443, every 60 s" in page and "Up <small>since" in page and "100 <small>%" in page
     assert 'class="dot dot-ok dot-inline" role="img" aria-label="Up, 2.5 ms"' in text(client.get("/hosts"))
     assert "Every checked host answers." in text(client.get("/"))
     settings.set("uptime.flap_threshold", 1)
     net.answers["10.0.10.10"] = False
-    uptime.run_round(con, settings, at=T + 60)
+    uptime.run_round(con, settings, at=now - 60)
     page = text(client.get(f"/hosts/{host['id']}"))
     assert "Down <small>since" in page and "50.00 <small>%" in page and "ping: no answer within 2 s" in page
     assert 'class="spark"' in page and 'class="spark-down"' in page
@@ -428,11 +434,44 @@ def test_the_checker_runs_a_due_round_and_a_bug_marks_no_host_down(config, con, 
     assert states[hosts.web["id"]]["up"] is None and "bug in a probe" in states[hosts.web["id"]]["error"]
 
 
-def test_a_failing_round_is_logged_and_retried_later(config, con, settings, monkeypatch, caplog):
-    def boom(con, settings):
-        raise RuntimeError("database is locked")
+def test_a_failing_round_is_shown_and_retried_at_the_next_interval(
+    client, config, con, settings, hosts, net, monkeypatch, caplog
+):
+    uptime.run_round(con, settings, at=time.time() - 120)  # a good round first: its green state must not stay
+    monkeypatch.setattr(uptime, "prune", lambda *a: 1 / 0)
+    settings.set_state("uptime.pruned", None)
+    uptime.run_checker(config, OneTick(), tick=0)
+    status = settings.state("uptime.status")
+    assert "ZeroDivisionError" in caplog.text and status["ok"] is False and "division by zero" in status["error"]
+    assert not uptime.due(settings, time.time()) and uptime.due(settings, time.time() + 60)
+    page = text(client.get("/settings"))
+    assert 'badge-danger">Failed just now</span>' in page and "Unexpected error: division by zero" in page
+    assert "Every checked host answers." not in text(client.get("/"))
+    assert "The last round of uptime checks failed just now" in text(client.get(f"/hosts/{hosts.nas['id']}"))
+
+
+def test_without_a_database_the_checker_waits_before_trying_again(config, monkeypatch, caplog):
+    def boom(*args):
+        raise RuntimeError("bug")
+
+    def locked(*args):
+        raise sqlite3.OperationalError("database is locked")
 
     monkeypatch.setattr(uptime, "run_round", boom)
+    monkeypatch.setattr(uptime.Settings, "set_state", locked)
     stop = OneTick()
     uptime.run_checker(config, stop, tick=0)
-    assert "database is locked" in caplog.text and stop.calls == 3  # the extra wait: not again at the next tick
+    assert "bug" in caplog.text and stop.calls == 3  # the extra wait: not again at every tick
+
+
+def test_the_overview_counts_hosts_with_no_result_apart(client, con, settings, hosts, net):
+    net.answers["10.0.10.10"] = "blocked"  # nas pings only: unknown while ping is not allowed
+    page = text(client.get("/"))
+    assert "No host is down. 2 hosts with no result yet" in page and "Every checked host answers." not in page
+    uptime.run_round(con, settings, at=time.time())
+    page = text(client.get("/"))
+    assert "No host is down. 1 host with no result yet" in page and "Every checked host answers." not in page
+    settings.set_state("uptime.status", {**settings.state("uptime.status"), "ping": False})
+    gid = os.getgid()
+    page = text(client.get("/settings"))
+    assert f"net.ipv4.ping_group_range = {gid} {gid}" in page and "2147483647" not in page

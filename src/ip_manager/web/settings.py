@@ -3,6 +3,7 @@ backup, audit log, API tokens, users; and the notification history."""
 
 from __future__ import annotations
 
+import os
 import re
 import sqlite3
 from pathlib import Path
@@ -96,6 +97,7 @@ def render(channel_form: dict | None = None, problems=(), status: int = 200):
         intervals=_intervals(s.get("telemetry.interval")),
         telemetry_status=s.state("telemetry.status"),
         uptime_status=s.state("uptime.status"),
+        gid=os.getgid(),
         uptime_intervals=[
             (0, "Off"),
             *(_intervals(s.get("uptime.interval")) if s.get("uptime.interval") else INTERVALS),
