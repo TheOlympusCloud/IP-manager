@@ -90,7 +90,7 @@ Lists (`tags`, `aliases`) are JSON arrays; a comma-separated string works too. T
 | `DELETE /subnets/<id>` | write | Delete an empty subnet (`409` while it has hosts) |
 | `GET /subnets/<id>/next-free` | read | The first free address outside the DHCP pool: `{"ip": "10.0.10.12"}`, or `null` |
 | `GET /hosts` | read | Every host; filter with `?hostname=`, `?ip=`, `?mac=`, `?subnet_id=`, `?tag=` |
-| `POST /hosts` | write | Add one: `hostname`, `subnet_id`, `ip`, `mac`, `type` (`static` or `reservation`), `tags`, `aliases`, `notes` |
+| `POST /hosts` | write | Add one: `hostname`, `subnet_id`, `ip`, `mac`, `type` (`static` or `reservation`), `tags`, `aliases`, `notes`, and its [uptime check](uptime.md): `check_ping` (true or false), `check_ports` (a list of TCP ports) |
 | `GET /hosts/<id>` | read | One host, with `online` and `last_seen` |
 | `PATCH /hosts/<id>` | write | Change the fields sent; `tags` and `aliases` replace the whole list |
 | `DELETE /hosts/<id>` | write | Delete it; the router keeps it until the next apply |

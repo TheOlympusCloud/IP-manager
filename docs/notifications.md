@@ -1,8 +1,8 @@
 # Notifications
 
 IP Manager can tell you when something happens on the network, without you opening the app: a new
-device in the inbox, a host that went offline or came back, a sync that failed, or a host whose
-traffic spikes. Messages go to one or more **channels**: ntfy, Gotify, a webhook that receives JSON,
+device in the inbox, a host that went offline or came back, a host whose uptime check finds it down
+or back up, a sync that failed, or a host whose traffic spikes. Messages go to one or more **channels**: ntfy, Gotify, a webhook that receives JSON,
 or email over SMTP.
 
 Nothing is sent until you add a channel, and every channel can be turned off on its own.
@@ -52,6 +52,7 @@ Each channel gets only the events ticked for it.
 |---|---|---|
 | **New device in the inbox** | A scan finds devices that are not in the inventory. One message per scan of a source: the device, or a list when it finds several (the first scan of a network finds them all at once) | `New device: esp32-kitchen` |
 | **Host offline or back online** | After each successful router lease scan, IP Manager compares which hosts are online (heard from within `offline_after` minutes, Settings › General) with how each was last reported. All changes of one scan go in one message | `nas is offline`, `nas is back online`, `3 hosts offline, 1 host back online` |
+| **Uptime check: host down or back up** | After a round of [uptime checks](uptime.md), the hosts whose state changed. A host is down, or back up, once `uptime.flap_threshold` checks in a row agree. All changes of one round go in one message | `nas is down`, `nas is back up`, `2 hosts down, 1 host back up` |
 | **Sync failed** | A dry run or an apply fails, from the Sync page or from `ip-manager sync` | `Sync with openwrt-main failed` |
 | **Traffic spike** | After a traffic reading, a host moved more than the spike limit (needs [telemetry](telemetry.md)) | `Traffic spike: nas` |
 | **Scheduled backup failed** | A scheduled [backup](backup.md), or `ip-manager backup`, could not be written | `Backup failed` |
@@ -119,13 +120,14 @@ The webhook gets a `POST` with `Content-Type: application/json`:
 }
 ```
 
-`event` is `new_device`, `presence`, `sync_failed`, `traffic_spike`, `backup_failed` or `test`. `high` marks messages
-that deserve attention (a host offline, a failed sync). `data` holds details for automations:
+`event` is `new_device`, `presence`, `uptime`, `sync_failed`, `traffic_spike`, `backup_failed` or `test`. `high` marks messages
+that deserve attention (a host offline or down, a failed sync). `data` holds details for automations:
 
 | Event | `data` |
 |---|---|
 | `new_device` | `source`, and `devices`: a list of `{mac, ip, name}` |
 | `presence` | `hosts`: a list of `{id, hostname, ip, online}`, one per host that changed |
+| `uptime` | `hosts`: a list of `{id, hostname, ip, up, since}`, one per host that changed, plus `error` (the failed check) for a host that is down |
 | `sync_failed` | `run` (its ID in the sync history), `router`, `dry_run`, `actor`, `error` |
 | `traffic_spike` | `device` (MAC, or address), `ip`, `host` (hostname or null), `bits_per_second` |
 | `backup_failed` | `error` |

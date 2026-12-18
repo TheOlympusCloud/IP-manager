@@ -46,6 +46,12 @@ IP Manager reads its settings from four places. The first one that has a value w
 | `telemetry.minute_days` | `IPM_TELEMETRY_MINUTE_DAYS` | `2` | yes | Days to keep per-minute traffic (1 h and 24 h charts) |
 | `telemetry.hourly_days` | `IPM_TELEMETRY_HOURLY_DAYS` | `30` | yes | Days to keep hourly traffic (7 d and 30 d charts, 24 h totals) |
 | `telemetry.daily_days` | `IPM_TELEMETRY_DAILY_DAYS` | `365` | yes | Days to keep daily traffic (1 y chart and totals) |
+| `uptime.interval` | `IPM_UPTIME_INTERVAL` | `60` | yes | Seconds between [uptime check](uptime.md) rounds, at least 10; `0` turns checks off |
+| `uptime.timeout` | `IPM_UPTIME_TIMEOUT` | `2` | yes | Seconds to wait for a ping or a TCP port to answer |
+| `uptime.flap_threshold` | `IPM_UPTIME_FLAP_THRESHOLD` | `3` | yes | Checks in a row that must agree before a host counts as down or back up |
+| `uptime.concurrency` | `IPM_UPTIME_CONCURRENCY` | `16` | yes | Hosts checked at the same time, at most |
+| `uptime.minute_days` | `IPM_UPTIME_MINUTE_DAYS` | `2` | yes | Days to keep per-minute check results (24 h uptime, latency line) |
+| `uptime.hourly_days` | `IPM_UPTIME_HOURLY_DAYS` | `31` | yes | Days to keep hourly check results (7 d and 30 d uptime) |
 | `api_token_file` | `IPM_API_TOKEN_FILE` | none | no | **Deprecated**: file with one shared bearer token for the read-only traffic API; or the token itself in `IPM_API_TOKEN`. Personal [API tokens](api.md#tokens) replace it |
 | `notify.cooldown` | `IPM_NOTIFY_COOLDOWN` | `60` | yes | Minutes before the same event about the same thing goes out again on a channel, see [notifications](notifications.md) |
 | `notify.max_per_hour` | `IPM_NOTIFY_MAX_PER_HOUR` | `20` | yes | Most messages one channel sends in an hour |

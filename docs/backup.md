@@ -11,7 +11,7 @@ A backup is a plain `.tar.gz` file, `ip-manager-YYYYMMDD-HHMMSS.tar.gz`:
 | File in the archive | What it is |
 |---|---|
 | `manifest.json` | Format, IP Manager version, database version, when it was made, and the path of every key and secret file (included or not) |
-| `ip-manager.db` | A consistent copy of the SQLite database: subnets and hosts, users (with their password hashes), the settings made on the Settings page, notification channels, the inbox, sync and notification history, traffic and the audit log |
+| `ip-manager.db` | A consistent copy of the SQLite database: subnets and hosts, users (with their password hashes), the settings made on the Settings page, notification channels, the inbox, sync and notification history, traffic, uptime check results and the audit log |
 | `config.yaml` | A copy of the config file, if there is one. It never holds secrets |
 | `secrets.enc` | Only when you ask for it: the key and secret files, encrypted with your passphrase (see below) |
 

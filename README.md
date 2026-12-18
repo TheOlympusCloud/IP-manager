@@ -29,8 +29,13 @@ subnets and hosts, and writes them to the router's DHCP and DNS.
 - **Traffic per host**, read straight from the router (OpenWrt with nlbwmon) and kept in the app's own
   database: a 24 h column in the hosts table, charts per host over 1 h to 1 y, internet totals, the
   busiest hosts and totals per subnet, and a JSON API. No monitoring stack needed.
+- **Uptime checks per host** (optional): a ping, TCP ports, or both, from the server, without root.
+  A status dot in the hosts table, uptime over 24 h, 7 d and 30 d and a latency line on the host's
+  page, and a *Down now* list on the Overview. A host is down or back up only once several checks in a
+  row agree, so a lost ping does not page you.
 - **Notifications** (optional) to ntfy, Gotify, a JSON webhook or email: a new device in the inbox, a
-  host that went offline or came back, a failed sync, a traffic spike. Each channel picks its events,
+  host that went offline or came back, an uptime check finding a host down or back up, a failed sync,
+  a traffic spike. Each channel picks its events,
   with quiet hours, no repeats within a set time, an hourly limit, a *Send test* button and a history
   of everything sent or skipped.
 - **Audit log**: who changed what and when, with the values before and after, for hosts, subnets,
@@ -144,6 +149,8 @@ an older script or LuCI made the reservations.
   to write a source.
 - [Telemetry](docs/telemetry.md): traffic per host, the router setup in LuCI, how the numbers are
   made, and the API.
+- [Uptime checks](docs/uptime.md): ping and TCP checks per host, ping without root in an LXC,
+  the flap threshold, and what is kept.
 - [Notifications](docs/notifications.md): channels and their secrets, the events, the rules against
   spam, and the webhook format.
 - [Vendors, device types and private MACs](docs/devices.md): the vendor list and how to refresh it,
@@ -180,6 +187,7 @@ selection. The design tokens and components are plain CSS in `static/tokens.css`
 | `src/ip_manager/sync/` | Router-agnostic sync core and the adapters |
 | `src/ip_manager/sources/`, `inbox.py` | Import sources (router leases, Proxmox), and the inbox and scan schedule they feed |
 | `src/ip_manager/telemetry.py` | Traffic readings, their storage at three resolutions, and the totals and charts read from them |
+| `src/ip_manager/uptime.py` | Uptime checks: ping and TCP probes, the state with its flap threshold, results per minute and hour |
 | `src/ip_manager/notify/` | Notification channels (ntfy, Gotify, webhook, email), the rules and the history |
 | `src/ip_manager/devices.py`, `data/oui.tsv` | MAC vendor lookup and the bundled IEEE list, device type guesses, private MACs |
 | `src/ip_manager/web/` | App factory (login gate, CSRF, proxy handling) and one blueprint per area |
