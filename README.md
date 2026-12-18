@@ -48,6 +48,9 @@ subnets and hosts, and writes them to the router's DHCP and DNS.
   OpenAPI description. Each user makes their own **API tokens** with scopes (read, write, sync) and an
   expiry; they are shown once, stored as hashes, revocable, and in the audit log. Wrong tokens are
   throttled per address.
+- **Home Assistant integration** (optional), installed through HACS and set up from the UI: a
+  presence tracker and 24 h traffic for each host you choose, internet traffic, hosts down, devices in
+  the inbox, and whether the router is in sync. It only reads, with a read token.
 - **Git export** (optional): every change commits a YAML copy of the inventory to a git repository.
 - **NetBox import** from CSV exports, for migrating an existing inventory.
 - Local users (admin or read only), secure session cookies, CSRF protection, built to sit behind a
@@ -158,6 +161,8 @@ an older script or LuCI made the reservations.
   the container from a backup.
 - [Audit log](docs/audit-log.md): what is recorded, the filters, and how long it is kept.
 - [REST API](docs/api.md): tokens and scopes, every endpoint, errors, and curl examples.
+- [Home Assistant](docs/home-assistant.md): installing the integration with HACS, the entities, and
+  what to do when its token expires.
 - [Importing from NetBox](docs/netbox-import.md).
 
 ## Development
@@ -169,7 +174,9 @@ uv run ruff check . && uv run ruff format --check .
 IPM_DATA_DIR=./data IPM_COOKIE_SECURE=false uv run ip-manager serve   # http://127.0.0.1:8080
 ```
 
-The tests use a fake OpenWrt router (`tests/fake_router.py`), so they need no network.
+The tests use a fake OpenWrt router (`tests/fake_router.py`), so they need no network. The Home
+Assistant integration has its own tests, on Python 3.14:
+[how to run them](docs/home-assistant.md#development).
 
 `deploy/requirements.txt` pins the versions the install script uses. After changing dependencies,
 regenerate it with `uv export --no-dev --no-hashes --no-emit-project --no-header -o deploy/requirements.txt`;
@@ -194,4 +201,6 @@ selection. The design tokens and components are plain CSS in `static/tokens.css`
 | `src/ip_manager/backup.py` | Backup archives, the schedule, and restore |
 | `src/ip_manager/web/api.py`, `tokens.py`, `data/openapi.yaml` | The REST API, API tokens and their scopes, and the API's OpenAPI description |
 | `src/ip_manager/export.py`, `netbox.py` | Git export, NetBox import |
+| `custom_components/ip_manager/`, `hacs.json` | The Home Assistant integration, where HACS looks for it |
+| `integrations/homeassistant/` | The integration's tests and the Home Assistant version they run against |
 | `deploy/` | Install script and systemd unit |
