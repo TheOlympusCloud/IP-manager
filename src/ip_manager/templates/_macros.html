@@ -36,10 +36,15 @@
 
 {% macro type_badge(t) %}{{ badge("static" if t == "static" else "reserved") }}{% endmacro %}
 
+{#- A host's or inbox device's source: its icon and label. -#}
+{%- set SOURCES = {"manual": ("user", "Manual"), "import": ("upload", "Import"), "proxmox": ("cube", "Proxmox"), "lease": ("router", "Router lease"), "docker": ("cube", "Docker"), "tailscale": ("lock", "Tailscale"), "wireguard": ("lock", "WireGuard"), "discovery": ("search", "mDNS/SSDP")} -%}
+
 {% macro source(k) -%}
-{%- set s = {"manual": ("user", "Manual"), "import": ("upload", "Import"), "proxmox": ("cube", "Proxmox"), "lease": ("router", "Router lease"), "docker": ("cube", "Docker"), "tailscale": ("lock", "Tailscale"), "wireguard": ("lock", "WireGuard"), "discovery": ("search", "mDNS/SSDP")}.get(k, ("user", k)) -%}
+{%- set s = SOURCES.get(k, ("user", k)) -%}
 <span class="badge muted">{{ icon(s[0], "icon-sm") }}{{ s[1] }}</span>
 {%- endmacro %}
+
+{% macro source_icon(k) %}{{ icon(SOURCES.get(k, ("router",))[0]) }}{% endmacro %}
 
 {% macro usage_bar(u, cls="") -%}
 <div class="usage {{ cls }}" role="img" aria-label="{{ u.used }} of {{ u.size }} addresses used">

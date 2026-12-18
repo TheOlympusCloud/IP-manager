@@ -166,7 +166,7 @@ def parse_description(text: str) -> tuple[str, str]:
 
 def _fetch(url: str) -> str:
     # The caller allows only http:// on the address the announcement came from; no redirects.
-    with http_client.opener().open(url, timeout=FETCH_TIMEOUT) as r:  # noqa: S310
+    with http_client.opener().open(url, timeout=FETCH_TIMEOUT) as r:
         return r.read(MAX_DESCRIPTION).decode("utf-8", "replace")
 
 
@@ -229,16 +229,29 @@ class Listener:
         self.heard.clear()
 
 
+def _since() -> str:
+    return (datetime.now(UTC) - FORGET_AFTER).isoformat(timespec="seconds")
+
+
 def heard(con) -> dict[str, dict]:
     """What devices announced about themselves lately, by IPv4 address: host, name, model, via."""
-    since = (datetime.now(UTC) - FORGET_AFTER).isoformat(timespec="seconds")
-    return {r["ip"]: dict(r) for r in con.execute("SELECT * FROM announcements WHERE last_heard >= ?", (since,))}
+    return {r["ip"]: dict(r) for r in con.execute("SELECT * FROM announcements WHERE last_heard >= ?", (_since(),))}
+
+
+def announced(con, ip: str) -> dict | None:
+    """What the device at ``ip`` announced lately, or None."""
+    row = con.execute("SELECT * FROM announcements WHERE ip = ? AND last_heard >= ?", (ip, _since())).fetchone()
+    return dict(row) if row else None
+
+
+def via_label(via: str) -> str:
+    """How it was heard, as stored ("mdns,ssdp"), for people: "mDNS and SSDP"."""
+    return " and ".join(VIA.get(v, v) for v in via.split(",") if v)
 
 
 def describe(a: dict) -> str:
-    """ "Chromecast Ultra · mDNS": the model and how it was heard."""
-    via = ", ".join(VIA.get(v, v) for v in a["via"].split(",") if v)
-    return " · ".join(x for x in (a["model"], via) if x)
+    """The model and how it was heard, such as "Chromecast Ultra · mDNS"."""
+    return " · ".join(x for x in (a["model"], via_label(a["via"])) if x)
 
 
 def _socket(group: str, port: int) -> socket.socket:

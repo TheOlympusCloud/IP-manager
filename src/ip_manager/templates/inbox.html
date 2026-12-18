@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import icon, csrf, empty_art, problems_for, invalid, private_mac_note %}
+{% from "_macros.html" import icon, csrf, empty_art, problems_for, invalid, private_mac_note, source_icon %}
 {% set active = "inbox" %}
 {% block title %}Inbox{% endblock %}
 {% macro scan_button(label, source="", with_icon=False) -%}
@@ -27,7 +27,7 @@
 <ul class="list">
 {% for d in rows %}{% set s = d.suggestion %}{% set f = form if edit == d.id and form else s %}
 <li class="list-item inbox-item{% if edit == d.id or merge == d.id %} is-open{% endif %}" id="d{{ d.id }}">
-  <span class="inbox-icon">{{ icon({"proxmox": "cube", "docker": "cube", "tailscale": "lock", "wireguard": "lock", "discovery": "search"}.get(d.source, "router")) }}</span>
+  <span class="inbox-icon">{{ source_icon(d.source) }}</span>
   <div>
     <div class="inbox-title">{{ d.name or "Unknown device" }}
       {%- if s.duplicate %} <span class="badge-soft badge badge-warn">Possible duplicate</span>
@@ -40,7 +40,7 @@
       {% if d.ip %}<span>{{ "Guest reports" if d.source == "proxmox" and not d.dhcp else "Has" }} <span class="mono">{{ d.ip }}</span>{% if d.in_pool %} from the {{ d.subnet.name }} pool{% elif d.subnet %} in {{ d.subnet.name }}{% endif %}</span>{% endif %}
       {% if d.ipv6 %}<span>IPv6 <span class="mono">{{ d.ipv6 }}</span>{% if not d.ip and d.subnet %} in {{ d.subnet.name }}{% endif %}</span>{% endif %}
       <span>First seen {{ d.first_seen|ago }}</span></div>
-    {% if d.announced and d.source != "discovery" %}{% set a = d.announced %}<div class="inbox-meta"><span>Announces itself as <b style="color:var(--color-text)">{{ a.name or a.host }}</b>{% if a.model %} · {{ a.model }}{% endif %}</span><span class="subtle">over {{ a.via.replace("mdns", "mDNS").replace("ssdp", "SSDP").replace(",", " and ") }}</span></div>{% endif %}
+    {% if d.announced and d.source != "discovery" %}{% set a = d.announced %}<div class="inbox-meta"><span>Announces itself as <b style="color:var(--color-text)">{{ a.name or a.host }}</b>{% if a.model %} · {{ a.model }}{% endif %}</span><span class="subtle">over {{ a.via|via }}</span></div>{% endif %}
     {% if s.ok and not s.duplicate and edit != d.id %}
     <div class="inbox-meta"><span>Will be saved as <b style="color:var(--color-text)">{{ s.hostname }}</b> · <span class="mono">{{ s.ip }}</span>{% if s.ipv6 %} · <span class="mono">{{ s.ipv6 }}</span>{% endif %} · {{ "reservation" if s.type == "reservation" else "static" }}{% if s.tags %} · <span class="tag">{{ s.tags }}</span>{% endif %}</span></div>
     {% endif %}

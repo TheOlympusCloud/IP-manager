@@ -181,6 +181,7 @@ def test_flush_writes_merges_and_forgets(con):
     assert set(heard) == {"10.0.10.60", "10.0.10.70"}
     assert (heard["10.0.10.60"]["name"], heard["10.0.10.60"]["model"]) == ("Living Room TV", "Chromecast Ultra")
     assert disc.describe(heard["10.0.10.70"]) == "HP LaserJet M110w · mDNS"
+    assert disc.via_label("mdns,ssdp") == "mDNS and SSDP" and disc.describe({"model": "", "via": ""}) == ""
     listener.heard = {"10.0.10.71": {"host": "old", "name": "", "model": "", "via": {"mdns"}}}
     listener.flush(con, datetime.now(UTC) - timedelta(days=8))  # heard long ago
     assert "10.0.10.71" not in disc.heard(con)

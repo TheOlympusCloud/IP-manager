@@ -253,7 +253,7 @@ def host_detail(host_id: int):
         wifi=snap,
         station=snap["clients"].get(host["mac"]) if snap and host["mac"] else None,
         router_name=settings().get("router.name"),
-        announced=discovery.heard(con()).get(host["ip"]),
+        announced=discovery.announced(con(), host["ip"]),
     )
 
 
