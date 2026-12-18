@@ -2,8 +2,8 @@
 
 IP Manager can tell you when something happens on the network, without you opening the app: a new
 device in the inbox, a host that went offline or came back, a host whose uptime check finds it down
-or back up, a sync that failed, or a host whose traffic spikes. Messages go to one or more **channels**: ntfy, Gotify, a webhook that receives JSON,
-or email over SMTP.
+or back up, a sync that failed, or a host whose traffic spikes. Messages go to one or more
+**channels**: ntfy, Gotify, a webhook that receives JSON, or email over SMTP.
 
 Nothing is sent until you add a channel, and every channel can be turned off on its own.
 

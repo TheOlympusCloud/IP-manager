@@ -35,9 +35,8 @@ subnets and hosts, and writes them to the router's DHCP and DNS.
   row agree, so a lost ping does not page you.
 - **Notifications** (optional) to ntfy, Gotify, a JSON webhook or email: a new device in the inbox, a
   host that went offline or came back, an uptime check finding a host down or back up, a failed sync,
-  a traffic spike. Each channel picks its events,
-  with quiet hours, no repeats within a set time, an hourly limit, a *Send test* button and a history
-  of everything sent or skipped.
+  a traffic spike. Each channel picks its events, with quiet hours, no repeats within a set time, an
+  hourly limit, a *Send test* button and a history of everything sent or skipped.
 - **Audit log**: who changed what and when, with the values before and after, for hosts, subnets,
   settings, users, syncs and inbox decisions. Filter by area, person, text and dates.
 - **Backup and restore**: one file with the database and the config file, plus the keys and secrets

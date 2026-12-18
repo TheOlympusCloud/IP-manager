@@ -63,6 +63,11 @@ in a row disagreed so far.
 | **Host** page › Uptime | The state and since when, the uptime over 24 h, 7 d and 30 d, the last latency, the last error, and a latency line over the last 24 hours in 15-minute averages, with a red band where a check failed |
 | **Overview** › Down now | Every host that is down, with since when and why; or a line saying every checked host answers |
 
+Hosts that have a check but no result yet (the first round has not run, or a ping-only host while
+ping is not allowed) are counted apart on the Overview, never as answering. If a round of checks
+fails as a whole (a database error, say), Settings, the Overview and the host page say so with the
+error, and the next round runs at the next interval.
+
 Uptime is the share of checks that passed. A host that was not checked (checks off, or the app
 stopped) does not count as down for that time.
 
