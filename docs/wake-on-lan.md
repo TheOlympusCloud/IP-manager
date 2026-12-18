@@ -23,15 +23,17 @@ subnet's broadcast address on UDP port 9. Turn this off with **Send it from this
 cannot** (`wol.local: false`).
 
 The message after each wake says how the packet went out, and why the router did not send it when this
-server did. Every attempt, sent or not, is in the [audit log](audit-log.md) under Hosts.
+server did. Every attempt while Wake-on-LAN is on, sent or not, is in the [audit log](audit-log.md) under
+Hosts.
 
 ## Router setup (LuCI only)
 
-1. **System › Software**: press *Update lists…*, search for `etherwake` and install it. Nothing else needs
-   setting up; IP Manager picks the interface itself.
-2. That is all over SSH. Over ubus, the login's ACL also needs the `/usr/bin/etherwake -i *` entry shown
-   in [adapters](adapters.md#over-ubus-instead-of-ssh): it lets the login run `etherwake` with any
-   interface and MAC, and nothing else.
+In **System › Software**, press *Update lists…*, search for `etherwake` and install it. Nothing else needs
+setting up; IP Manager picks the interface itself.
+
+That is all over SSH. Over ubus, the login's ACL also needs the `/usr/bin/etherwake -i *` entry shown in
+[adapters](adapters.md#over-ubus-instead-of-ssh): it lets the login run `etherwake` with any interface and
+MAC, and nothing else.
 
 The `luci-app-wol` package is not needed; it adds a Wake-on-LAN page to LuCI itself.
 
