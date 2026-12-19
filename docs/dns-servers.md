@@ -63,7 +63,8 @@ An apply:
 5. Pi-hole only: if a CNAME record changed, restarts Pi-hole's DNS server once and waits until it
    answers again. Pi-hole reads CNAME records only when it restarts, so they are written without one.
    DNS stops for a moment on the whole network while it restarts. An apply that stops after writing a
-   CNAME record still restarts it once, so the record works.
+   CNAME record still restarts it once, so the record works. If Pi-hole does not stop within 10
+   seconds, the apply fails and says the CNAME records take effect at its next restart.
 6. Reads again and checks the records now equal the inventory.
 
 Neither server can stage a change, so a **dry run** works out the calls and sends none of them. It is

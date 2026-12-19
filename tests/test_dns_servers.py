@@ -201,6 +201,23 @@ def test_the_apply_waits_for_the_old_ftl_to_stop(pi, settings):
     assert pi.restarts == 1 and pi.dns["cnameRecords"] == ["media.home.arpa,nas.home.arpa"]
 
 
+def test_a_restart_pihole_does_not_carry_out_is_not_reported_as_done(pi, settings, monkeypatch):
+    answer = pi.request
+
+    def request(method, path, body=None):
+        if path == "/action/restartdns":
+            raise AdapterError(f"{method} {path}: 500 Internal Server Error")
+        return answer(method, path, body)
+
+    monkeypatch.setattr(pi, "request", request)
+    monkeypatch.setattr(PiholeAdapter, "settle", 0.05)
+    with pytest.raises(
+        AdapterError, match="Pi-hole did not restart, so the CNAME records take effect at its next"
+    ) as e:
+        apply(PiholeAdapter(pi, Owned(settings, "pi")), [NAS, MEDIA])
+    assert e.value.changed and pi.restarts == 0 and pi.dns["cnameRecords"] == ["media.home.arpa,nas.home.arpa"]
+
+
 def test_a_restart_that_loses_the_session_signs_in_again(pi, settings):
     pi.restore_sessions = False
     apply(PiholeAdapter(pi, Owned(settings, "pi")), [NAS, MEDIA])

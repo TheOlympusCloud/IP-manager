@@ -229,7 +229,8 @@ class PiholeAdapter(DnsAdapter):
         return ["Restarted Pi-hole's DNS server for the CNAME records"]
 
     def _back(self) -> None:
-        """Wait until FTL has stopped and answers again, and sign in again if the restart lost the session."""
+        """Wait until FTL has stopped and answers again, and sign in again if the restart lost the session.
+        An FTL that never stops did not restart (say, it answered the restart with a 5xx)."""
         start, stopped = time.monotonic(), False
         while True:
             time.sleep(self.pause)
@@ -247,8 +248,10 @@ class PiholeAdapter(DnsAdapter):
                         f"Pi-hole did not come back within {self.timeout:.0f} s of its restart: {e}"
                     ) from e
                 continue
-            if stopped or time.monotonic() - start > self.settle:
+            if stopped:
                 return
+            if time.monotonic() - start > self.settle:
+                raise AdapterError("Pi-hole did not restart, so the CNAME records take effect at its next restart")
 
     def render(self, entries: list[Entry]) -> str:
         return "".join(self._value(r) + "\n" for r in self.records(entries))  # the items as Pi-hole lists them
