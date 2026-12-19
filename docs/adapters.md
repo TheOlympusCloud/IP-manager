@@ -369,9 +369,11 @@ overwritten at the next apply.
 6. Read again and check that the entries now equal the inventory.
 
 The API has no staged changes, so a **dry run** works out the calls and sends none of them. If a call
-fails, the apply stops there and the history says the firewall may have changed. Apply again to
-finish: the next apply compares with what is there. OPNsense keeps the configuration before each change
-under System › Configuration › History, where it can be compared and reverted.
+fails, the apply stops there. When the first call was turned down (for example a missing privilege),
+the history says nothing was changed. Otherwise it says the firewall may have changed, since a call
+that got no answer may still have been carried out. Apply again to finish: the next apply compares
+with what is there. OPNsense keeps the configuration before each change under System › Configuration
+› History, where it can be compared and reverted.
 
 ### DHCP leases
 
