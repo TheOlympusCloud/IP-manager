@@ -39,7 +39,7 @@ session_hours: 12
 
 # --- Router [ui] ---------------------------------------------------------------
 # router:
-#   adapter: openwrt
+#   adapter: openwrt  # or opnsense, mikrotik (docs/adapters.md)
 #   name: openwrt-main
 #   host: 192.168.1.1
 #   transport: ssh    # or ubus: rpcd's JSON-RPC with a limited login, see docs/adapters.md
@@ -48,11 +48,17 @@ session_hours: 12
 #   ubus_url: https://192.168.1.1/ubus   # default https://<host>/ubus
 #   ubus_user: ip-manager
 #   ubus_verify_tls: true
+#   api_url: https://192.168.88.1   # OPNsense and MikroTik; default https://<host>
+#   api_user: ip-manager            # the RouterOS user, or the OPNsense API key
+#   api_verify_tls: true
+#   opnsense_dhcp: dnsmasq          # or kea (names in Unbound)
 #   # Not editable on the Settings page:
 #   key_file: /var/lib/ip-manager/ssh/id_ed25519
 #   known_hosts: /var/lib/ip-manager/ssh/known_hosts
 #   ubus_password_file: /var/lib/ip-manager/ubus-password   # or IPM_ROUTER_UBUS_PASSWORD
 #   ubus_ca_file: /etc/ip-manager/router-cert.pem
+#   api_secret_file: /var/lib/ip-manager/router-api-secret   # or IPM_ROUTER_API_SECRET
+#   api_ca_file: /etc/ip-manager/router-ca.pem
 #   timeout: 10
 
 # --- Import sources [ui] -------------------------------------------------------

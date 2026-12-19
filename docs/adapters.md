@@ -1,6 +1,7 @@
 # Router adapters
 
-IP Manager turns the inventory into four kinds of entries and hands them to a router adapter:
+IP Manager turns the inventory into four kinds of entries and hands them to a router adapter for
+OpenWrt, OPNsense or MikroTik RouterOS:
 
 | Entry | Comes from | Means |
 |---|---|---|
@@ -12,6 +13,35 @@ IP Manager turns the inventory into four kinds of entries and hands them to a ro
 The sync core (`ip_manager/sync/__init__.py`) asks the adapter for the router's current entries,
 computes the difference, shows it, and asks the adapter to apply it. Everything router-specific lives
 in the adapter.
+
+## Which routers
+
+Choose the router under **Settings › Router › Type** (`router.adapter`).
+
+| | OpenWrt (`openwrt`) | OPNsense (`opnsense`) | MikroTik RouterOS 7 (`mikrotik`) |
+|---|---|---|---|
+| Reached over | SSH as root, or ubus with a limited rpcd login | REST API, with an API key that has only the privileges below | REST API, with a user whose group has only the policies below |
+| DHCP reservations | dnsmasq `config host` | a dnsmasq host, or a Kea DHCPv4 reservation | a static DHCP lease |
+| DNS names (A) | dnsmasq | dnsmasq, or an Unbound host override | a static DNS record |
+| IPv6 addresses (AAAA) | yes | yes | yes |
+| DNS aliases | CNAME | dnsmasq: CNAME (OPNsense 25.7 and later). Unbound: a copy of the host's records, as Unbound has no CNAME | CNAME |
+| DHCPv6 reservation (`hostid`) | yes, with odhcpd | no | no |
+| Lease time, DHCP options, network boot per host | yes | no | no |
+| Diff, history, clash check | yes | yes | yes |
+| Dry run | the router stages the change, then throws it away | checked in the app only: nothing is sent, as OPNsense cannot stage API changes | the same as OPNsense |
+| Backup before an apply | `/etc/config/dhcp` | the entries of the tables it writes, as JSON. OPNsense also keeps its own config history | the static leases and DNS records, as JSON |
+| All or nothing | yes, one `uci commit` | no: entry by entry. A failure stops the apply, and applying again finishes it | the same as OPNsense |
+| DHCP leases for the inbox | IPv4 and DHCPv6 | IPv4 | IPv4 |
+| "Last seen" | neighbour table | no: FreeBSD's ARP table does not say when a device was last heard | ARP table, RouterOS 7.14 and later |
+| IPv6 prefix tracking, traffic, Wi-Fi clients, WireGuard peers, Wake-on-LAN | yes | no | no |
+
+Fields an adapter cannot write are left out of what the router should have, so they never show as a
+change: a host's lease time, DHCP options and boot settings stay in the inventory and are not sent to
+OPNsense or MikroTik. Features the router cannot do say so where they are used, and nothing else
+depends on them. A subnet that tracks the router's IPv6 prefix needs OpenWrt.
+
+pfSense is not supported, see [pfSense](#pfsense-not-supported). Neither is OPNsense's ISC DHCP, which
+has no API for its static mappings: move to dnsmasq or Kea first (both import ISC's mappings).
 
 ## OpenWrt (`openwrt`)
 
@@ -276,6 +306,155 @@ itself.
 - The SSH user needs to run `uci` and `/etc/init.d/dnsmasq`; on OpenWrt that means `root`. The ubus
   transport needs no root login.
 
+## OPNsense (`opnsense`)
+
+Written for OPNsense 25.1 and later, over its REST API (`https://<firewall>/api`). It works with one of
+two DHCP servers, chosen under **Settings › Router › DHCP server** (`router.opnsense_dhcp`):
+
+- **Dnsmasq DNS & DHCP** (`dnsmasq`, the default): each host is one entry under Services › Dnsmasq DNS
+  & DHCP › Hosts, with its name and domain, its IPv4 and IPv6 address, the MAC of a reservation, and
+  its aliases as CNAMEs. Aliases need OPNsense 25.7 or later.
+- **Kea DHCP** (`kea`): a reservation is a Kea DHCPv4 reservation, in the Kea subnet that holds its
+  address, and every DNS name an Unbound host override: an A record per IPv4 address, AAAA per IPv6.
+  Unbound has no CNAME records, so an alias is a copy of its host's records under the alias name, the
+  way Unbound's own host aliases work. When the host moves, its aliases move with it at the next apply.
+
+### Firewall setup
+
+1. **The API key's user.** Under System › Access › Users, add a user `ip-manager` with a long random
+   password that nobody needs to know. Under *Privileges*, give it only:
+   - with dnsmasq: **Services: Dnsmasq DNS/DHCP: Settings**;
+   - with Kea: **Services: DHCP: Kea(v4)** and **Services: Unbound**. The narrower *Edit Host and
+     Domain Override* privilege does not cover applying the changes.
+2. **The API key.** On that user, under *API keys*, press **+**. The browser downloads a file with a
+   `key` and a `secret` line. Put the secret in `/var/lib/ip-manager/router-api-secret` (mode 0600,
+   owned by `ip-manager`) or in `IPM_ROUTER_API_SECRET` in `/etc/ip-manager/env`, and delete the file.
+3. **Kea only:** every reservation's address must be inside one of the subnets under Services › Kea
+   DHCP › Kea DHCPv4 › Subnets.
+4. **Names.** The entries carry the app's home domain. Clients must ask the DNS server that holds them:
+   with dnsmasq, either dnsmasq itself or Unbound forwarding the home domain to it (OPNsense's dnsmasq
+   documentation describes both); with Kea, Unbound.
+5. **TLS.** The web GUI's own certificate is self-signed. Export its CA under System › Trust ›
+   Authorities and point `router.api_ca_file` at it, or turn **Check the router's TLS certificate**
+   off on a LAN you trust.
+6. In the app, **Settings › Router**: Type *OPNsense*, the address, the DHCP server, and the API key
+   (the `key` line) under *API user or key*. Press **Test**: it counts the entries it can read.
+
+### What it changes
+
+Only entries whose description is `ipm` (`ipm alias of <name>` for an alias copy under Unbound). With
+dnsmasq, a reservation and a static host with an IPv6 address and an alias look like this:
+
+| host | domain | ip | hwaddr | cnames | descr |
+|---|---|---|---|---|---|
+| `cam-garage` | `home.arpa` | `10.0.40.11` | `aa:bb:cc:dd:ee:01` | | `ipm` |
+| `nas` | `home.arpa` | `10.0.10.10,fd12:3456:789a:10::10` | | `media.home.arpa` | `ipm` |
+
+When dnsmasq also hands out DHCPv6 on that network, the IPv6 address of a reservation's entry is a
+DHCPv6 reservation too: that is how OPNsense writes a host with a MAC.
+
+Every other entry is left as it is, except one that clashes with the inventory, as with OpenWrt: the
+apply stops and lists it unless you tick *Replace them*. An edit made in the GUI to an `ipm` entry is
+overwritten at the next apply.
+
+### How an apply runs
+
+1. Read the entries of the tables it writes (`search_host`, or `search_reservation` and
+   `search_host_override`).
+2. If nothing differs, stop. Nothing is reconfigured.
+3. Save those entries as JSON to `<data_dir>/backups/dhcp-<time>.conf` on the app side.
+4. Delete the `ipm` entries that changed or went away, and the clashing ones when asked; add the new
+   ones. One API call per entry; a Kea reservation first looks up its subnet.
+5. Reconfigure dnsmasq, or Kea and Unbound.
+6. Read again and check that the entries now equal the inventory.
+
+The API has no staged changes, so a **dry run** works out the calls and sends none of them. If a call
+fails, the apply stops there and the history says the firewall may have changed. Apply again to
+finish: the next apply compares with what is there. OPNsense keeps the configuration before each change
+under System › Configuration › History, where it can be compared and reverted.
+
+### DHCP leases
+
+The lease source reads `api/dnsmasq/leases/search` or `api/kea/leases4/search`: IPv4 leases, with the
+name each device asked for. It only reads. OPNsense's ARP table cannot tell a device heard a moment ago
+from one gone for minutes, so these leases do not count for "last seen".
+
+## MikroTik RouterOS (`mikrotik`)
+
+Written for RouterOS 7, over its REST API (`https://<router>/rest`). "Last seen" needs 7.14 or later.
+
+### Router setup
+
+1. **The service.** REST runs on the `www-ssl` service, which needs a certificate:
+
+   ```
+   /certificate add name=webfig common-name=router.home.arpa
+   /certificate sign webfig
+   /ip service set www-ssl certificate=webfig disabled=no
+   ```
+
+   On a LAN you trust, plain `www` (HTTP, RouterOS 7.9 and later) works too, with `http://` as the API
+   address. The password then crosses the network in the clear.
+2. **The user.** A group with only the policies REST needs, and a user that can sign in from the app's
+   server only:
+
+   ```
+   /user group add name=ip-manager policy=read,write,api,rest-api
+   /user add name=ip-manager group=ip-manager address=<the app server's IP>/32 password="<a long random password>"
+   ```
+
+   RouterOS policies are not per menu: `write` lets this user change any setting. The address limit
+   and a password nobody types are what keep it in its lane.
+3. **Names.** LAN clients must use the router as their DNS server, and it must answer them:
+   `/ip dns set allow-remote-requests=yes`, with your firewall rules keeping port 53 closed from the
+   internet.
+4. **The app side.** Put the password in `/var/lib/ip-manager/router-api-secret` (mode 0600, owned by
+   `ip-manager`) or in `IPM_ROUTER_API_SECRET` in `/etc/ip-manager/env`. In **Settings › Router**:
+   Type *MikroTik RouterOS 7*, the address, and the user. Press **Test**: it shows the RouterOS version
+   and the board. The certificate made above is self-signed: give the router one from a CA you trust
+   and point `router.api_ca_file` at it, or turn the certificate check off on a LAN you trust.
+
+### What it changes
+
+Only static leases whose comment starts with `ipm:` and static DNS records whose comment is `ipm`. As
+commands, a reservation, a static host's IPv6 address and an alias are:
+
+```
+/ip dhcp-server lease add address=10.0.40.11 mac-address=AA:BB:CC:DD:EE:01 comment=ipm:cam-garage
+/ip dns static add name=cam-garage.home.arpa type=A address=10.0.40.11 comment=ipm
+/ip dns static add name=nas.home.arpa type=AAAA address=fd12:3456:789a:10::10 comment=ipm
+/ip dns static add name=media.home.arpa type=CNAME cname=nas.home.arpa comment=ipm
+```
+
+RouterOS does not put a static lease's name in its DNS, so every reservation also gets an A record.
+The leases name no DHCP server, so they hold on every one. An `ipm` record disabled on the router is
+deleted and written again at the next apply. Dynamic leases and DNS records, such as those
+`add-dns-entries` makes (RouterOS 7.23 and later), are never touched. Other static leases and records
+are left as they are, except those that clash with the inventory, as with OpenWrt.
+
+### How an apply runs
+
+The same steps as on OPNsense, with `GET`, `DELETE` and `PUT` on `/ip/dhcp-server/lease` and
+`/ip/dns/static`, and nothing to reconfigure: RouterOS uses each record as soon as it is added. The
+backup holds the static leases and DNS records as the router listed them, as JSON. RouterOS keeps no
+config history of its own; to restore, add the records from the backup again, or keep regular
+`/system backup save` files on the router.
+
+### DHCP leases and last seen
+
+The lease source reads `/ip/dhcp-server/lease` (bound leases, IPv4) and `/ip/arp`, where a `reachable`,
+`delay` or `probe` status counts as heard just now. It only reads.
+
+## pfSense: not supported
+
+pfSense CE and pfSense Plus have no REST API on the firewall itself for DHCP static mappings and DNS
+resolver host overrides. Netgate's own API is for pfSense Plus only and goes through its central
+controller. The community package pfSense-pkg-RESTAPI has the endpoints, but it is installed from
+GitHub outside pfSense's package manager, each build matches one pfSense version, so every pfSense
+upgrade needs the matching package installed again, and Netgate does not support it. An adapter
+would only be as reliable as that package keeping up, so there is none for now. One could be written
+on `ApiAdapter` (see below) the way the OPNsense adapter is.
+
 ## Writing an adapter
 
 An adapter is a class that implements `ip_manager.sync.RouterAdapter`:
@@ -296,7 +475,16 @@ An adapter is a class that implements `ip_manager.sync.RouterAdapter`:
 `leases()`, `traffic()`, `prefixes()`, `wifi()`, `wireguard()` and `wake()` raise `Unsupported` in the base class, so an adapter that cannot do them
 leaves them out. The app then says the router cannot do it, and nothing else depends on it.
 
-Register it in `ADAPTERS` in `ip_manager/sync/__init__.py` with a label and a factory that builds it
-from the settings. It then appears under **Settings › Router › Type**. Put the router's protocol (SSH,
-HTTP API…) behind a small transport object, as `sync/ssh.py` does, so tests can swap in a fake; see
-`tests/fake_router.py`.
+Register it in `ADAPTERS` in `ip_manager/sync/__init__.py` with a label, a factory that builds it
+from the settings, and the reservation fields it cannot write (`EXTRAS`, or none). It then appears
+under **Settings › Router › Type**. Put the router's protocol (SSH, HTTP API…) behind a small transport
+object, as `sync/ssh.py` does, so tests can swap in a fake; see `tests/fake_router.py` and
+`tests/fake_api.py`.
+
+A router whose HTTP API adds and deletes one record per call can build on `ApiAdapter` in
+`sync/api.py`, as the OPNsense and MikroTik adapters do. It implements `records(entries)` (the records
+the entries need, as the API takes them), `entries(records)` (back again), `_records()` (read the
+router: its records IP Manager wrote with their ids, the foreign entries, and the backup text),
+`_add(record)`, `_delete(id)` and, if the router needs a call to use the changes, `_commit()`.
+`ApiAdapter` compares records, so an apply only touches the records that differ, and gives the dry run
+and the check after the apply. `RestAPI` there sends JSON with basic auth and never follows a redirect.

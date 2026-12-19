@@ -27,11 +27,12 @@ subnets and hosts, and writes them to the router's DHCP and DNS.
 - **Checks before anything is saved**: no duplicate IPs, MACs or hostnames; every IP inside its subnet;
   static IPs and reservations outside the DHCP pool; valid hostnames. The add form suggests the next
   free address.
-- **Router sync** through a pluggable adapter. The first adapter is OpenWrt with UCI, over SSH or over
-  **ubus** with an rpcd login whose ACL allows only IP Manager's calls, so the server needs no root
-  key. You see a diff before applying, and a dry run checks the change on the router without applying
-  it. The router config is backed up before every apply, and dnsmasq reloads only when something
-  changed. Every run is kept in a history.
+- **Router sync** through a pluggable adapter. OpenWrt with UCI, over SSH or over **ubus** with an
+  rpcd login whose ACL allows only IP Manager's calls, so the server needs no root key. **OPNsense**
+  (dnsmasq, or Kea with Unbound) and **MikroTik RouterOS 7** over their REST APIs, with a login
+  limited to what IP Manager needs. You see a diff before applying, and on OpenWrt a dry run checks the
+  change on the router without applying it. The router's DHCP and DNS entries are backed up before
+  every apply, and the router reloads only when something changed. Every run is kept in a history.
 - **Finds devices by itself**: unknown MACs in the router's DHCP leases and the VMs and containers on
   Proxmox land in an inbox, each with a suggested name, address and type. Approve, merge into an
   existing host or ignore them; nothing is added or deleted without you. Hosts show when the router
@@ -168,8 +169,9 @@ an older script or LuCI made the reservations.
 
 - [Configuration reference](docs/configuration.md): every setting, environment variables, secrets,
   users and single sign-on.
-- [Router adapters](docs/adapters.md): what the OpenWrt adapter changes on the router, how to set it
-  up, and how to write an adapter for another router.
+- [Router adapters](docs/adapters.md): which routers are supported and what each can do, what the
+  OpenWrt, OPNsense and MikroTik adapters change and how to set them up, why pfSense is not supported,
+  and how to write an adapter for another router.
 - [Import sources and the inbox](docs/import-sources.md): router leases, Proxmox, Docker, Tailscale,
   WireGuard peers, mDNS/SSDP and how far they reach, "last seen", and how to write a source.
 - [Telemetry](docs/telemetry.md): traffic per host, the router setup in LuCI, how the numbers are
@@ -207,8 +209,8 @@ uv run ruff check . && uv run ruff format --check .
 IPM_DATA_DIR=./data IPM_COOKIE_SECURE=false uv run ip-manager serve   # http://127.0.0.1:8080
 ```
 
-The tests use a fake OpenWrt router (`tests/fake_router.py`), so they need no network. The Home
-Assistant integration has its own tests, on Python 3.14:
+The tests use fake routers (`tests/fake_router.py` for OpenWrt, `tests/fake_api.py` for OPNsense and
+MikroTik), so they need no network. The Home Assistant integration has its own tests, on Python 3.14:
 [how to run them](docs/home-assistant.md#development).
 
 `deploy/requirements.txt` pins the versions the install script uses. After changing dependencies,

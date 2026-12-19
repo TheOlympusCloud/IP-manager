@@ -22,7 +22,7 @@ IP Manager reads its settings from four places. The first one that has a value w
 | `session_hours` | `IPM_SESSION_HOURS` | `12` | no | Sign users out after this many hours |
 | `domain` | `IPM_DOMAIN` | none | yes | Home domain appended to hostnames, e.g. `home.arpa`. Syncing needs it |
 | `instance_name` | `IPM_INSTANCE_NAME` | `Home network` | yes | Name shown on the sign-in page |
-| `router.adapter` | `IPM_ROUTER_ADAPTER` | `openwrt` | yes | Router adapter, see [adapters](adapters.md) |
+| `router.adapter` | `IPM_ROUTER_ADAPTER` | `openwrt` | yes | Router adapter: `openwrt`, `opnsense` or `mikrotik`, see [adapters](adapters.md#which-routers) |
 | `router.name` | `IPM_ROUTER_NAME` | `router` | yes | Label for the router in the UI and the history |
 | `router.host` | `IPM_ROUTER_HOST` | none | yes | Router address. Empty means no router: the app is an inventory only |
 | `router.transport` | `IPM_ROUTER_TRANSPORT` | `ssh` | yes | How the OpenWrt adapter reaches the router: `ssh` (as root, with a key) or `ubus` (rpcd's JSON-RPC with a limited login), see [adapters](adapters.md#over-ubus-instead-of-ssh) |
@@ -35,7 +35,13 @@ IP Manager reads its settings from four places. The first one that has a value w
 | `router.ubus_password_file` | `IPM_ROUTER_UBUS_PASSWORD_FILE` | `<data_dir>/ubus-password` | no | File with that login's password, mode 0600; or the password itself in `IPM_ROUTER_UBUS_PASSWORD` |
 | `router.ubus_verify_tls` | `IPM_ROUTER_UBUS_VERIFY_TLS` | `true` | yes | Check the router's TLS certificate. OpenWrt's own self-signed one does not pass |
 | `router.ubus_ca_file` | `IPM_ROUTER_UBUS_CA_FILE` | system CAs | no | CA certificate to check the router's certificate with |
-| `router.timeout` | `IPM_ROUTER_TIMEOUT` | `10` | no | SSH connect timeout, or ubus request timeout, seconds |
+| `router.api_url` | `IPM_ROUTER_API_URL` | `https://<router.host>` | yes | OPNsense or MikroTik: the API address, `https://` or, on a LAN you trust, `http://`. `/api` or `/rest` is added to it |
+| `router.api_user` | `IPM_ROUTER_API_USER` | none | yes | MikroTik: the RouterOS user. OPNsense: the API key |
+| `router.api_secret_file` | `IPM_ROUTER_API_SECRET_FILE` | `<data_dir>/router-api-secret` | no | File with that user's password or the API key's secret, mode 0600; or the secret itself in `IPM_ROUTER_API_SECRET` |
+| `router.api_verify_tls` | `IPM_ROUTER_API_VERIFY_TLS` | `true` | yes | Check the router API's TLS certificate |
+| `router.api_ca_file` | `IPM_ROUTER_API_CA_FILE` | system CAs | no | CA certificate to check the router API's certificate with |
+| `router.opnsense_dhcp` | `IPM_ROUTER_OPNSENSE_DHCP` | `dnsmasq` | yes | OPNsense's DHCP server: `dnsmasq`, or `kea` with the DNS names in Unbound, see [adapters](adapters.md#opnsense-opnsense) |
+| `router.timeout` | `IPM_ROUTER_TIMEOUT` | `10` | no | SSH connect timeout, or ubus or router API request timeout, seconds |
 | `offline_after` | `IPM_OFFLINE_AFTER` | `15` | yes | Minutes without contact before a host shows as offline |
 | `leases.enabled` | `IPM_LEASES_ENABLED` | `true` | yes | Read the router's DHCP leases and neighbour table (needs a router) |
 | `leases.interval` | `IPM_LEASES_INTERVAL` | `5` | yes | Minutes between router lease scans; `0` scans only on demand |
@@ -114,6 +120,9 @@ No secret is ever stored in the config file, the database or the Settings page.
 - **Router ubus password** (only with `router.transport: ubus`): `IPM_ROUTER_UBUS_PASSWORD`, or the
   file in `router.ubus_password_file` (default `<data_dir>/ubus-password`, mode 0600, owned by the
   service user). See [adapters](adapters.md#over-ubus-instead-of-ssh).
+- **Router API secret** (only for OPNsense and MikroTik): `IPM_ROUTER_API_SECRET`, or the file in
+  `router.api_secret_file` (default `<data_dir>/router-api-secret`, mode 0600, owned by the service
+  user): the MikroTik user's password or the OPNsense API key's secret. See [adapters](adapters.md#which-routers).
 - **Proxmox API token secret**: `IPM_PROXMOX_TOKEN_SECRET`, or the file in `proxmox.token_secret_file`
   (default `<data_dir>/proxmox-token`, mode 0600, owned by the service user). See
   [import sources](import-sources.md#proxmox-setup).
