@@ -153,14 +153,18 @@
     showV6();
   }
 
-  // Router settings: only the fields of the chosen transport
-  var transport = $("[data-transport]");
-  if (transport) {
-    var showTransport = function () {
-      $$("[data-for-transport]").forEach(function (el) { el.hidden = el.dataset.forTransport !== transport.value; });
+  // Router settings: only the fields of the chosen router type and, for OpenWrt, transport
+  var adapter = $("[data-adapter]"), transport = $("[data-transport]");
+  if (adapter && transport) {
+    var showRouter = function () {
+      $$("[data-for-adapter]").forEach(function (el) { el.hidden = el.dataset.forAdapter.split(" ").indexOf(adapter.value) < 0; });
+      $$("[data-for-transport]").forEach(function (el) {
+        el.hidden = adapter.value !== "openwrt" || el.dataset.forTransport !== transport.value;
+      });
     };
-    transport.addEventListener("change", showTransport);
-    showTransport();
+    adapter.addEventListener("change", showRouter);
+    transport.addEventListener("change", showRouter);
+    showRouter();
   }
 
   // Labels: the selected hosts' labels, Print, and a PNG of a page at 300 dpi drawn from its SVG

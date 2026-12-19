@@ -15,7 +15,7 @@ import os
 import threading
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
 from .. import audit, notify
@@ -45,6 +45,7 @@ class RouterState:
     backup: str = ""  # the router's config as it is, saved before an apply
     uncommitted: bool = False  # the router has staged changes someone else has not saved
     managed: list[tuple[str, Entry]] = field(default_factory=list)  # (router id, entry) for ``entries``, if known
+    records: list[tuple[str, tuple]] = field(default_factory=list)  # (router id, record) for the adapters in api.py
 
 
 @dataclass(frozen=True)
@@ -179,8 +180,31 @@ def _openwrt(settings: Settings) -> RouterAdapter:
     return OpenWrtAdapter(SSHTransport.from_settings(settings), *args)
 
 
-ADAPTERS: dict[str, tuple[str, Callable[[Settings], RouterAdapter]]] = {
-    "openwrt": ("OpenWrt (UCI over SSH or ubus)", _openwrt),
+def _mikrotik(settings: Settings) -> RouterAdapter:
+    from .api import RestAPI
+    from .mikrotik import MikroTikAdapter
+
+    return MikroTikAdapter(RestAPI.from_settings(settings, "/rest"), settings.get("domain"))
+
+
+def _opnsense(settings: Settings) -> RouterAdapter:
+    from .api import RestAPI
+    from .opnsense import BACKENDS, OPNsenseAdapter
+
+    dhcp = settings.get("router.opnsense_dhcp")
+    if dhcp not in BACKENDS:
+        raise AdapterError(f"Unknown OPNsense DHCP server {dhcp!r}: use dnsmasq or kea")
+    return OPNsenseAdapter(RestAPI.from_settings(settings, "/api"), settings.get("domain"), dhcp)
+
+
+# A reservation's fields that only some routers can write; see the capability table in docs/adapters.md.
+EXTRAS = ("hostid", "leasetime", "options", "boot")
+
+# Type: (label, factory, the reservation fields it cannot write and so leaves out)
+ADAPTERS: dict[str, tuple[str, Callable[[Settings], RouterAdapter], tuple[str, ...]]] = {
+    "openwrt": ("OpenWrt (UCI over SSH or ubus)", _openwrt, ()),
+    "opnsense": ("OPNsense (REST API)", _opnsense, EXTRAS),
+    "mikrotik": ("MikroTik RouterOS 7 (REST API)", _mikrotik, EXTRAS),
 }
 
 
@@ -341,7 +365,9 @@ class Syncer:
 
     def desired(self) -> list[Entry]:
         subnets = {s["id"]: s for s in self.inventory.subnets()}
-        return desired_entries(self.inventory.hosts(), self.settings.get("domain"), subnets)
+        entries = desired_entries(self.inventory.hosts(), self.settings.get("domain"), subnets)
+        unwritten = ADAPTERS.get(self.settings.get("router.adapter"), ("", None, ()))[2]
+        return [replace(e, **dict.fromkeys(unwritten, "")) for e in entries] if unwritten else entries
 
     def refresh_prefixes(self) -> None:
         """Read the router's IPv6 prefixes into the tracked subnets, if there are any. Raises AdapterError."""
@@ -425,7 +451,7 @@ class Syncer:
             changes += [Change("remove", f, None) for _, f, _ in clash]
             if not changes:
                 result = "dry_run" if dry_run else "no_changes"
-                steps.append("Nothing to change; dnsmasq was not reloaded")
+                steps.append("Nothing to change; the router was left as it is")
             else:
                 if not dry_run:
                     backup = self._save_backup(state.backup)
