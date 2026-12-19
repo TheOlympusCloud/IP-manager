@@ -52,9 +52,9 @@ Rules behind it:
 ## Scans
 
 Each source scans on its own interval: router leases and the DNS query log every 5 minutes; Proxmox,
-Docker, Tailscale and mDNS/SSDP every 15 minutes; WireGuard peers every hour, by default (Settings › Import sources, or
-`<source>.interval`, such as `leases.interval`). 0 means only on demand. **Scan now** on the Inbox
-page scans every source; the buttons in Settings scan one.
+Docker, Tailscale and mDNS/SSDP every 15 minutes; WireGuard peers every hour, by default (Settings ›
+Import sources, or `<source>.interval`, such as `leases.interval`). 0 means only on demand. **Scan
+now** on the Inbox page scans every source; the buttons in Settings scan one.
 
 From the command line, for cron or a systemd timer:
 `ip-manager scan [--source lease|proxmox|docker|tailscale|wireguard|discovery|dnslog]`. It prints what each
