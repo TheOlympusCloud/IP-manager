@@ -42,7 +42,8 @@ def iso(t: float) -> str:
 
 
 @pytest.fixture
-def pi():
+def pi(monkeypatch):
+    monkeypatch.setattr(PiholeAdapter, "pause", 0)  # no waiting between tries after a restart
     return FakePihole()
 
 
@@ -60,7 +61,11 @@ def test_pihole_writes_one_item_per_name_and_leaves_its_own_alone(pi, settings):
     pi.dns["cnameRecords"] = ["www.lan,printer.lan,300"]
     a = PiholeAdapter(pi, Owned(settings, "pi"))
     steps = apply(a, ALL)
-    assert steps == ["Deleted 0 and added 4 records", "Checked the DNS server matches the inventory"]
+    assert steps == [
+        "Deleted 0 and added 4 records",
+        "Restarted Pi-hole's DNS server for the CNAME records",
+        "Checked the DNS server matches the inventory",
+    ]
     assert sorted(pi.dns["hosts"]) == [
         "10.0.0.2 printer.lan",
         "10.0.10.10 nas.home.arpa",
@@ -85,7 +90,7 @@ def test_pihole_writes_one_item_per_name_and_leaves_its_own_alone(pi, settings):
     assert pi.dns["cnameRecords"] == ["www.lan,printer.lan,300"]
     assert pi.writes() == [
         ("DELETE", "/config/dns/hosts/10.0.10.10%20nas.home.arpa"),
-        ("DELETE", "/config/dns/cnameRecords/media.home.arpa%2Cnas.home.arpa"),
+        ("DELETE", "/config/dns/cnameRecords/media.home.arpa%2Cnas.home.arpa?restart=false"),
         ("PUT", "/config/dns/hosts/10.0.10.12%20nas.home.arpa"),
     ]
 
@@ -163,6 +168,78 @@ def test_pihole_calls_happen_in_a_session_and_bad_answers_say_so(pi, settings):
     with pytest.raises(AdapterError, match="Unexpected answer from Pi-hole for /config/dns"):
         a.read()
     assert pi.open == 0, "the session is closed after a failure too"
+
+
+def test_pihole_restarts_once_for_its_cname_records(pi, settings):
+    a = PiholeAdapter(pi, Owned(settings, "pi"))
+    aliases = [Entry("cname", f"{n}.home.arpa", "", target="nas.home.arpa") for n in ("backup", "files", "media")]
+    steps = apply(a, sorted([NAS, *aliases]))
+    assert steps == [
+        "Deleted 0 and added 4 records",
+        "Restarted Pi-hole's DNS server for the CNAME records",
+        "Checked the DNS server matches the inventory",
+    ]
+    assert pi.restarts == 1 and len(pi.dns["cnameRecords"]) == 3
+    assert [p for _, p in pi.writes() if "cnameRecords" in p and not p.endswith("?restart=false")] == []
+    apply(a, [NAS])
+    assert pi.restarts == 2 and pi.dns["cnameRecords"] == [], "deleting them restarts once too"
+    apply(a, [NAS, CAM])
+    assert pi.restarts == 2, "host records need no restart"
+    assert pi.open == 0 and pi.logins == pi.logouts
+
+
+def test_an_apply_that_stops_after_a_cname_still_restarts_for_it(pi, settings):
+    pi.fail_on = ("PUT", "/config/dns/hosts/10.0.10.10%20nas.home.arpa")  # the CNAME is written first
+    with pytest.raises(AdapterError, match="failed after 1 of 2 records") as e:
+        apply(PiholeAdapter(pi, Owned(settings, "pi")), [MEDIA, NAS])
+    assert e.value.changed and pi.restarts == 1 and pi.dns["cnameRecords"] == ["media.home.arpa,nas.home.arpa"]
+
+
+def test_the_apply_waits_for_the_old_ftl_to_stop(pi, settings):
+    pi.lag = 1  # it still answers once after the restart was asked for
+    apply(PiholeAdapter(pi, Owned(settings, "pi")), [NAS, MEDIA])
+    assert pi.restarts == 1 and pi.dns["cnameRecords"] == ["media.home.arpa,nas.home.arpa"]
+
+
+def test_a_restart_that_loses_the_session_signs_in_again(pi, settings):
+    pi.restore_sessions = False
+    apply(PiholeAdapter(pi, Owned(settings, "pi")), [NAS, MEDIA])
+    assert pi.restarts == 1 and pi.logins == 3, "the read, the apply, and once more after the restart"
+    assert pi.dns["cnameRecords"] == ["media.home.arpa,nas.home.arpa"] and pi.open == 0
+
+
+def test_a_pihole_that_may_not_restart_says_so(pi, settings):
+    pi.allow_destructive = False
+    with pytest.raises(AdapterError, match="webserver.api.allow_destructive is off") as e:
+        apply(PiholeAdapter(pi, Owned(settings, "pi")), [NAS, MEDIA])
+    assert e.value.changed and pi.restarts == 0 and pi.dns["cnameRecords"] == ["media.home.arpa,nas.home.arpa"]
+
+
+def test_a_pihole_that_does_not_come_back(pi, settings):
+    pi.downtime = 10**9
+    a = PiholeAdapter(pi, Owned(settings, "pi"))
+    a.timeout = 0.05
+    with pytest.raises(AdapterError, match="Pi-hole did not come back within 0 s of its restart") as e:
+        apply(a, [MEDIA, NAS])
+    assert e.value.changed
+
+
+def test_a_restart_is_asked_for_once_even_when_the_wait_fails(pi, settings):
+    pi.break_reads = True  # Pi-hole restarts, but its config never reads again
+    a = PiholeAdapter(pi, Owned(settings, "pi"))
+    a.timeout = 0.05
+    with pytest.raises(AdapterError, match="did not come back"):
+        apply(a, [MEDIA])
+    assert pi.restarts == 1
+
+
+def test_a_failed_check_after_the_writes_says_the_server_may_have_changed(con, settings, inv, servers, pi):
+    inv.save_host({"hostname": "nas", "subnet_id": servers["id"], "ip": "10.0.10.10", "type": "static"})
+    pi.break_reads = True
+    sy = DnsSyncer(con, settings, PiholeAdapter(pi, Owned(settings, "pi")))
+    row = dict(con.execute("SELECT * FROM sync_runs WHERE id = ?", (sy.run("admin", dry_run=False),)).fetchone())
+    assert row["result"] == "failed" and "The records were written but reading them back failed" in row["error"]
+    assert "nothing was changed" not in row["error"]
 
 
 def test_adguard_rewrites_and_the_users_own(ag, settings):
@@ -287,6 +364,8 @@ def test_the_query_log_gives_last_seen_and_devices_no_one_else_knows(con, settin
         {"time": t - 10, "client": {"ip": "10.0.10.10", "name": "nas.home.arpa"}},
         {"time": t - 20, "client": {"ip": "10.0.10.50", "name": None}},
         {"time": t - 25, "client": {"ip": "10.0.10.60", "name": "10.0.10.60"}},
+        {"time": t - 26, "client": {"ip": "10.0.10.0", "name": ""}},
+        {"time": t - 27, "client": {"ip": "10.0.10.255", "name": ""}},
         {"time": t - 30, "client": {"ip": "192.168.99.5", "name": "elsewhere"}},
         {"time": t - 40, "client": {"ip": "fd12::50", "name": "phone6"}},
         {"time": t - 4000, "client": {"ip": "10.0.10.70", "name": "old"}},
@@ -301,6 +380,8 @@ def test_the_query_log_gives_last_seen_and_devices_no_one_else_knows(con, settin
         "10.0.10.50": iso(t),
         "10.0.10.10": iso(t - 10),
         "10.0.10.60": iso(t - 25),
+        "10.0.10.0": iso(t - 26),
+        "10.0.10.255": iso(t - 27),
         "192.168.99.5": iso(t - 30),
     }
     Inbox(con).record("dnslog", report)
@@ -337,6 +418,14 @@ def test_adguard_query_log_pages_back_to_the_start(ag, settings, monkeypatch):
         ("10.0.10.52", "", "2026-12-19T07:20:03+00:00"),
     ]
     assert [p for m, p in ag.calls] == ["/querylog?limit=2", "/querylog?limit=2&older_than=2026-12-19T07%3A20%3A04Z"]
+
+
+def test_adguard_query_log_stops_when_paging_goes_nowhere(ag, settings, monkeypatch):
+    monkeypatch.setattr(dns_mod, "PAGE", 2)
+    ag.log = [{"time": "garbled", "client": "10.0.10.50"}, {"time": "garbled", "client": "10.0.10.51"}]
+    ag.request = lambda method, path, body=None: ag.calls.append(path) or {"data": ag.log, "oldest": "same"}
+    assert AdGuardAdapter(ag, Owned(settings, "ag")).queries(0) == []
+    assert len(ag.calls) == 2, "the second page had the same oldest time"
 
 
 def test_the_query_log_source_is_set_up_with_the_dns_server(settings, monkeypatch, pi):

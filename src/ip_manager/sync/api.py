@@ -198,7 +198,11 @@ class ApiAdapter(RouterAdapter):
             steps += self._commit()
         except AdapterError as e:
             raise AdapterError(f"The records were written but applying them failed: {e}", changed=True) from e
-        if self.read().entries != sorted(desired):
+        try:
+            got = self.read().entries
+        except AdapterError as e:
+            raise AdapterError(f"The records were written but reading them back failed: {e}", changed=True) from e
+        if got != sorted(desired):
             raise AdapterError(f"After the apply, {self.place}'s entries do not match the inventory", changed=True)
         steps.append(f"Checked {self.place} matches the inventory")
         return steps

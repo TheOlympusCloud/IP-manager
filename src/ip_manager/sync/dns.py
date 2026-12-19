@@ -12,9 +12,10 @@ from __future__ import annotations
 import ipaddress
 import json
 import re
+import time
 import urllib.parse
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -127,7 +128,8 @@ def _entry(name: str, answer: str) -> Entry:
 
 # Pi-hole v6: its local DNS records and CNAME records are two lists in its config, dns.hosts and
 # dns.cnameRecords, changed one item at a time. Items read "10.0.10.10 nas.home.arpa" and
-# "media.home.arpa,nas.home.arpa"; IP Manager writes one name per item.
+# "media.home.arpa,nas.home.arpa"; IP Manager writes one name per item. dnsmasq reads a host record
+# as soon as FTL writes it to its hosts folder, but a CNAME record only when FTL restarts.
 HOSTS, CNAMES = "/config/dns/hosts", "/config/dns/cnameRecords"
 
 
@@ -147,14 +149,17 @@ class PiholeAPI(RestAPI):
         self.password, self.depth = password, 0
         self.headers = {}  # no basic auth: Pi-hole takes the password only to open a session
 
+    def sign_in(self) -> None:
+        got = self.request("POST", "/auth", {"password": self.password})
+        session = got.get("session") if isinstance(got, dict) else None
+        if not isinstance(session, dict) or not session.get("valid"):
+            raise AdapterError("POST /auth: Pi-hole did not open a session. Is this its address?")
+        self.headers = {"X-FTL-SID": str(session["sid"])} if session.get("sid") else {}  # no sid: no password
+
     @contextmanager
     def session(self) -> Iterator[None]:
         if self.depth == 0:
-            got = self.request("POST", "/auth", {"password": self.password})
-            session = got.get("session") if isinstance(got, dict) else None
-            if not isinstance(session, dict) or not session.get("valid"):
-                raise AdapterError("POST /auth: Pi-hole did not open a session. Is this its address?")
-            self.headers = {"X-FTL-SID": str(session["sid"])} if session.get("sid") else {}  # no sid: no password
+            self.sign_in()
         self.depth += 1
         try:
             yield
@@ -176,6 +181,8 @@ def _version(doc, part: str) -> str:
 class PiholeAdapter(DnsAdapter):
     label = "Pi-hole"
     config_path = "dns.hosts, dns.cnameRecords"
+    pause, settle, timeout = 1.0, 10.0, 60.0  # seconds, after a restart: between tries, to see it stop, to come back
+    restart = False  # a CNAME record was written or deleted, and FTL has not restarted since
 
     def _value(self, record: Record) -> str:
         where, f = record
@@ -192,8 +199,56 @@ class PiholeAdapter(DnsAdapter):
             return super().read()
 
     def apply(self, state, desired, remove, dry_run):
+        self.restart = False
         with self.api.session():
-            return super().apply(state, desired, remove, dry_run)
+            try:
+                return super().apply(state, desired, remove, dry_run)
+            except AdapterError:
+                if self.restart:  # stopped after writing CNAME records: they still need the restart
+                    with suppress(AdapterError):
+                        self._commit()
+                raise
+
+    def _commit(self) -> list[str]:
+        """Restart FTL once for all the CNAME records written with restart=false."""
+        if not self.restart:
+            return []
+        self.restart = False  # once, whatever happens next
+        try:
+            self.api.request("POST", "/action/restartdns")
+        except Refused as e:
+            if e.status != 403:
+                raise
+            raise AdapterError(
+                "Pi-hole may not restart (webserver.api.allow_destructive is off), so the CNAME records take "
+                "effect at its next restart"
+            ) from e
+        except AdapterError:
+            pass  # FTL may stop before it answers
+        self._back()
+        return ["Restarted Pi-hole's DNS server for the CNAME records"]
+
+    def _back(self) -> None:
+        """Wait until FTL has stopped and answers again, and sign in again if the restart lost the session."""
+        start, stopped = time.monotonic(), False
+        while True:
+            time.sleep(self.pause)
+            try:
+                self.api.request("GET", "/config/dns")
+            except Refused as e:
+                if e.status != 401:
+                    raise
+                self.api.sign_in()  # sessions are not restored (webserver.session.restore off)
+                return
+            except AdapterError as e:
+                stopped = True
+                if time.monotonic() - start > self.timeout:
+                    raise AdapterError(
+                        f"Pi-hole did not come back within {self.timeout:.0f} s of its restart: {e}"
+                    ) from e
+                continue
+            if stopped or time.monotonic() - start > self.settle:
+                return
 
     def render(self, entries: list[Entry]) -> str:
         return "".join(self._value(r) + "\n" for r in self.records(entries))  # the items as Pi-hole lists them
@@ -234,12 +289,19 @@ class PiholeAdapter(DnsAdapter):
         backup = json.dumps({"dns.hosts": dns["hosts"], "dns.cnameRecords": dns["cnameRecords"]}, indent=1)
         return items, backup
 
+    def _call(self, method: str, path: str) -> None:
+        """A CNAME change takes restart=false: _commit restarts FTL once, after all of them."""
+        if path.startswith(CNAMES + "/"):
+            self.restart = True  # before the call: one that gets no answer may still be done
+            path += "?restart=false"
+        self.api.request(method, path)
+
     def _write(self, record: Record) -> None:
-        self.api.request("PUT", f"{record[0]}/{urllib.parse.quote(self._value(record), safe='')}")
+        self._call("PUT", f"{record[0]}/{urllib.parse.quote(self._value(record), safe='')}")
 
     def _erase(self, rid: str) -> None:
         try:
-            self.api.request("DELETE", rid)
+            self._call("DELETE", rid)
         except Refused as e:
             if e.status != 404:  # 404: someone deleted it since the read, which is what was wanted
                 raise
@@ -326,8 +388,8 @@ class AdGuardAdapter(DnsAdapter):
                 name = info.get("name") if isinstance(info, dict) else ""
                 if r.get("client"):
                     out.append(Query(str(r["client"]), str(name or ""), at))
-            older = str(doc.get("oldest") or "")
-            if len(rows) < PAGE or not older:
+            last, older = older, str(doc.get("oldest") or "")
+            if len(rows) < PAGE or not older or older == last:
                 return out
         return out
 

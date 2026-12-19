@@ -3,8 +3,12 @@
 Each answers what ``sync.dns`` sends, with the shapes their documentation gives: Pi-hole keeps
 ``dns.hosts`` ("IP NAME [NAME…]") and ``dns.cnameRecords`` ("ALIAS,TARGET[,TTL]") as lists in its
 config, adds and deletes one URL-encoded item per call, refuses an item it has (400) or lacks (404),
-and answers only inside a session. AdGuard Home lists rewrites as ``{domain, answer, enabled}``, adds
-and deletes them with a JSON body and answers those with an empty 200.
+and answers only inside a session. A CNAME change without ``?restart=false``, or ``POST
+/action/restartdns``, restarts FTL as Pi-hole does (``dns.cnameRecords`` has FLAG_RESTART_FTL):
+the next ``downtime`` calls get no answer, and the session is gone unless sessions are restored.
+
+AdGuard Home lists rewrites as ``{domain, answer, enabled}``, adds and deletes them with a JSON body,
+and answers those with an empty 200.
 """
 
 from __future__ import annotations
@@ -30,11 +34,24 @@ class FakePihole:
         self.fail_on: tuple[str, str] | None = None  # (method, path) that fails
         self.fail_with: type[AdapterError] = Refused
         self.keep_failed_write = False  # a failed write that the server did carry out (no answer came)
+        self.restarts = 0
+        self.downtime = 2  # calls that get no answer while FTL restarts
+        self.lag = 0  # calls the old FTL still answers after a restart, before it stops
+        self.down = 0
+        self.stopping = 0
+        self.restore_sessions = True  # webserver.session.restore
+        self.allow_destructive = True  # webserver.api.allow_destructive
+        self.break_reads = False  # reading the config fails once something was written
+        self.signed_in = False
+
+    def sign_in(self) -> None:
+        self.logins += 1
+        self.signed_in = True
 
     @contextmanager
     def session(self):
         if not self.open:
-            self.logins += 1
+            self.sign_in()
         self.open += 1
         try:
             yield
@@ -42,14 +59,32 @@ class FakePihole:
             self.open -= 1
             if not self.open:
                 self.logouts += 1
+                self.signed_in = False
 
     def writes(self) -> list[tuple[str, str]]:
         return [c for c in self.calls if c[0] in ("PUT", "DELETE")]
 
+    def _restart(self) -> None:
+        self.restarts += 1
+        self.stopping, self.down = self.lag, self.downtime
+        self.signed_in = self.signed_in and self.restore_sessions
+
     def request(self, method: str, path: str, body=None):
-        if not self.open:
+        if self.stopping:
+            self.stopping -= 1
+        elif self.down:
+            self.down -= 1
+            raise AdapterError(f"{method} {path}: [Errno 111] Connection refused")
+        if not self.open or not self.signed_in:
             raise Refused(f"{method} {path}: Pi-hole refused the login.", 401)
         self.calls.append((method, path))
+        if method == "POST" and path == "/action/restartdns":
+            if not self.allow_destructive:
+                raise Refused(f"{method} {path}: not allowed.", 403)
+            self._restart()
+            return {"status": "success"}
+        if self.break_reads and path == "/config/dns" and self.writes():
+            raise AdapterError(f"{method} {path}: 502 Bad Gateway")
         if method == "GET" and path == "/info/version":
             return {"version": {"core": {"local": {"version": "v6.1.4"}}, "ftl": {"local": {"version": "v6.2.3"}}}}
         if method == "GET" and path == "/config/dns":
@@ -58,9 +93,13 @@ class FakePihole:
             q = urllib.parse.parse_qs(path.partition("?")[2])
             since, length = float(q["from"][0]), int(q["length"][0])
             return {"queries": [x for x in self.queries if x["time"] >= since][:length], "recordsTotal": 0}
+        path, _, query = path.partition("?")
         where, _, item = path.rpartition("/")
         if where in LISTS and method in ("PUT", "DELETE"):
-            return self._change(method, path, LISTS[where], urllib.parse.unquote(item))
+            out = self._change(method, path, LISTS[where], urllib.parse.unquote(item))
+            if LISTS[where] == "cnameRecords" and "restart=false" not in query:
+                self._restart()
+            return out
         raise Refused(f"{method} {path}: 404 Not Found", 404)
 
     def _change(self, method: str, path: str, key: str, item: str):

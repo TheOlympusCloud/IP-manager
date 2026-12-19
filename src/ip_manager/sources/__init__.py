@@ -165,7 +165,7 @@ class DnsQueryLog(Source):
                 addr = ipaddress.IPv4Address(ip)
             except ValueError:
                 continue
-            if ip in known or not any(addr in n for n in nets):
+            if ip in known or not any(addr in n and addr not in (n.network_address, n.broadcast_address) for n in nets):
                 continue
             short = "" if name == ip else name.split(".")[0]  # Pi-hole names a client its rDNS name, or none
             devices.append(Device(ip, ip=ip, name=short, label=f"Asks {self.label} for names"))
