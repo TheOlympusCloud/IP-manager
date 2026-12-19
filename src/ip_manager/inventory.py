@@ -102,9 +102,13 @@ class Inventory:
     def delete_subnet(self, subnet_id: int) -> str | None:
         """Returns an error message if the subnet has hosts that no subnet around it can take."""
         others = [s for s in self.subnets() if s["id"] != subnet_id]
-        n = sum(not val.subnet_of(h["ip"], others) for h in self.hosts(subnet_id))
+        mine = self.hosts(subnet_id)
+        n = sum(not val.subnet_of(h["ip"], others) for h in mine)
         if n:
             return f"Move or delete its {n} host(s) first."
+        moves = val.ipv6_moves(mine, others, self.hosts())
+        if moves:
+            return " ".join(moves[:5]) + " Change or clear their IPv6 interface ID first."
         old = self.subnet(subnet_id)
         with self.con:
             self._rehome(others)

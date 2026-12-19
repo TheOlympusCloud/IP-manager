@@ -18,6 +18,7 @@ PREFIX = "2001:db8:0:10::/64"
 ULA48 = "fd12:3456:789a"
 CAM_MAC = "aa:bb:cc:00:00:02"
 PHONE_MAC = "aa:bb:cc:00:00:31"
+ULA64 = f"{ULA48}:64::/64"
 
 
 def subnet_form(**kw):
@@ -145,6 +146,34 @@ def test_same_interface_id_is_fine_in_another_subnet(inv, v6net, tracked):
     assert [h["ipv6_address"] for h in inv.hosts()] == ["2001:db8:0:10::10", ""]  # the tracked prefix is unknown
     _, problems = inv.check_host({**b, "hostname": "c", "ip": "10.0.20.11", "ipv6": "2001:db8:0:20::10"})
     assert problems[0].message.startswith("The prefix of Lan is not known yet") and problems[0].fix_value == "::10"
+
+
+# A network of its own inside Servers (10.0.10.0/24, pool .200-.249), with its own prefix
+LAB = {"name": "Lab", "cidr": "10.0.10.64/26", "gateway": "10.0.10.65", "ipv6_mode": "ula", "ipv6_prefix": ULA64}
+
+
+def test_hosts_a_subnet_change_moves_must_keep_a_free_interface_id(inv, v6net):
+    lab, _ = inv.save_subnet(LAB)
+    assert inv.save_host({"hostname": "nas", "subnet_id": v6net["id"], "ip": "10.0.10.10", "ipv6": "::10"})[0]
+    assert inv.save_host({"hostname": "pi", "subnet_id": lab["id"], "ip": "10.0.10.100", "ipv6": "::10"})[0]
+    # deleting or shrinking Lab moves pi to Servers, where ::10 is nas's: refused, not a database error
+    assert inv.delete_subnet(lab["id"]) == (
+        "pi would move to Servers, where ::10 is taken. Change or clear their IPv6 interface ID first."
+    )
+    saved, problems = inv.save_subnet({**lab, "cidr": "10.0.10.64/27"}, lab["id"])
+    assert saved is None and [p.message for p in problems] == [
+        "pi would move to Servers, where ::10 is taken. Change or clear their IPv6 interface ID first."
+    ]
+    inv.save_subnet({**v6net, "vlan": "10", "ipv6_mode": "", "ipv6_prefix": ""}, v6net["id"])  # refused: nas
+    nas = next(h for h in inv.hosts() if h["hostname"] == "nas")
+    assert inv.save_host({**nas, "ipv6": ""}, nas["id"])[0]
+    assert inv.save_subnet({**v6net, "vlan": "10", "ipv6_mode": "", "ipv6_prefix": ""}, v6net["id"])[0]
+    assert inv.delete_subnet(lab["id"]) == (
+        "pi would move to Servers, where IPv6 is off. Change or clear their IPv6 interface ID first."
+    )
+    pi = next(h for h in inv.hosts() if h["hostname"] == "pi")
+    assert inv.save_host({**pi, "ipv6": ""}, pi["id"])[0]
+    assert inv.delete_subnet(lab["id"]) is None and inv.host(pi["id"])["subnet_id"] == v6net["id"]
 
 
 def test_helpers():

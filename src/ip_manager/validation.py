@@ -311,6 +311,21 @@ def inside(subnet: Mapping, subnets: Iterable[Mapping]) -> list[Mapping]:
     return [s for s in subnets if network(s) != net and network(s).subnet_of(net)]
 
 
+def ipv6_moves(leaving: Iterable[Mapping], subnets: list[Mapping], hosts: Iterable[Mapping]) -> list[str]:
+    """Why hosts of ``leaving``, which move to their network in ``subnets`` (``subnet_of``), can't keep their IPv6
+    interface ID there: IPv6 is off in it, or another host there has the same one."""
+    out = []
+    for h in leaving:
+        home = subnet_of(h["ip"], subnets)
+        if not (h.get("ipv6") and home):
+            continue
+        if not home.get("ipv6_mode"):
+            out.append(f"{h['hostname']} would move to {home['name']}, where IPv6 is off.")
+        elif any(o["subnet_id"] == home["id"] and o.get("ipv6") == h["ipv6"] for o in hosts):
+            out.append(f"{h['hostname']} would move to {home['name']}, where {h['ipv6']} is taken.")
+    return out
+
+
 def reserved(subnet: Mapping, subnets: list[Mapping]) -> tuple[dict[int, tuple[str, Mapping]], list[Mapping]]:
     """What a host of ``subnet`` can't take: system addresses (by integer, with their kind and subnet), and the
     subnets whose DHCP pool lies in its range.
@@ -536,14 +551,8 @@ def validate_subnet(
                 p.append(Problem("dhcp_start", f"The pool overlaps the DHCP pool of {o['name']}."))
             if mine and o["gateway"] and in_pool(v, o["gateway"]):
                 p.append(Problem("dhcp_start", f"The pool covers the gateway of {o['name']}."))
-        outside = [
-            h["hostname"]
-            for h in hosts
-            if subnet_id
-            and h["subnet_id"] == subnet_id
-            and ipaddress.IPv4Address(h["ip"]) not in net
-            and not subnet_of(h["ip"], others)
-        ]
+        leaving = [h for h in own if ipaddress.IPv4Address(h["ip"]) not in net]
+        outside = [h["hostname"] for h in leaving if not subnet_of(h["ip"], others)]
         if outside:
             p.append(
                 Problem(
@@ -551,6 +560,9 @@ def validate_subnet(
                     f"{len(outside)} host(s) would end up outside the subnet: {', '.join(outside[:5])}.",
                 )
             )
+        moves = ipv6_moves(leaving, others, hosts)
+        if moves:
+            p.append(Problem("cidr", " ".join(moves[:5]) + " Change or clear their IPv6 interface ID first."))
         in_range = [h for h in hosts if ipaddress.IPv4Address(h["ip"]) in net]
         pooled = [h["hostname"] for h in in_range if in_pool(v, h["ip"])]
         if pooled:

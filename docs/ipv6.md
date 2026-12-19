@@ -64,7 +64,9 @@ stored as its ID. The checks:
 - `::1` gets a warning: OpenWrt gives itself `::1` in each prefix it hands out, unless the interface's
   *IPv6 suffix* (`ip6ifaceid`) says otherwise.
 
-Turning IPv6 off on a subnet is refused while any of its hosts has an IPv6 address.
+Turning IPv6 off on a subnet is refused while any of its hosts has an IPv6 address. So is a change
+that moves a host with an IPv6 ID to another subnet (deleting or shrinking a subnet inside another one
+hands its hosts to the one around it) when IPv6 is off there or another host there has the same ID.
 
 What each host type gets:
 
