@@ -144,7 +144,8 @@ class PiholeAPI(RestAPI):
 
     def __init__(self, base: str, password: str, verify: bool = True, ca_file: str = "", timeout: int = 10):
         super().__init__(base, "", "", verify, ca_file, timeout)
-        self.password, self.headers, self.depth = password, {}, 0
+        self.password, self.depth = password, 0
+        self.headers = {}  # no basic auth: Pi-hole takes the password only to open a session
 
     @contextmanager
     def session(self) -> Iterator[None]:
@@ -183,7 +184,7 @@ class PiholeAdapter(DnsAdapter):
     def test(self) -> str:
         with self.api.session():
             doc = self.api.request("GET", "/info/version")
-            self._items()  # the password may read the config
+            self._items()  # checks the password can read the config
         return f"Pi-hole {_version(doc, 'core')}, FTL {_version(doc, 'ftl')}"
 
     def read(self):
@@ -331,8 +332,12 @@ class AdGuardAdapter(DnsAdapter):
         return out
 
 
+def _url(s: Settings) -> str:
+    return s.get("dns.url").rstrip("/")
+
+
 def _api(s: Settings, cls: type[RestAPI], path: str, *login: str) -> RestAPI:
-    url = s.get("dns.url").rstrip("/")
+    url = _url(s)
     problem = http_client.check_url(url, "DNS server", "http://10.0.10.53")
     if problem:
         raise AdapterError(problem)
@@ -341,13 +346,13 @@ def _api(s: Settings, cls: type[RestAPI], path: str, *login: str) -> RestAPI:
 
 
 def _pihole(s: Settings) -> DnsAdapter:
-    return PiholeAdapter(_api(s, PiholeAPI, "/api"), Owned(s, f"pihole {s.get('dns.url')}"))
+    return PiholeAdapter(_api(s, PiholeAPI, "/api"), Owned(s, f"pihole {_url(s)}"))
 
 
 def _adguard(s: Settings) -> DnsAdapter:
     if not s.get("dns.user"):
         raise AdapterError("No AdGuard Home user: enter it under Settings › DNS server.")
-    return AdGuardAdapter(_api(s, AdGuardAPI, "/control", s.get("dns.user")), Owned(s, f"adguard {s.get('dns.url')}"))
+    return AdGuardAdapter(_api(s, AdGuardAPI, "/control", s.get("dns.user")), Owned(s, f"adguard {_url(s)}"))
 
 
 # Type: (label, factory)

@@ -265,6 +265,8 @@ def test_make_dns_adapter_checks_the_settings(settings, monkeypatch, tmp_path):
     (tmp_path / "dns-secret").write_text("pw\n")
     a = make_dns_adapter(settings)
     assert isinstance(a, PiholeAdapter) and a.api.base == "http://10.0.10.53/api" and a.api.password == "pw"
+    settings.set("dns.url", "http://10.0.10.53")
+    assert make_dns_adapter(settings).owned.name == a.owned.name, "a trailing / is the same server"
     settings.set("dns.adapter", "adguard")
     with pytest.raises(AdapterError, match="No AdGuard Home user"):
         make_dns_adapter(settings)
@@ -275,9 +277,6 @@ def test_make_dns_adapter_checks_the_settings(settings, monkeypatch, tmp_path):
     settings.set("dns.adapter", "bind")
     with pytest.raises(AdapterError, match="Unknown DNS server type 'bind': use pihole or adguard"):
         make_dns_adapter(settings)
-
-
-# The query log
 
 
 def test_the_query_log_gives_last_seen_and_devices_no_one_else_knows(con, settings, inv, servers, pi):
@@ -351,9 +350,6 @@ def test_the_query_log_source_is_set_up_with_the_dns_server(settings, monkeypatc
     settings.set("dns.interval", 0)
     source = kind.make(settings, None)
     assert abs(source.since - (time.time() - 16 * 60)) < 5, "on demand only: back as far as the offline time"
-
-
-# Over HTTP
 
 
 class Server(BaseHTTPRequestHandler):
@@ -443,9 +439,6 @@ def test_adguard_writes_take_an_answer_that_is_not_json(base, settings):
         api.send("POST", "/rewrite/delete", {})
     with pytest.raises(Refused, match="AdGuard Home refused the login. Check the user and the password"):
         AdGuardAPI(base + "/control", "ipm", "wrong").send("POST", "/rewrite/add", {})
-
-
-# The app
 
 
 @pytest.fixture
