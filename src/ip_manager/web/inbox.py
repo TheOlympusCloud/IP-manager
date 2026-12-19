@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from flask import Blueprint, flash, redirect, render_template, request, url_for
 
-from .. import sources
+from .. import devices, sources
 from ..inbox import Inbox, scan
 from ..sources import SourceError
-from .common import by_field, changed, con, ext, inv, settings
+from .common import by_field, changed, con, config, ext, inv, settings
 
 bp = Blueprint("inbox", __name__)
 
@@ -26,7 +26,7 @@ def _render(edit: int | None = None, form=None, problems=(), status: int = 200):
     page = render_template(
         "inbox.html",
         view=view,
-        rows=ib.pending() if view == "pending" else ib.ignored(),
+        rows=ib.pending(devices.oui_path(config())) if view == "pending" else ib.ignored(),
         counts=ib.counts(),
         edit=edit if edit is not None else request.args.get("edit", type=int),
         merge=request.args.get("merge", type=int),
@@ -38,6 +38,7 @@ def _render(edit: int | None = None, form=None, problems=(), status: int = 200):
         labels={n: k.label for n, k in sources.SOURCES.items()},
         subnets=inv().subnets(),
         hosts=inv().hosts(),
+        types=devices.TYPES,
     )
     return page, status
 
@@ -49,18 +50,15 @@ def page():
 
 @bp.post("/inbox/scan")
 def scan_now():
-    back = (
-        redirect(url_for("settings.page") + "#import")
-        if request.form.get("back") == "settings"
-        else redirect(url_for("inbox.page"))
-    )
+    pages = {"settings": url_for("settings.page") + "#import", "wifi": url_for("wifi.page")}
+    back = redirect(pages.get(request.form.get("back", ""), url_for("inbox.page")))
     try:
         results = scan(con(), settings(), ext()["adapter"], only=request.form.get("source") or None)
     except SourceError as e:
         flash(str(e), "error")
         return back
     if not results:
-        flash("No import source is set up. Connect a router or Proxmox in Settings.", "error")
+        flash("No import source is set up. Connect a router or another source in Settings › Import sources.", "error")
     elif all(r["ok"] for r in results.values()):
         new = sum(r["new"] for r in results.values())
         flash(f"Found {new} new device{'s' if new != 1 else ''}." if new else "Scanned. Nothing new.")

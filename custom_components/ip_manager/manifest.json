@@ -1,0 +1,12 @@
+{
+  "domain": "ip_manager",
+  "name": "IP Manager",
+  "codeowners": [],
+  "config_flow": true,
+  "documentation": "https://github.com/TheOlympusCloud/IP-manager/blob/main/docs/home-assistant.md",
+  "integration_type": "hub",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/TheOlympusCloud/IP-manager/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}

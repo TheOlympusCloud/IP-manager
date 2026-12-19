@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import icon, csrf, traffic_note %}
+{% from "_macros.html" import icon, csrf, traffic_note, problems_for, invalid, legacy_token_banner, token_table %}
 {% set active = "settings" %}
 {% block title %}Settings{% endblock %}
 {% macro lock(key) %}{% if s.locked(key) %} <span class="locked">{{ icon('lock', 'icon-sm') }}set in config file</span>{% endif %}{% endmacro %}
@@ -9,7 +9,7 @@
 <main class="page">
 <div class="page-head"><div><h1>Settings</h1><p>Everything here can also be set in the config file{% if config_source %} (<span class="mono">{{ config_source }}</span>){% endif %} or the environment. Values set there are locked here.</p></div></div>
 <div class="settings">
-<nav class="settings-nav" aria-label="Settings sections"><a href="#general" aria-current="true">General</a><a href="#routers">Router</a><a href="#import">Import sources</a><a href="#telemetry">Telemetry</a><a href="#git">Git export</a><a href="#users">Users &amp; sign-in</a></nav>
+<nav class="settings-nav" aria-label="Settings sections"><a href="#general" aria-current="true">General</a><a href="#routers">Router</a><a href="#dns">DNS server</a><a href="#wol">Wake-on-LAN</a><a href="#labels">Labels</a><a href="#import">Import sources</a><a href="#telemetry">Telemetry</a><a href="#uptime">Uptime checks</a><a href="#notifications">Notifications</a><a href="#git">Git export</a><a href="#backup">Backup</a><a href="#audit">Audit log</a><a href="#api">API tokens</a><a href="#users">Users &amp; sign-in</a></nav>
 <div>
 
 <section class="settings-section" id="general"><header><h2>General</h2><p>The home domain is appended to every hostname to build its DNS name. Use the same domain as the router's local domain.</p></header>
@@ -23,12 +23,12 @@
   {% if can_edit %}<div><button class="btn btn-primary" type="submit">Save</button></div>{% endif %}
 </form></section>
 
-<section class="settings-section" id="routers"><header><h2>Router</h2><p>Where reservations and DNS names are written. Only the sections IP Manager manages are replaced; the rest of the router config is left alone.</p></header>
+<section class="settings-section" id="routers"><header><h2>Router</h2><p>Where reservations and DNS names are written. Only the entries IP Manager manages are replaced; the rest of the router config is left alone.</p></header>
   {% if s.get('router.host') %}
   <div class="panel"><div class="conn"><div>
     <div class="conn-title">{{ s.get('router.name') }}
       {% if router_status %}<span class="badge-soft badge badge-{{ 'ok' if router_status.ok else 'danger' }}">{{ "Connected" if router_status.ok else "Unreachable" }}</span>{% else %}<span class="badge-soft badge badge-neutral">Not tested</span>{% endif %}</div>
-    <div class="inbox-meta"><span>{{ adapters[s.get('router.adapter')][0] if s.get('router.adapter') in adapters else s.get('router.adapter') }}</span><span class="mono">{{ s.get('router.user') }}@{{ s.get('router.host') }}:{{ s.get('router.port') }}</span><span>Key <span class="mono">{{ key_path }}</span></span>{% if router_status %}<span>{% if router_status.ok %}{{ router_status.message }} · {% endif %}checked {{ router_status.at|ago }}</span>{% endif %}</div>
+    <div class="inbox-meta"><span>{{ adapters[s.get('router.adapter')][0] if s.get('router.adapter') in adapters else s.get('router.adapter') }}</span>{% if s.get('router.adapter') != 'openwrt' %}<span class="mono">{{ api_url }}</span>{% if s.get('router.adapter') == 'opnsense' %}<span>DHCP: {{ opnsense_dhcp.get(s.get('router.opnsense_dhcp'), s.get('router.opnsense_dhcp')) }}</span>{% else %}<span>User <span class="mono">{{ s.get('router.api_user') }}</span></span>{% endif %}{% elif s.get('router.transport') == 'ubus' %}<span class="mono">{{ ubus_url }}</span><span>Login <span class="mono">{{ s.get('router.ubus_user') }}</span></span>{% else %}<span class="mono">{{ s.get('router.user') }}@{{ s.get('router.host') }}:{{ s.get('router.port') }}</span><span>Key <span class="mono">{{ key_path }}</span></span>{% endif %}{% if router_status %}<span>{% if router_status.ok %}{{ router_status.message }} · {% endif %}checked {{ router_status.at|ago }}</span>{% endif %}</div>
     {% if router_status and not router_status.ok %}<div class="error-text" style="margin-top:6px">{{ icon('alert', 'icon-sm') }}<span class="mono">{{ router_status.message }}</span></div>{% endif %}
   </div>
   {% if can_edit %}<form method="post" action="{{ url_for('settings.router_test') }}">{{ csrf() }}<button class="btn btn-sm" type="submit">{{ "Test again" if router_status else "Test" }}</button></form>{% endif %}
@@ -36,13 +36,78 @@
   {% endif %}
   <form method="post" action="{{ url_for('settings.router') }}" class="stack">{{ csrf() }}
   <div class="form-grid">
-    <div class="field"><label for="r0">Type{{ lock('router.adapter') }}</label><select class="select" id="r0" name="router.adapter"{{ dis('router.adapter') }}>{% for k, (label, _) in adapters.items() %}<option value="{{ k }}"{% if s.get('router.adapter') == k %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+    <div class="field"><label for="r0">Type{{ lock('router.adapter') }}</label><select class="select" id="r0" name="router.adapter" data-adapter{{ dis('router.adapter') }}>{% for k, (label, _, _) in adapters.items() %}<option value="{{ k }}"{% if s.get('router.adapter') == k %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
       {% if s.locked('router.adapter') %}<input type="hidden" name="router.adapter" value="{{ s.get('router.adapter') }}">{% endif %}</div>
     <div class="field"><label for="r1">Name{{ lock('router.name') }}</label><input class="input" id="r1" name="router.name" value="{{ s.get('router.name') }}"{{ ro('router.name') }}></div>
     <div class="field"><label for="r2">Address{{ lock('router.host') }}</label><input class="input mono" id="r2" name="router.host" value="{{ s.get('router.host') }}" placeholder="192.168.1.1"{{ ro('router.host') }}><span class="hint">Empty means no router: IP Manager works as an inventory only.</span></div>
-    <div class="field"><label for="r3">SSH port{{ lock('router.port') }}</label><input class="input num" id="r3" name="router.port" value="{{ s.get('router.port') }}" inputmode="numeric"{{ ro('router.port') }}></div>
-    <div class="field"><label for="r4">SSH user{{ lock('router.user') }}</label><input class="input mono" id="r4" name="router.user" value="{{ s.get('router.user') }}"{{ ro('router.user') }}></div>
-    <div class="field"><span class="label">SSH key <span class="locked">{{ icon('lock', 'icon-sm') }}config file or environment only</span></span><input class="input mono" value="{{ key_path }}" readonly aria-label="SSH key file"><span class="hint">Add its public key (<span class="mono">.pub</span>) to the router under System › Administration › SSH-Keys.</span></div>
+    <div class="field" data-for-adapter="openwrt"><label for="r5">Connect over{{ lock('router.transport') }}</label><select class="select" id="r5" name="router.transport" data-transport{{ dis('router.transport') }}>{% for k, label in transports %}<option value="{{ k }}"{% if s.get('router.transport') == k %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+      {% if s.locked('router.transport') %}<input type="hidden" name="router.transport" value="{{ s.get('router.transport') }}">{% endif %}<span class="hint">ubus needs no root key: the router gets a login that may only make IP Manager's calls. See the adapter docs.</span></div>
+    <div class="field" data-for-transport="ssh"><label for="r3">SSH port{{ lock('router.port') }}</label><input class="input num" id="r3" name="router.port" value="{{ s.get('router.port') }}" inputmode="numeric"{{ ro('router.port') }}></div>
+    <div class="field" data-for-transport="ssh"><label for="r4">SSH user{{ lock('router.user') }}</label><input class="input mono" id="r4" name="router.user" value="{{ s.get('router.user') }}"{{ ro('router.user') }}></div>
+    <div class="field" data-for-transport="ssh"><span class="label">SSH key <span class="locked">{{ icon('lock', 'icon-sm') }}config file or environment only</span></span><input class="input mono" value="{{ key_path }}" readonly aria-label="SSH key file"><span class="hint">Add its public key (<span class="mono">.pub</span>) to the router under System › Administration › SSH-Keys.</span></div>
+    <div class="field" data-for-transport="ubus"><label for="r6">ubus address{{ lock('router.ubus_url') }} <span class="opt">optional</span></label><input class="input mono" id="r6" name="router.ubus_url" value="{{ s.get('router.ubus_url') }}" placeholder="{{ ubus_default }}"{{ ro('router.ubus_url') }}><span class="hint">Empty means <span class="mono">{{ ubus_default }}</span>.</span></div>
+    <div class="field" data-for-transport="ubus"><label for="r7">ubus login{{ lock('router.ubus_user') }}</label><input class="input mono" id="r7" name="router.ubus_user" value="{{ s.get('router.ubus_user') }}" autocomplete="off"{{ ro('router.ubus_user') }}><span class="hint">An rpcd login with IP Manager's ACL, not root.</span></div>
+    <div class="field" data-for-transport="ubus"><span class="label">ubus password <span class="locked">{{ icon('lock', 'icon-sm') }}file or environment only</span></span><input class="input mono" value="{{ ubus_password_path }}" readonly aria-label="ubus password file"><span class="hint">Or <span class="mono">IPM_ROUTER_UBUS_PASSWORD</span> in the service environment.</span></div>
+    <div class="field" data-for-transport="ubus"><div class="row"><input class="switch" type="checkbox" id="r8" name="router.ubus_verify_tls" value="1"{% if s.get('router.ubus_verify_tls') %} checked{% endif %}{{ dis('router.ubus_verify_tls') }}><label for="r8" class="label">Check the router's TLS certificate{{ lock('router.ubus_verify_tls') }}</label></div>
+      <span class="hint">OpenWrt's own self-signed certificate does not pass. Give the router a certificate for its name and its CA in <span class="mono">router.ubus_ca_file</span>, or turn this off on a LAN you trust.</span></div>
+    <div class="field" data-for-adapter="opnsense"><label for="r9">DHCP server{{ lock('router.opnsense_dhcp') }}</label><select class="select" id="r9" name="router.opnsense_dhcp"{{ dis('router.opnsense_dhcp') }}>{% for k, label in opnsense_dhcp.items() %}<option value="{{ k }}"{% if s.get('router.opnsense_dhcp') == k %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+      {% if s.locked('router.opnsense_dhcp') %}<input type="hidden" name="router.opnsense_dhcp" value="{{ s.get('router.opnsense_dhcp') }}">{% endif %}<span class="hint">The one that hands out addresses under Services. ISC DHCP has no API for its static mappings.</span></div>
+    <div class="field" data-for-adapter="opnsense mikrotik"><label for="r10">API address{{ lock('router.api_url') }} <span class="opt">optional</span></label><input class="input mono" id="r10" name="router.api_url" value="{{ s.get('router.api_url') }}" placeholder="{{ api_default }}"{{ ro('router.api_url') }}><span class="hint">Empty means <span class="mono">{{ api_default }}</span>.</span></div>
+    <div class="field" data-for-adapter="opnsense mikrotik"><label for="r11">API user or key{{ lock('router.api_user') }}</label><input class="input mono" id="r11" name="router.api_user" value="{{ s.get('router.api_user') }}" autocomplete="off"{{ ro('router.api_user') }}><span class="hint">MikroTik: a user whose group has only the policies IP Manager needs. OPNsense: the key of an API key with only its privileges. See the adapter docs.</span></div>
+    <div class="field" data-for-adapter="opnsense mikrotik"><span class="label">API password or secret <span class="locked">{{ icon('lock', 'icon-sm') }}file or environment only</span></span><input class="input mono" value="{{ api_secret_path }}" readonly aria-label="API secret file"><span class="hint">Or <span class="mono">IPM_ROUTER_API_SECRET</span> in the service environment.</span></div>
+    <div class="field" data-for-adapter="opnsense mikrotik"><div class="row"><input class="switch" type="checkbox" id="r12" name="router.api_verify_tls" value="1"{% if s.get('router.api_verify_tls') %} checked{% endif %}{{ dis('router.api_verify_tls') }}><label for="r12" class="label">Check the router's TLS certificate{{ lock('router.api_verify_tls') }}</label></div>
+      <span class="hint">A router's own self-signed certificate does not pass. Give it a certificate for its name and its CA in <span class="mono">router.api_ca_file</span>, or turn this off on a LAN you trust.</span></div>
+  </div>
+  {% if can_edit %}<div><button class="btn btn-primary" type="submit">Save</button></div>{% endif %}
+  </form>
+</section>
+
+<section class="settings-section" id="dns"><header><h2>DNS server</h2><p>Optional. When Pi-hole or AdGuard Home answers your network's DNS while the router hands out the addresses, IP Manager writes every host's DNS name there too, from the Sync page. It changes only the records it wrote; see the DNS servers docs.</p></header>
+  {% if s.get('dns.url') %}
+  <div class="panel"><div class="conn"><div>
+    <div class="conn-title">{{ dns_name }}
+      {% if dns_status %}<span class="badge-soft badge badge-{{ 'ok' if dns_status.ok else 'danger' }}">{{ "Connected" if dns_status.ok else "Unreachable" }}</span>{% else %}<span class="badge-soft badge badge-neutral">Not tested</span>{% endif %}</div>
+    <div class="inbox-meta"><span>{{ dns_adapters[s.get('dns.adapter')][0] if s.get('dns.adapter') in dns_adapters else s.get('dns.adapter') }}</span><span class="mono">{{ s.get('dns.url') }}</span>{% if s.get('dns.adapter') == 'adguard' %}<span>User <span class="mono">{{ s.get('dns.user') }}</span></span>{% endif %}{% if dns_status %}<span>{% if dns_status.ok %}{{ dns_status.message }} · {% endif %}checked {{ dns_status.at|ago }}</span>{% endif %}</div>
+    {% if dns_status and not dns_status.ok %}<div class="error-text" style="margin-top:6px">{{ icon('alert', 'icon-sm') }}<span class="mono">{{ dns_status.message }}</span></div>{% endif %}
+  </div>
+  {% if can_edit %}<form method="post" action="{{ url_for('settings.dns_test') }}">{{ csrf() }}<button class="btn btn-sm" type="submit">{{ "Test again" if dns_status else "Test" }}</button></form>{% endif %}
+  </div></div>
+  {% endif %}
+  <form method="post" action="{{ url_for('settings.dns') }}" class="stack">{{ csrf() }}
+  <div class="form-grid">
+    <div class="field"><label for="n0">Type{{ lock('dns.adapter') }}</label><select class="select" id="n0" name="dns.adapter" data-dns-adapter{{ dis('dns.adapter') }}>{% for k, (label, _) in dns_adapters.items() %}<option value="{{ k }}"{% if s.get('dns.adapter') == k %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+      {% if s.locked('dns.adapter') %}<input type="hidden" name="dns.adapter" value="{{ s.get('dns.adapter') }}">{% endif %}</div>
+    <div class="field"><label for="n1">Name{{ lock('dns.name') }} <span class="opt">optional</span></label><input class="input" id="n1" name="dns.name" value="{{ s.get('dns.name') }}" placeholder="{{ dns_name }}"{{ ro('dns.name') }}></div>
+    <div class="field"><label for="n2">Address{{ lock('dns.url') }}</label><input class="input mono" id="n2" name="dns.url" value="{{ s.get('dns.url') }}" placeholder="{{ dns_example }}"{{ ro('dns.url') }}><span class="hint">Its web interface's address. Empty means none: the DNS names go to the router only.</span></div>
+    <div class="field" data-for-dns="adguard"><label for="n3">User{{ lock('dns.user') }}</label><input class="input mono" id="n3" name="dns.user" value="{{ s.get('dns.user') }}" autocomplete="off"{{ ro('dns.user') }}><span class="hint">A user from AdGuard Home's config file.</span></div>
+    <div class="field"><span class="label">Password <span class="locked">{{ icon('lock', 'icon-sm') }}file or environment only</span></span><input class="input mono" value="{{ dns_secret_path }}" readonly aria-label="DNS server password file"><span class="hint">Or <span class="mono">IPM_DNS_SECRET</span> in the service environment.<span data-for-dns="pihole"> Pi-hole: an app password needs <span class="mono">webserver.api.app_sudo</span> on.</span></span></div>
+    <div class="field"><div class="row"><input class="switch" type="checkbox" id="n4" name="dns.verify_tls" value="1"{% if s.get('dns.verify_tls') %} checked{% endif %}{{ dis('dns.verify_tls') }}><label for="n4" class="label">Check the TLS certificate{{ lock('dns.verify_tls') }}</label></div>
+      <span class="hint">For https:// addresses. A private CA goes in <span class="mono">dns.ca_file</span>.</span></div>
+    <div class="field"><div class="row"><input class="switch" type="checkbox" id="n5" name="dns.querylog" value="1"{% if s.get('dns.querylog') %} checked{% endif %}{{ dis('dns.querylog') }}><label for="n5" class="label">Read the query log{{ lock('dns.querylog') }}</label></div>
+      <span class="hint">For “last seen”, and names for devices only the DNS server knows. Only clients that ask it directly count, not those that go through the router.</span></div>
+    <div class="field"><label for="n6">Scan the query log every{{ lock('dns.interval') }}</label><div class="input-group"><input class="input num" id="n6" name="dns.interval" value="{{ s.get('dns.interval') }}" inputmode="numeric"{{ ro('dns.interval') }}><span class="addon">minutes</span></div><span class="hint">0 scans only when you press Scan now.</span></div>
+  </div>
+  {% if can_edit %}<div><button class="btn btn-primary" type="submit">Save</button></div>{% endif %}
+  </form>
+</section>
+
+<section class="settings-section" id="wol"><header><h2>Wake-on-LAN</h2><p>Wake a host from its page, or several from the hosts table, with a magic packet. The router sends it on the host's network, with the <span class="mono">etherwake</span> package (System › Software in LuCI). See the Wake-on-LAN docs.</p></header>
+  <form method="post" action="{{ url_for('settings.wol_settings') }}" class="stack">{{ csrf() }}
+  <div class="field"><div class="row"><input class="switch" type="checkbox" id="w1" name="wol.enabled" value="1"{% if s.get('wol.enabled') %} checked{% endif %}{{ dis('wol.enabled') }}><label for="w1" class="label">Wake buttons{{ lock('wol.enabled') }}</label></div>
+    <span class="hint">Admins get a Wake button on each host with a MAC address. The API wakes hosts with a token that has the sync scope.</span></div>
+  <div class="field"><div class="row"><input class="switch" type="checkbox" id="w2" name="wol.local" value="1"{% if s.get('wol.local') %} checked{% endif %}{{ dis('wol.local') }}><label for="w2" class="label">Send it from this server when the router cannot{{ lock('wol.local') }}</label></div>
+    <span class="hint">Only for hosts in a subnet this server has an address in: a magic packet does not cross routers.</span></div>
+  {% if can_edit %}<div><button class="btn btn-primary" type="submit">Save</button></div>{% endif %}
+  </form>
+</section>
+
+<section class="settings-section" id="labels"><header><h2>Labels</h2><p>Printable labels for hosts, from the hosts table or a host's page: name, DNS name, IP, MAC and a QR code that opens the host here. See the labels docs.</p></header>
+  <form method="post" action="{{ url_for('settings.labels_settings') }}" class="stack">{{ csrf() }}
+  <div class="form-grid">
+    <div class="field full"><label for="l1">QR code address{{ lock('labels.url') }} <span class="opt">optional</span></label><input class="input mono" id="l1" name="labels.url" value="{{ s.get('labels.url') }}" placeholder="{{ request.url_root.rstrip('/') }}"{{ ro('labels.url') }}>
+      <span class="hint">How phones on your network reach IP Manager, for example <span class="mono">https://ipam.home.arpa</span>. Empty means the address the labels page is opened at. Labels already printed keep their old address.</span></div>
+    <div class="field full"><label for="l2">Label size{{ lock('labels.size') }}</label><select class="select" id="l2" name="labels.size"{{ dis('labels.size') }}>{% for k, sz in label_sizes.items() %}<option value="{{ k }}"{% if s.get('labels.size') == k %} selected{% endif %}>{{ sz.label }}</option>{% endfor %}</select>
+      <span class="hint">The size the labels page starts with. Any other can be picked there.</span></div>
   </div>
   {% if can_edit %}<div><button class="btn btn-primary" type="submit">Save</button></div>{% endif %}
   </form>
@@ -57,7 +122,7 @@
 {%- else %}<span class="badge-soft badge badge-danger">Failed {{ r.at|ago }}</span>{% endif %}
 {%- endmacro %}
 {% macro scan_error(name) %}{% if name in set_up and scans[name] and not scans[name].ok %}<div class="error-text" style="margin-top:6px">{{ icon('alert', 'icon-sm') }}<span class="mono">{{ scans[name].error }}</span></div>{% endif %}{% endmacro %}
-{% macro scan_now(name) %}{% if can_edit and name in set_up %}<form method="post" action="{{ url_for('inbox.scan_now') }}">{{ csrf() }}<input type="hidden" name="source" value="{{ name }}"><input type="hidden" name="back" value="settings"><button class="btn btn-sm" type="submit">Scan now</button></form>{% endif %}{% endmacro %}
+{% macro scan_now(name) %}{% if can_edit and name in set_up %}<div class="row"><form method="post" action="{{ url_for('settings.source_test') }}">{{ csrf() }}<input type="hidden" name="source" value="{{ name }}"><button class="btn btn-sm" type="submit" title="Read the source without changing the inbox">Test</button></form><form method="post" action="{{ url_for('inbox.scan_now') }}">{{ csrf() }}<input type="hidden" name="source" value="{{ name }}"><input type="hidden" name="back" value="settings"><button class="btn btn-sm" type="submit">Scan now</button></form></div>{% endif %}{% endmacro %}
 
 <section class="settings-section" id="import"><header><h2>Import sources</h2><p>Sources report devices. New ones land in the <a href="{{ url_for('inbox.page') }}">inbox</a> and are never added, changed or deleted without you.</p></header>
   <div class="panel">
@@ -69,17 +134,64 @@
       <div class="inbox-meta"><span>Unknown MACs in the DHCP leases become pending devices. Also drives “last seen”.</span>{% if 'lease' in set_up %}<span>{{ every(s.get('leases.interval')) }}</span>{% endif %}</div>
       {{ scan_error('lease') }}</div>
       {{ scan_now('lease') }}</div>
+    <div class="conn"><div><div class="conn-title">Docker {{ scan_state('docker', 'Not set up') }}</div>
+      <div class="inbox-meta">{% if s.get('docker.url') %}<span class="mono">{{ s.get('docker.url') }}</span><span>{{ every(s.get('docker.interval')) }}</span>{% else %}<span>Containers with an address of their own (macvlan, ipvlan), from Docker, Podman or Portainer.</span>{% endif %}</div>
+      {{ scan_error('docker') }}</div>
+      {{ scan_now('docker') }}</div>
+    <div class="conn"><div><div class="conn-title">Tailscale {{ scan_state('tailscale', 'Off') }}</div>
+      <div class="inbox-meta">{% if 'tailscale' in set_up %}<span>Tailnet <span class="mono">{{ s.get('tailscale.tailnet') }}</span></span><span>{{ every(s.get('tailscale.interval')) }}</span>{% else %}<span>The devices of your tailnet with their tailnet addresses, so they get DNS names at home.</span>{% endif %}</div>
+      {{ scan_error('tailscale') }}</div>
+      {{ scan_now('tailscale') }}</div>
+    <div class="conn"><div><div class="conn-title">WireGuard peers {{ scan_state('wireguard', 'Needs a router' if not s.get('router.host') else 'Off') }}</div>
+      <div class="inbox-meta"><span>The peers set up on the router, with their tunnel addresses.</span>{% if 'wireguard' in set_up %}<span>{{ every(s.get('wireguard.interval')) }}</span>{% endif %}</div>
+      {{ scan_error('wireguard') }}</div>
+      {{ scan_now('wireguard') }}</div>
+    <div class="conn"><div><div class="conn-title">mDNS and SSDP {{ scan_state('discovery', 'Off') }}</div>
+      <div class="inbox-meta"><span>Names and models devices announce on this server's network segment.</span>{% if 'discovery' in set_up %}{% if listener and listener.ok %}<span>Listening</span>{% endif %}<span>{{ every(s.get('discovery.interval')) }}</span>{% endif %}</div>
+      {% if 'discovery' in set_up and listener and not listener.ok %}<div class="error-text" style="margin-top:6px">{{ icon('alert', 'icon-sm') }}<span class="mono">{{ listener.error }}</span></div>{% else %}{{ scan_error('discovery') }}{% endif %}</div>
+      {{ scan_now('discovery') }}</div>
+    <div class="conn"><div><div class="conn-title">DNS query log {{ scan_state('dnslog', 'Off' if s.get('dns.url') else 'Needs a DNS server') }}</div>
+      <div class="inbox-meta"><span>Clients that asked {{ dns_name }} for a name: drives “last seen”, and lists those no other source knows. Set up under <a href="#dns">DNS server</a>.</span>{% if 'dnslog' in set_up %}<span>{{ every(s.get('dns.interval')) }}</span>{% endif %}</div>
+      {{ scan_error('dnslog') }}</div>
+      {{ scan_now('dnslog') }}</div>
   </div>
   <form method="post" action="{{ url_for('settings.import_sources') }}" class="stack">{{ csrf() }}
   <div class="form-grid">
+    <div class="field full"><h3>Proxmox</h3></div>
     <div class="field"><label for="p1">Proxmox address{{ lock('proxmox.url') }} <span class="opt">optional</span></label><input class="input mono" id="p1" name="proxmox.url" value="{{ s.get('proxmox.url') }}" placeholder="https://pve.example.org:8006"{{ ro('proxmox.url') }}><span class="hint">Any node of the cluster. Empty turns Proxmox import off.</span></div>
     <div class="field"><label for="p2">API token ID{{ lock('proxmox.token_id') }}</label><input class="input mono" id="p2" name="proxmox.token_id" value="{{ s.get('proxmox.token_id') }}" placeholder="ipmanager@pve!scan"{{ ro('proxmox.token_id') }}><span class="hint">Read only: see the import sources docs for the permissions.</span></div>
     <div class="field"><span class="label">Token secret <span class="locked">{{ icon('lock', 'icon-sm') }}file or environment only</span></span><input class="input mono" value="{{ secret_path }}" readonly aria-label="Token secret file"><span class="hint">Or <span class="mono">IPM_PROXMOX_TOKEN_SECRET</span> in the service environment.</span></div>
     <div class="field"><label for="p4">Scan Proxmox every{{ lock('proxmox.interval') }}</label><div class="input-group"><input class="input num" id="p4" name="proxmox.interval" value="{{ s.get('proxmox.interval') }}" inputmode="numeric"{{ ro('proxmox.interval') }}><span class="addon">minutes</span></div><span class="hint">0 scans only when you press Scan now.</span></div>
     <div class="field full"><div class="row"><input class="switch" type="checkbox" id="p5" name="proxmox.verify_tls" value="1"{% if s.get('proxmox.verify_tls') %} checked{% endif %}{{ dis('proxmox.verify_tls') }}><label for="p5" class="label">Check the Proxmox TLS certificate{{ lock('proxmox.verify_tls') }}</label></div>
       <span class="hint">For Proxmox's own certificate, keep this on and set <span class="mono">proxmox.ca_file</span> in the config file to a copy of <span class="mono">/etc/pve/pve-root-ca.pem</span>.</span></div>
+    <div class="field full"><h3>Router leases</h3></div>
     <div class="field"><div class="row"><input class="switch" type="checkbox" id="l1" name="leases.enabled" value="1"{% if s.get('leases.enabled') %} checked{% endif %}{{ dis('leases.enabled') }}><label for="l1" class="label">Read the router's leases{{ lock('leases.enabled') }}</label></div></div>
     <div class="field"><label for="l2">Scan leases every{{ lock('leases.interval') }}</label><div class="input-group"><input class="input num" id="l2" name="leases.interval" value="{{ s.get('leases.interval') }}" inputmode="numeric"{{ ro('leases.interval') }}><span class="addon">minutes</span></div></div>
+    <div class="field full"><div class="row"><input class="switch" type="checkbox" id="l3" name="leases.ipv6" value="1"{% if s.get('leases.ipv6') %} checked{% endif %}{{ dis('leases.ipv6') }}><label for="l3" class="label">Read IPv6 too{{ lock('leases.ipv6') }}</label></div>
+      <span class="hint">DHCPv6 leases from odhcpd and the IPv6 neighbour table, for the inbox and “last seen”, and the router's IPv6 prefixes for subnets that track one. See the IPv6 docs.</span></div>
+    <div class="field full"><div class="row"><input class="switch" type="checkbox" id="l4" name="wifi.enabled" value="1"{% if s.get('wifi.enabled') %} checked{% endif %}{{ dis('wifi.enabled') }}><label for="l4" class="label">Read Wi-Fi clients{{ lock('wifi.enabled') }}</label></div>
+      <span class="hint">At each lease scan: the access point, band, network and signal of each device, for the hosts table, the host pages and the <a href="{{ url_for('wifi.page') }}">Wi-Fi page</a>. It also counts for “last seen”. Needs router leases on, and rpcd-mod-iwinfo on the router.</span></div>
+
+    <div class="field full"><h3>Docker</h3></div>
+    <div class="field"><label for="d1">Docker address{{ lock('docker.url') }} <span class="opt">optional</span></label><input class="input mono" id="d1" name="docker.url" value="{{ s.get('docker.url') }}" placeholder="unix:///var/run/docker.sock"{{ ro('docker.url') }}><span class="hint">The Docker or Podman socket, a socket proxy (<span class="mono">http://host:2375</span>), or Portainer: <span class="mono">https://host:9443/api/endpoints/1/docker</span>. Empty turns Docker off.</span></div>
+    <div class="field"><span class="label">Portainer API key <span class="locked">{{ icon('lock', 'icon-sm') }}file or environment only</span></span><input class="input mono" value="{{ docker_token_path }}" readonly aria-label="Portainer API key file"><span class="hint">Only for Portainer, over https://. Or <span class="mono">IPM_DOCKER_TOKEN</span>.</span></div>
+    <div class="field"><label for="d3">Scan Docker every{{ lock('docker.interval') }}</label><div class="input-group"><input class="input num" id="d3" name="docker.interval" value="{{ s.get('docker.interval') }}" inputmode="numeric"{{ ro('docker.interval') }}><span class="addon">minutes</span></div></div>
+    <div class="field"><div class="row"><input class="switch" type="checkbox" id="d4" name="docker.verify_tls" value="1"{% if s.get('docker.verify_tls') %} checked{% endif %}{{ dis('docker.verify_tls') }}><label for="d4" class="label">Check the TLS certificate{{ lock('docker.verify_tls') }}</label></div><span class="hint">For https:// addresses. A private CA goes in <span class="mono">docker.ca_file</span>.</span></div>
+
+    <div class="field full"><h3>Tailscale</h3></div>
+    <div class="field full"><div class="row"><input class="switch" type="checkbox" id="t1" name="tailscale.enabled" value="1"{% if s.get('tailscale.enabled') %} checked{% endif %}{{ dis('tailscale.enabled') }}><label for="t1" class="label">Read the tailnet's devices{{ lock('tailscale.enabled') }}</label></div>
+      <span class="hint">Approved devices become DNS names for their tailnet addresses. Their addresses need a subnet here: see the import sources docs.</span></div>
+    <div class="field"><label for="t2">Tailnet{{ lock('tailscale.tailnet') }}</label><input class="input mono" id="t2" name="tailscale.tailnet" value="{{ s.get('tailscale.tailnet') }}" placeholder="-"{{ ro('tailscale.tailnet') }}><span class="hint">Leave <span class="mono">-</span> for the API key's own tailnet.</span></div>
+    <div class="field"><span class="label">API access token <span class="locked">{{ icon('lock', 'icon-sm') }}file or environment only</span></span><input class="input mono" value="{{ tailscale_key_path }}" readonly aria-label="Tailscale API key file"><span class="hint">Or <span class="mono">IPM_TAILSCALE_API_KEY</span>.</span></div>
+    <div class="field"><label for="t4">Scan Tailscale every{{ lock('tailscale.interval') }}</label><div class="input-group"><input class="input num" id="t4" name="tailscale.interval" value="{{ s.get('tailscale.interval') }}" inputmode="numeric"{{ ro('tailscale.interval') }}><span class="addon">minutes</span></div></div>
+
+    <div class="field full"><h3>WireGuard</h3></div>
+    <div class="field"><div class="row"><input class="switch" type="checkbox" id="w1" name="wireguard.enabled" value="1"{% if s.get('wireguard.enabled') %} checked{% endif %}{{ dis('wireguard.enabled') }}><label for="w1" class="label">List the router's WireGuard peers{{ lock('wireguard.enabled') }}</label></div><span class="hint">Needs wireguard-tools on the router. Over ubus, peers come without their names.</span></div>
+    <div class="field"><label for="w2">Scan WireGuard peers every{{ lock('wireguard.interval') }}</label><div class="input-group"><input class="input num" id="w2" name="wireguard.interval" value="{{ s.get('wireguard.interval') }}" inputmode="numeric"{{ ro('wireguard.interval') }}><span class="addon">minutes</span></div></div>
+
+    <div class="field full"><h3>mDNS and SSDP</h3></div>
+    <div class="field"><div class="row"><input class="switch" type="checkbox" id="m1" name="discovery.enabled" value="1"{% if s.get('discovery.enabled') %} checked{% endif %}{{ dis('discovery.enabled') }}><label for="m1" class="label">Listen for announcements{{ lock('discovery.enabled') }}</label></div><span class="hint">Only listens, on UDP 5353 and 1900. It hears devices on this server's own VLAN only, unless the router repeats mDNS to it: see the docs.</span></div>
+    <div class="field"><label for="m2">Scan mDNS and SSDP every{{ lock('discovery.interval') }}</label><div class="input-group"><input class="input num" id="m2" name="discovery.interval" value="{{ s.get('discovery.interval') }}" inputmode="numeric"{{ ro('discovery.interval') }}><span class="addon">minutes</span></div><span class="hint">How often devices only they know go to the inbox. Names and models show at once.</span></div>
   </div>
   {% if can_edit %}<div><button class="btn btn-primary" type="submit">Save</button></div>{% endif %}
   </form>
@@ -114,6 +226,91 @@
   {{ traffic_note() }}
 </section>
 
+{% set us, every = uptime_status, s.get('uptime.interval') %}
+<section class="settings-section" id="uptime"><header><h2>Uptime checks</h2><p>This server pings hosts or tries their TCP ports on a schedule. Turn a check on for a host in its edit form. A host counts as down, or back up, only once several checks in a row agree, and each change is sent as the uptime notification.</p></header>
+  {% if us and us.ping == false %}<div class="banner banner-warn">{{ icon('alert') }}<div class="banner-body"><b>This server may not send pings.</b> Hosts that also have TCP ports are checked on those alone; the others stay unknown. To allow it for this service's group only, as root: put <span class="mono">net.ipv4.ping_group_range = {{ gid }} {{ gid }}</span> in <span class="mono">/etc/sysctl.d/60-ip-manager-ping.conf</span>, then run <span class="mono">sysctl -p /etc/sysctl.d/60-ip-manager-ping.conf</span>. Running <span class="mono">deploy/install.sh</span> again does the same (see the uptime docs).</div></div>{% endif %}
+  <form method="post" action="{{ url_for('settings.uptime_settings') }}" class="stack">{{ csrf() }}
+  <div class="row row-wrap"><span class="label">Status</span>
+    {% if every <= 0 %}<span class="badge-soft badge badge-neutral">Off</span>
+    {%- elif not us %}<span class="badge-soft badge badge-neutral">No check yet</span>
+    {%- elif us.ok == false %}<span class="badge-soft badge badge-danger">Failed {{ us.at|ago }}</span>
+    {%- elif not us.hosts %}<span class="badge-soft badge badge-neutral">No host has a check</span>
+    {%- elif us.down %}<span class="badge-soft badge badge-danger">{{ us.down }} of {{ us.hosts }} down · checked {{ us.at|ago }}</span>
+    {%- else %}<span class="badge-soft badge badge-ok">{{ us.hosts }} host{{ "s" if us.hosts != 1 }} up · checked {{ us.at|ago }}</span>{% endif %}</div>
+  {% if us and us.ok == false %}<div class="error-text">{{ icon('alert', 'icon-sm') }}<span class="mono">{{ us.error }}</span></div>{% endif %}
+  <div class="form-grid">
+    <div class="field"><label for="u1">Check every{{ lock('uptime.interval') }}</label><select class="select" id="u1" name="uptime.interval"{{ dis('uptime.interval') }}>{% for sec, label in uptime_intervals %}<option value="{{ sec }}"{% if every == sec %} selected{% endif %}>{{ label }}</option>{% endfor %}</select><span class="hint">Off stops every check, and keeps the results.</span></div>
+    <div class="field"><label for="u2">Wait for an answer for{{ lock('uptime.timeout') }}</label><div class="input-group"><input class="input num" id="u2" name="uptime.timeout" value="{{ s.get('uptime.timeout') }}" inputmode="numeric"{{ ro('uptime.timeout') }}><span class="addon">seconds</span></div><span class="hint">Per ping or port. A slower answer counts as none.</span></div>
+    <div class="field"><label for="u3">Down or back up after{{ lock('uptime.flap_threshold') }}</label><div class="input-group"><input class="input num" id="u3" name="uptime.flap_threshold" value="{{ s.get('uptime.flap_threshold') }}" inputmode="numeric"{{ ro('uptime.flap_threshold') }}><span class="addon">checks in a row</span></div><span class="hint">So one lost ping does not send a message.</span></div>
+    <div class="field"><label for="u4">Hosts checked at once{{ lock('uptime.concurrency') }}</label><input class="input num" id="u4" name="uptime.concurrency" value="{{ s.get('uptime.concurrency') }}" inputmode="numeric"{{ ro('uptime.concurrency') }}><span class="hint">At most. The others wait their turn.</span></div>
+    <div class="field"><label for="u5">Keep per-minute results for{{ lock('uptime.minute_days') }}</label><div class="input-group"><input class="input num" id="u5" name="uptime.minute_days" value="{{ s.get('uptime.minute_days') }}" inputmode="numeric"{{ ro('uptime.minute_days') }}><span class="addon">days</span></div><span class="hint">Used by the 24 h uptime and the latency chart.</span></div>
+    <div class="field"><label for="u6">Keep hourly results for{{ lock('uptime.hourly_days') }}</label><div class="input-group"><input class="input num" id="u6" name="uptime.hourly_days" value="{{ s.get('uptime.hourly_days') }}" inputmode="numeric"{{ ro('uptime.hourly_days') }}><span class="addon">days</span></div><span class="hint">Used by the 7 d and 30 d uptime. Older results are deleted.</span></div>
+  </div>
+  {% if can_edit %}<div><button class="btn btn-primary" type="submit">Save</button></div>{% endif %}
+  </form>
+</section>
+
+{% macro channel_state(c) -%}
+{%- if not c.enabled %}<span class="badge-soft badge badge-neutral">Off</span>
+{%- elif c.last and c.last.status == "failed" %}<span class="badge-soft badge badge-danger">Failed {{ c.last.at|ago }}</span>
+{%- elif c.last %}<span class="badge-soft badge badge-ok">Sent {{ c.last.at|ago }}</span>
+{%- else %}<span class="badge-soft badge badge-neutral">Nothing sent yet</span>{% endif %}
+{%- endmacro %}
+<section class="settings-section" id="notifications"><header><h2>Notifications</h2><p>Messages about new devices, hosts that go offline, down or come back, failed syncs and traffic spikes, sent to your phone, a chat or your inbox. Nothing is sent until you add a channel.</p></header>
+  {% if channels %}
+  <div class="panel">
+  {% for c in channels %}
+    <div class="conn"><div><div class="conn-title">{{ c.name }} {{ channel_state(c) }}</div>
+      <div class="inbox-meta"><span>{{ c.type.label }} · <span class="mono">{{ c.target }}</span></span><span>{% for e in c.events %}{{ events[e] }}{{ " · " if not loop.last }}{% else %}No events chosen{% endfor %}</span>
+        {% if c.secret_at %}<span>{{ c.type.credential }} from <span class="mono">{{ c.secret_at }}</span></span>{% elif c.type.credential_required %}<span class="warn-text">{{ c.type.credential }} not set</span>{% elif c.type.credential %}<span>No {{ c.type.credential|lower }}</span>{% endif %}</div>
+      {% if c.last and c.last.status == "failed" %}<div class="error-text" style="margin-top:6px">{{ icon('alert', 'icon-sm') }}<span class="mono">{{ c.last.note }}</span></div>{% endif %}</div>
+      {% if can_edit %}<div class="row row-wrap">
+        <form method="post" action="{{ url_for('settings.notify_test', channel_id=c.id) }}">{{ csrf() }}<button class="btn btn-sm" type="submit">Send test</button></form>
+        <a class="btn btn-sm btn-ghost" href="{{ url_for('settings.page', channel=c.id) }}#notifications">{{ icon('edit') }}Edit</a>
+        <form method="post" action="{{ url_for('settings.notify_delete', channel_id=c.id) }}">{{ csrf() }}<button class="btn btn-sm btn-danger" type="submit" data-confirm="Delete the {{ c.name }} channel? Its history is kept.">Delete</button></form></div>{% endif %}</div>
+  {% endfor %}
+  </div>
+  {% endif %}
+  {% if can_edit and channel_form %}
+  {% set f, kind = channel_form, kinds[channel_form.kind] %}
+  <form method="post" action="{{ url_for('settings.notify_save', channel_id=f.id) if f.id else url_for('settings.notify_save') }}#notifications" class="panel panel-pad stack">{{ csrf() }}
+    <h3>{{ "Edit " ~ f.fields.name if f.id else "New " ~ kind.label ~ " channel" }}</h3>
+    <input type="hidden" name="kind" value="{{ f.kind }}">
+    <div class="form-grid">
+      <div class="field"><label for="nc-name">Name</label><input class="input mono" id="nc-name" name="name" value="{{ f.fields.name }}" required autocomplete="off"{{ invalid(problems, 'name') }}><span class="hint">Lowercase letters, digits and -. The secret is found by this name.</span>{{ problems_for(problems, 'name') }}</div>
+      {% for p in kind.params %}
+      <div class="field{{ ' full' if p.type in ('url', 'emails') }}"><label for="nc-{{ p.name }}">{{ p.label }}{% if not p.required %} <span class="opt">optional</span>{% endif %}</label>
+        {%- if p.type == "select" %}<select class="select" id="nc-{{ p.name }}" name="{{ p.name }}">{% for v, label in p.options %}<option value="{{ v }}"{% if f.fields.get(p.name) == v %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+        {%- else %}<input class="input{{ ' mono' if p.type != 'text' or p.pattern }}{{ ' num' if p.type == 'port' }}" id="nc-{{ p.name }}" name="{{ p.name }}" value="{{ f.fields.get(p.name, '') }}" placeholder="{{ p.placeholder }}" autocomplete="off"{% if p.type == 'port' %} inputmode="numeric"{% elif p.type == 'url' %} inputmode="url"{% elif p.type in ('email', 'emails') %} inputmode="email"{% endif %}{% if p.required %} required{% endif %}{{ invalid(problems, p.name) }}>{% endif %}
+        {%- if p.hint %}<span class="hint">{{ p.hint }}</span>{% endif %}{{ problems_for(problems, p.name) }}</div>
+      {% endfor %}
+      {% if kind.credential %}<div class="field full"><span class="label">{{ kind.credential }} <span class="locked">{{ icon('lock', 'icon-sm') }}file or environment only</span>{% if not kind.credential_required %} <span class="opt">optional</span>{% endif %}</span>
+        <span class="hint">Put it in <span class="mono">{{ secret_dir }}/{{ f.fields.name or "<name>" }}</span>, readable by the service only, or set <span class="mono">IPM_NOTIFY_{{ (f.fields.name or "<name>")|upper|replace("-", "_") }}_SECRET</span> in its environment.</span></div>{% endif %}
+      <div class="field full"><span class="label">Send</span><div class="stack" style="gap:var(--space-2)">
+        {% for e, label in events.items() %}<label class="row"><input class="check" type="checkbox" name="events" value="{{ e }}"{% if e in f.events %} checked{% endif %}> {{ label }}</label>{% endfor %}</div></div>
+      <div class="field full"><div class="row"><input class="switch" type="checkbox" id="nc-on" name="enabled" value="1"{% if f.enabled %} checked{% endif %}><label for="nc-on" class="label">Turned on</label></div></div>
+    </div>
+    <div class="row"><button class="btn btn-primary" type="submit">Save</button><a class="btn btn-ghost" href="{{ url_for('settings.page') }}#notifications">Cancel</a></div>
+  </form>
+  {% elif can_edit %}
+  <div class="row row-wrap"><span class="label">Add a channel</span>{% for k, kind in kinds.items() %}<a class="btn btn-sm" href="{{ url_for('settings.page', add=k) }}#notifications">{{ icon('plus') }}{{ kind.label }}</a>{% endfor %}</div>
+  {% endif %}
+  <form method="post" action="{{ url_for('settings.notify_rules') }}" class="stack">{{ csrf() }}
+  <div class="form-grid">
+    <div class="field"><label for="n1">Same message again after{{ lock('notify.cooldown') }}</label><div class="input-group"><input class="input num" id="n1" name="notify.cooldown" value="{{ s.get('notify.cooldown') }}" inputmode="numeric"{{ ro('notify.cooldown') }}><span class="addon">minutes</span></div><span class="hint">A device that keeps dropping off and coming back is reported once in this time.</span></div>
+    <div class="field"><label for="n2">At most{{ lock('notify.max_per_hour') }}</label><div class="input-group"><input class="input num" id="n2" name="notify.max_per_hour" value="{{ s.get('notify.max_per_hour') }}" inputmode="numeric"{{ ro('notify.max_per_hour') }}><span class="addon">per channel an hour</span></div></div>
+    <div class="field"><label for="n3">Quiet from{{ lock('notify.quiet_start') }} <span class="opt">optional</span></label><input class="input num" type="time" id="n3" name="notify.quiet_start" value="{{ s.get('notify.quiet_start') }}"{{ ro('notify.quiet_start') }}><span class="hint">Nothing is sent from this time…</span></div>
+    <div class="field"><label for="n4">Quiet until{{ lock('notify.quiet_end') }}</label><input class="input num" type="time" id="n4" name="notify.quiet_end" value="{{ s.get('notify.quiet_end') }}"{{ ro('notify.quiet_end') }}><span class="hint">…until this one, in the server's time. Skipped messages stay in the history.</span></div>
+    <div class="field"><label for="n5">Offline alerts for hosts tagged{{ lock('notify.watch_tag') }} <span class="opt">optional</span></label><input class="input mono" id="n5" name="notify.watch_tag" value="{{ s.get('notify.watch_tag') }}" placeholder="watch"{{ ro('notify.watch_tag') }}><span class="hint">Empty: every host. A tag keeps phones that leave home out of it.</span></div>
+    <div class="field"><label for="n8">Keep the history for{{ lock('notify.history_days') }}</label><div class="input-group"><input class="input num" id="n8" name="notify.history_days" value="{{ s.get('notify.history_days') }}" inputmode="numeric"{{ ro('notify.history_days') }}><span class="addon">days</span></div></div>
+    <div class="field"><label for="n6">Spike above{{ lock('notify.spike_mbps') }}</label><div class="input-group"><input class="input num" id="n6" name="notify.spike_mbps" value="{{ s.get('notify.spike_mbps') }}" inputmode="numeric"{{ ro('notify.spike_mbps') }}><span class="addon">Mbit/s</span></div><span class="hint">A host's download plus upload between two traffic readings. 0 turns spike alerts off. Needs telemetry.</span></div>
+    <div class="field"><label for="n7">And above{{ lock('notify.spike_factor') }}</label><div class="input-group"><input class="input num" id="n7" name="notify.spike_factor" value="{{ s.get('notify.spike_factor') }}" inputmode="numeric"{{ ro('notify.spike_factor') }}><span class="addon">× its usual rate</span></div><span class="hint">Usual: its average over the hours it was active in the last 7 days. 0 uses the limit alone.</span></div>
+  </div>
+  {% if can_edit %}<div><button class="btn btn-primary" type="submit">Save</button></div>{% endif %}
+  </form>
+  <p class="note">{{ icon('info', 'icon-sm') }}<span>Every message, sent or skipped, is in the <a href="{{ url_for('settings.notify_history') }}">notification history</a>.</span></p>
+</section>
+
 <section class="settings-section" id="git"><header><h2>Git export</h2><p>Commits a YAML copy of the inventory after every change, for history and backup.</p></header>
 <form method="post" action="{{ url_for('settings.git') }}" class="stack">{{ csrf() }}
   <div class="row"><input class="switch" type="checkbox" id="ge" name="git_export.enabled" value="1"{% if s.get('git_export.enabled') %} checked{% endif %}{{ dis('git_export.enabled') }}><label for="ge" class="label">Export to git{{ lock('git_export.enabled') }}</label></div>
@@ -128,6 +325,64 @@
   </div>
   {% if can_edit %}<div><button class="btn btn-primary" type="submit">Save</button></div>{% endif %}
 </form></section>
+
+{% set bl = backup_last %}
+<section class="settings-section" id="backup"><header><h2>Backup</h2><p>One file with the database (inventory, users, settings, history, traffic and the audit log) and the config file. Keys and secrets go in only when you ask, encrypted with a passphrase. See the backup docs for what is where and how to rebuild the container from a backup.</p></header>
+  {% if can_edit %}
+  <form method="post" action="{{ url_for('backup.download') }}" class="stack">{{ csrf() }}
+    <h3>Download a backup now</h3>
+    <div class="row"><input class="switch" type="checkbox" id="bd0" name="secrets" value="1"><label for="bd0" class="label">Include the keys and secrets</label></div>
+    <div class="form-grid">
+      <div class="field"><label for="bd1">Passphrase <span class="opt">with keys and secrets</span></label><input class="input" id="bd1" name="passphrase" type="password" autocomplete="new-password" minlength="12"><span class="hint">At least 12 characters. Without it the keys and secrets cannot be restored: keep it in your password manager.</span></div>
+      <div class="field"><label for="bd2">Repeat the passphrase</label><input class="input" id="bd2" name="passphrase2" type="password" autocomplete="new-password"></div>
+    </div>
+    <div><button class="btn" type="submit">{{ icon('download') }}Download backup</button></div>
+  </form>
+  {% endif %}
+  <form method="post" action="{{ url_for('settings.backup_schedule') }}" class="stack">{{ csrf() }}
+    <h3>Scheduled backups</h3>
+    <div class="row row-wrap">
+      {% if s.get('backup.interval') <= 0 %}<span class="badge-soft badge badge-neutral">Off</span>
+      {%- elif bl and not bl.ok %}<span class="badge-soft badge badge-danger">Failed {{ bl.at|ago }}</span>
+      {%- elif bl %}<span class="badge-soft badge badge-ok">Last backup {{ bl.at|ago }} · {{ bl.size|bytes }}</span>
+      {%- else %}<span class="badge-soft badge badge-neutral">No backup yet</span>{% endif %}
+      {% if bl and bl.ok %}<span class="muted mono">{{ bl.file }}</span>{% endif %}</div>
+    {% if bl and not bl.ok %}<div class="error-text">{{ icon('alert', 'icon-sm') }}<span class="mono">{{ bl.error }}</span></div>{% endif %}
+    <div class="form-grid">
+      <div class="field"><label for="b1">Back up every{{ lock('backup.interval') }}</label><div class="input-group"><input class="input num" id="b1" name="backup.interval" value="{{ s.get('backup.interval') }}" inputmode="numeric"{{ ro('backup.interval') }}><span class="addon">hours</span></div><span class="hint">0 turns scheduled backups off. 24 is once a day.</span></div>
+      <div class="field"><label for="b2">Keep{{ lock('backup.keep') }}</label><div class="input-group"><input class="input num" id="b2" name="backup.keep" value="{{ s.get('backup.keep') }}" inputmode="numeric"{{ ro('backup.keep') }}><span class="addon">backups</span></div><span class="hint">Older ones in the folder are deleted.</span></div>
+      <div class="field full"><label for="b3">Folder{{ lock('backup.dir') }} <span class="opt">optional</span></label><input class="input mono" id="b3" name="backup.dir" value="{{ s.get('backup.dir') }}" placeholder="{{ backup_dir }}"{{ ro('backup.dir') }}><span class="hint">Use storage outside this container, such as a mount point, so a backup outlives it. The service needs write access there (see the docs).</span></div>
+      <div class="field full"><div class="row"><input class="switch" type="checkbox" id="b4" name="backup.secrets" value="1"{% if s.get('backup.secrets') %} checked{% endif %}{{ dis('backup.secrets') }}><label for="b4" class="label">Include the keys and secrets{{ lock('backup.secrets') }}</label></div>
+        <span class="hint">{% if backup_phrase %}Encrypted with the passphrase from <span class="mono">{{ backup_phrase }}</span>.{% else %}Needs a passphrase: put it in <span class="mono">{{ backup_phrase_path }}</span>, readable by the service only, or set <span class="mono">IPM_BACKUP_PASSPHRASE</span> in its environment.{% endif %}</span></div>
+    </div>
+    {% if can_edit %}<div><button class="btn btn-primary" type="submit">Save</button></div>{% endif %}
+  </form>
+  {% if can_edit %}
+  <form method="post" action="{{ url_for('backup.restore_check') }}" enctype="multipart/form-data" class="stack">{{ csrf() }}
+    <h3>Restore</h3>
+    <div class="form-grid">
+      <div class="field"><label for="br1">Backup file</label><input class="input" id="br1" type="file" name="archive" accept=".gz,application/gzip" required style="padding-top:6px"></div>
+      <div class="field"><label for="br2">Passphrase <span class="opt">optional</span></label><input class="input" id="br2" name="passphrase" type="password" autocomplete="off"><span class="hint">Only to restore the keys and secrets too.</span></div>
+    </div>
+    <div><button class="btn" type="submit">{{ icon('upload') }}Check the backup</button></div>
+    <p class="note">{{ icon('info', 'icon-sm') }}<span>Nothing changes yet: the next page shows what the restore would change.</span></p>
+  </form>
+  {% endif %}
+</section>
+
+<section class="settings-section" id="audit"><header><h2>Audit log</h2><p>Every change to hosts, subnets, settings, users, syncs and inbox decisions, with who made it and the values before and after.</p></header>
+<form method="post" action="{{ url_for('settings.audit_settings') }}" class="stack">{{ csrf() }}
+  <div class="form-grid">
+    <div class="field"><label for="a1">Keep the audit log for{{ lock('audit.days') }}</label><div class="input-group"><input class="input num" id="a1" name="audit.days" value="{{ s.get('audit.days') }}" inputmode="numeric"{{ ro('audit.days') }}><span class="addon">days</span></div><span class="hint">Older entries are deleted.</span></div>
+  </div>
+  <div class="row">{% if can_edit %}<button class="btn btn-primary" type="submit">Save</button>{% endif %}<a class="btn" href="{{ url_for('audit.page') }}">Open the audit log</a></div>
+</form></section>
+
+<section class="settings-section" id="api"><header><h2>API tokens</h2><p>Scripts and other tools use the REST API with personal tokens. Each user makes their own on their <a href="{{ url_for('account.page') }}#tokens">account page</a>; a token acts as its user, limited to its scopes. Revoke any that leaked or are no longer used.</p></header>
+  {% if legacy %}{{ legacy_token_banner() }}{% endif %}
+  {% if can_edit %}{% if all_tokens %}{{ token_table(all_tokens, owner=True, back="settings") }}{% else %}<p class="muted">No API tokens yet.</p>{% endif %}{% endif %}
+  <p class="note">{{ icon('info', 'icon-sm') }}<span>The API is described at <a class="mono" href="{{ url_for('api_v1.openapi') }}">/api/v1/openapi.json</a>; the API docs have examples. After ten requests with a wrong token from one address within 15 minutes, further wrong tokens from it are refused for up to 15 minutes; valid tokens keep working.</span></p>
+</section>
 
 <section class="settings-section" id="users"><header><h2>Users &amp; sign-in</h2><p>Admins can change everything. Read-only users can look but not change anything.</p></header>
   <div class="table-wrap"><table class="table table-cards"><thead><tr><th>User</th><th>Role</th><th>Last active</th><th></th></tr></thead><tbody>

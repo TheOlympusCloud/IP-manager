@@ -19,6 +19,11 @@ the reason. Run with **Dry run** first: it reports everything and saves nothing.
 - Addresses inside a DHCP pool are skipped. Move them out of the pool, or leave them to DHCP.
 - Rows with status *deprecated* are skipped.
 - Tags and the description are kept, as tags and notes. Imported hosts show the source *Import*.
+- NetBox has no field for DNS aliases. If you keep them in a custom field, name it `dns_aliases` (or
+  `aliases`) and list them separated by commas; the export's `cf_dns_aliases` column becomes the host's
+  [aliases](adapters.md#dns-aliases). Like the DNS name, each one keeps only its first label
+  (`media.home.arpa` becomes `media`). An alias that clashes with another name is left out and listed
+  in the report; the host is imported without it.
 
 ## MAC addresses (for reservations)
 

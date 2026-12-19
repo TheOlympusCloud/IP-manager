@@ -1,19 +1,93 @@
 {% extends "base.html" %}
-{% from "_macros.html" import icon, type_badge, source, chart, traffic_note, amount %}
+{% from "_macros.html" import icon, csrf, type_badge, source, chart, traffic_note, amount, private_mac_note, uptime_dot, signal %}
 {% set active = "hosts" %}
 {% block title %}{{ host.hostname }}{% endblock %}
 {% block main %}
 <main class="page page-narrow">
 <nav class="crumb" aria-label="Breadcrumb"><a href="{{ url_for('inventory.hosts') }}">Hosts</a>{{ icon('chev', 'icon-sm') }}<span>{{ host.hostname }}</span></nav>
 <div class="page-head"><div><h1>{{ host.hostname }}</h1>{% if domain %}<p class="mono">{{ host.hostname }}.{{ domain }}</p>{% endif %}</div>
-  {% if can_edit %}<div class="row"><a class="btn" href="{{ url_for('inventory.host_edit', host_id=host.id) }}">{{ icon('edit') }}Edit</a></div>{% endif %}</div>
+  <div class="row">{% if can_edit and wol and host.mac %}<button class="btn" type="submit" form="wake-host" title="Send a Wake-on-LAN magic packet to {{ host.mac }}">{{ icon('power') }}Wake</button>{% endif %}
+    <a class="btn" href="{{ url_for('labels.page', ids=host.id) }}">{{ icon('printer') }}Label</a>
+    {% if can_edit %}<a class="btn" href="{{ url_for('inventory.host_edit', host_id=host.id) }}">{{ icon('edit') }}Edit</a>{% endif %}</div></div>
+{% if can_edit and wol and host.mac %}<form id="wake-host" method="post" action="{{ url_for('inventory.host_wake', host_id=host.id) }}">{{ csrf() }}</form>{% endif %}
 <dl class="kv-inline">
-  <div><dt>IP</dt><dd class="mono">{{ host.ip }}</dd></div><div><dt>MAC</dt><dd class="mono">{{ host.mac or "—" }}</dd></div>
+  <div><dt>IP</dt><dd class="mono">{{ host.ip }}</dd></div>
+  {% if host.ipv6 %}<div><dt>IPv6</dt><dd class="mono">{{ host.ipv6_address or host.ipv6 ~ " (prefix not known yet)" }}</dd></div>{% endif %}
+  <div><dt>MAC</dt><dd class="mono">{{ host.mac or "—" }}</dd></div>
+  {% set private = private_mac(host.mac, host.source) %}
+  <div><dt>Vendor</dt><dd>{% if private %}<span class="badge-soft badge badge-warn">Private MAC</span>{% else %}{{ host.mac|vendor or "—" }}{% endif %}</dd></div>
   <div><dt>Type</dt><dd>{{ type_badge(host.type) }}</dd></div>
   <div><dt>Subnet</dt><dd><a href="{{ url_for('inventory.subnet_detail', subnet_id=host.subnet_id) }}">{{ host.subnet_name }}</a></dd></div>
   <div><dt>Source</dt><dd>{{ source(host.source) }}</dd></div>
   <div><dt>Last seen</dt><dd>{% if host.online %}<span class="online"><i class="dot dot-ok"></i>Online</span>{% elif host.last_seen %}<span class="online muted"><i class="dot dot-off"></i>{{ host.last_seen|ago }}</span>{% else %}<span class="subtle">—</span>{% endif %}</dd></div>
+  {% if announced %}<div><dt>Announces itself as</dt><dd>{{ announced.name or announced.host }}{% if announced.model %} <span class="subtle">· {{ announced.model }}</span>{% endif %}</dd></div>{% endif %}
+  {% if host.aliases %}<div><dt>DNS aliases</dt><dd class="mono">{% for a in host.aliases.split(",") %}{{ a }}{% if domain %}.{{ domain }}{% endif %}{{ ", " if not loop.last }}{% endfor %}</dd></div>{% endif %}
 </dl>
+{% if private %}<div style="margin-top:var(--space-5)">{{ private_mac_note("Then reconnect it: it shows up in the inbox with its real MAC. Merge it into " ~ host.hostname ~ " to move the reservation to that MAC.") }}</div>{% endif %}
+
+{% if dhcp %}
+<section class="section" style="margin-top:var(--space-8)" id="dhcp">
+  <div class="section-head"><h2>DHCP options</h2>{% if dhcp_unwritten %}<span class="subtle" style="font-size:var(--text-sm)">kept here only: {{ router_name }} is not given these</span>{% endif %}</div>
+  <div class="panel panel-pad"><dl class="kv-inline">
+    {%- for label, value, inherited in dhcp %}<div><dt>{{ label }}</dt><dd><span class="mono">{{ value }}</span>{% if inherited %} <span class="subtle">· from {{ host.subnet_name }}</span>{% endif %}</dd></div>{% endfor -%}
+  </dl></div>
+</section>
+{% endif %}
+
+{% if wifi %}
+<section class="section" style="margin-top:var(--space-8)" id="wifi">
+  <div class="section-head"><h2>Wi-Fi</h2>{% if wifi.at %}<span class="subtle" style="font-size:var(--text-sm)">read {{ wifi.at|ago }} · <a href="{{ url_for('wifi.page') }}">every Wi-Fi device</a></span>{% endif %}</div>
+  {% if not wifi.ok %}<div class="banner banner-warn" style="margin-bottom:var(--space-3)">{{ icon('alert') }}<div class="banner-body"><b>The last Wi-Fi read failed {{ wifi.failed_at|ago }}.</b> <span class="mono">{{ wifi.error }}</span></div></div>{% endif %}
+  {% if station %}
+  {% macro rate(kbit) %}{% set r = (kbit|kbits).split() %}{% if r %}{{ r[0] }} <small>{{ r[1] }}</small>{% else %}<span class="subtle">—</span>{% endif %}{% endmacro %}
+  <div class="panel panel-pad stack" style="gap:var(--space-5)">
+    <div class="traffic-stats">
+      <div class="traffic-stat"><div class="fact-label">Signal</div><b>{% if station.signal is not none %}{{ station.signal }} <small>dBm, {{ wifi_level(station.signal) }}</small>{% else %}<span class="subtle">—</span>{% endif %}</b></div>
+      <div class="traffic-stat"><div class="fact-label">Link rate down</div><b>{{ rate(station.rx_rate) }}</b></div>
+      <div class="traffic-stat"><div class="fact-label">Link rate up</div><b>{{ rate(station.tx_rate) }}</b></div>
+      <div class="traffic-stat"><div class="fact-label">Connected for</div><b>{{ station.connected|duration or "—" }}</b></div>
+    </div>
+    <dl class="kv-inline">
+      <div><dt>Network</dt><dd>{{ station.ssid or "Hidden network" }}</dd></div>
+      <div><dt>Band</dt><dd>{{ station.band or "—" }}{% if station.channel %}, channel {{ station.channel }}{% endif %}</dd></div>
+      <div><dt>Access point</dt><dd>{{ router_name }} <span class="mono subtle">{{ station.radio ~ " · " if station.radio }}{{ station.ifname }}</span></dd></div>
+      {% if station.inactive is not none %}<div><dt>Idle</dt><dd>{{ (station.inactive // 1000)|duration }}</dd></div>{% endif %}
+    </dl>
+  </div>
+  {% else %}
+  <div class="panel panel-pad"><span class="muted">{% if not host.mac %}It has no MAC address, so no Wi-Fi device can be matched to it.{% elif wifi.at %}Not on the router's Wi-Fi at the last read: wired, offline, or on another access point.{% else %}The router's Wi-Fi has not been read yet. It is read with the leases.{% endif %}</span></div>
+  {% endif %}
+</section>
+{% endif %}
+
+<section class="section" style="margin-top:var(--space-8)" id="uptime">
+  <div class="section-head"><h2>Uptime</h2>
+  {% if check %}<span class="subtle" style="font-size:var(--text-sm)">{{ ("Ping" if host.check_ping else "") ~ (" and " if host.check_ping and check.ports else "") ~ ("TCP " ~ check.ports|join(", ") if check.ports else "") }}{% if check.interval > 0 %}, every {{ check.interval }} s{% endif %}</span>{% endif %}</div>
+{% if not check %}
+  <div class="panel panel-pad"><div class="spread row-wrap"><span class="muted">No uptime check for this host. Edit it to ping it, try its TCP ports, or both.</span>
+    {% if can_edit %}<a class="btn btn-sm" href="{{ url_for('inventory.host_edit', host_id=host.id) }}">{{ icon('edit') }}Edit</a>{% endif %}</div></div>
+{% else %}
+  {% set st, sp = check.state, check.spark %}
+  {% if check.status and check.status.ok == false %}<div class="banner banner-warn" style="margin-bottom:var(--space-3)">{{ icon('alert') }}<div class="banner-body"><b>The last round of uptime checks failed {{ check.status.at|ago }}.</b> What follows may be out of date. <span class="mono">{{ check.status.error }}</span></div></div>{% endif %}
+  {% if check.interval <= 0 %}<div class="banner banner-warn" style="margin-bottom:var(--space-3)">{{ icon('info') }}<div class="banner-body"><b>Uptime checks are off.</b> Choose how often to check in <a href="{{ url_for('settings.page') }}#uptime">Settings</a>.</div></div>{% endif %}
+  <div class="panel panel-pad stack" style="gap:var(--space-5)">
+    <div class="traffic-stats">
+      <div class="traffic-stat"><div class="fact-label">Now</div><b class="uptime-now">{{ uptime_dot(st) }}
+        {%- if st is none %}Waiting <small>for the first check</small>{% elif st.up is none %}Unknown{% elif st.up %}Up <small>since {{ st.since|when }}</small>{% else %}Down <small>since {{ st.since|when }}</small>{% endif %}</b></div>
+      {% for r, pct in check.percent.items() %}<div class="traffic-stat"><div class="fact-label">{{ r }}</div><b>{% if pct is none %}<span class="subtle">—</span>{% else %}{{ "%.2f"|format(pct) if pct < 100 else "100" }} <small>%</small>{% endif %}</b></div>{% endfor %}
+      <div class="traffic-stat"><div class="fact-label">Latency</div><b>{% if st and st.up and st.latency is not none %}{{ st.latency|round(1) }} <small>ms</small>{% else %}<span class="subtle">—</span>{% endif %}</b></div>
+    </div>
+    {% if st and st.error %}<div class="{{ 'error-text' if st.up == 0 else 'warn-text' }}">{{ icon('alert', 'icon-sm') }}<span>{% if st.up == 0 %}Last check: {% endif %}<span class="mono">{{ st.error }}</span></span></div>{% endif %}
+    {% if st and st.streak %}<p class="muted" style="font-size:var(--text-sm)">The last {{ st.streak }} check{{ "s" if st.streak != 1 }} {{ "answered" if st.up == 0 else "failed" }}. It counts as {{ "back up" if st.up == 0 else "down" }} after {{ check.threshold }} in a row.</p>{% endif %}
+    {% if sp.checked %}
+    <figure class="spark" role="img" aria-label="Latency over the last 24 hours, in 15-minute averages: {% if sp.avg is not none %}average {{ sp.avg|round(1) }} ms, highest {{ sp.max|round(1) }} ms{% else %}no answers{% endif %}. A check failed in {{ sp.down }} of the {{ sp.checked }} quarter hours checked.">
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">{% for x in sp.bands %}<rect class="spark-down" x="{{ x }}" y="0" width="{{ sp.width }}" height="100"/>{% endfor %}<path class="spark-line" d="{{ sp.line }}"/></svg>
+      <div class="chart-x" aria-hidden="true"><span>24 h ago</span><span>12 h ago</span><span>Now</span></div></figure>
+    <span class="subtle" style="font-size:var(--text-xs)">Latency, 15-minute averages{% if sp.avg is not none %}: {{ sp.avg|round(1) }} ms on average, {{ sp.max|round(1) }} ms at most{% endif %}.{% if sp.down %} <span class="spark-key"></span> a check failed.{% endif %}</span>
+    {% endif %}
+  </div>
+{% endif %}
+</section>
 
 <section class="section" style="margin-top:var(--space-8)">
   <div class="section-head"><h2>Traffic</h2>

@@ -1,16 +1,16 @@
 {% extends "base.html" %}
-{% from "_macros.html" import icon, type_badge, source, empty_art, csrf, traffic_note %}
+{% from "_macros.html" import icon, type_badge, source, empty_art, csrf, traffic_note, uptime_dot, signal %}
 {% set active = "hosts" %}
 {% block title %}Hosts{% endblock %}
 {% block main %}
 <main class="page">
 <div class="page-head"><div><h1>Hosts</h1>{% if total %}<p>{{ total }} host{{ "s" if total != 1 }} across {{ subnets|length }} subnet{{ "s" if subnets|length != 1 }}</p>{% endif %}</div>
-  {% if total %}<div class="row"><a class="btn" href="{{ url_for('inventory.hosts_export', **request.args) }}">{{ icon('download') }}Export</a>
+  {% if total %}<div class="row">{% if wifi %}<a class="btn" href="{{ url_for('wifi.page') }}">{{ icon('wifi') }}Wi-Fi</a>{% endif %}<a class="btn" href="{{ url_for('labels.page', **request.args) }}" title="Printable labels for the hosts shown">{{ icon('printer') }}Labels</a><a class="btn" href="{{ url_for('inventory.hosts_export', **request.args) }}">{{ icon('download') }}Export</a>
     {% if can_edit %}<a class="btn" href="{{ url_for('inventory.hosts_import') }}">{{ icon('upload') }}Import</a><a class="btn btn-primary" href="{{ url_for('inventory.host_new') }}">{{ icon('plus') }}Add host</a>{% endif %}</div>{% endif %}</div>
 
 {% if total %}
 <form class="toolbar" method="get" action="{{ url_for('inventory.hosts') }}" role="search">
-  <div class="search">{{ icon('search') }}<input class="input" type="search" name="q" value="{{ q }}" placeholder="Search name, IP, MAC or tag" aria-label="Search hosts" data-slash><kbd>/</kbd></div>
+  <div class="search">{{ icon('search') }}<input class="input" type="search" name="q" value="{{ q }}" placeholder="Search name, IP, MAC, vendor or tag" aria-label="Search hosts" data-slash><kbd>/</kbd></div>
   <label class="chip"{% if f.subnet %} aria-pressed="true"{% endif %}>Subnet <select name="subnet" data-autosubmit>
     <option value="">All</option>{% for s in subnets %}<option value="{{ s.id }}"{% if f.subnet == s.id|string %} selected{% endif %}>{{ s.name }}</option>{% endfor %}</select></label>
   <label class="chip"{% if f.type %} aria-pressed="true"{% endif %}>Type <select name="type" data-autosubmit>
@@ -29,6 +29,8 @@
 <form id="bulk" method="post" action="{{ url_for('inventory.hosts_delete') }}">{{ csrf() }}
 {% if can_edit %}
 <div class="bulkbar" role="toolbar" aria-label="Bulk actions" hidden><b><span data-count>0</span> selected</b><span class="grow"></span>
+  <button class="btn btn-sm" type="button" data-labels="{{ url_for('labels.page') }}">{{ icon('printer') }}Labels</button>
+  {% if wol %}<button class="btn btn-sm" type="submit" formaction="{{ url_for('inventory.hosts_wake') }}" title="Send a Wake-on-LAN magic packet to each selected host with a MAC">{{ icon('power') }}Wake</button>{% endif %}
   <button class="btn btn-sm" type="submit" data-confirm="Delete the selected hosts? Their reservations and DNS names are removed from the router at the next apply.">Delete</button></div>
 {% endif %}
 <div class="table-wrap"><div class="table-scroll"><table class="table table-cards">
@@ -38,19 +40,22 @@
   <th{% if sort == "hostname" %} aria-sort="ascending"{% endif %}><a href="{{ url_for('inventory.hosts', **dict(args, sort='hostname')) }}" style="color:inherit">Hostname</a></th>
   <th>FQDN</th>
   <th{% if sort == "ip" %} aria-sort="ascending"{% endif %}><a href="{{ url_for('inventory.hosts', **dict(args, sort='ip')) }}" style="color:inherit">IP</a></th>
-  <th>MAC</th><th>Subnet</th><th>Type</th><th>Source</th><th>Last seen</th><th>Tags</th>
+  <th>MAC</th><th>Vendor</th><th>Subnet</th><th>Type</th><th>Source</th><th>Last seen</th>{% if wifi %}<th title="At the last read of the router's Wi-Fi clients">Wi-Fi</th><th>Signal</th>{% endif %}<th>Tags</th>
   {% if traffic is not none %}<th class="col-num"{% if sort == "traffic" %} aria-sort="descending"{% endif %}><a href="{{ url_for('inventory.hosts', **dict(args, sort='traffic')) }}" style="color:inherit" title="Download plus upload through the router, last 24 hours">24 h traffic</a></th>{% endif %}</tr></thead>
 <tbody>
 {% for h in hosts %}<tr>
 {% if can_edit %}<td class="col-check"><input class="check" type="checkbox" name="ids" value="{{ h.id }}" aria-label="Select {{ h.hostname }}"></td>{% endif %}
-<td data-m="title"><a class="host" href="{{ url_for('inventory.host_detail', host_id=h.id) }}">{{ h.hostname }}</a></td>
-<td class="mono muted">{% if domain %}{{ h.hostname }}.{{ domain }}{% else %}—{% endif %}</td>
-<td class="mono" data-m="end">{{ h.ip }}</td>
+<td data-m="title"><a class="host" href="{{ url_for('inventory.host_detail', host_id=h.id) }}">{{ h.hostname }}</a>{% if h.check_ping or h.check_ports %} {{ uptime_dot(states.get(h.id)) }}{% endif %}</td>
+<td class="mono muted">{% if domain %}{{ h.hostname }}.{{ domain }}{% else %}—{% endif %}{% if h.aliases %} {% set n = h.aliases.split(",")|length %}<span class="tag" title="DNS aliases: {{ h.aliases|replace(',', ', ') }}">+{{ n }} alias{{ "es" if n != 1 }}</span>{% endif %}</td>
+<td class="mono" data-m="end">{{ h.ip }}{% if h.ipv6 %}<br><span class="subtle" title="IPv6">{{ h.ipv6_address or h.ipv6 }}</span>{% endif %}</td>
 <td class="mono muted">{{ h.mac or "—" }}</td>
+<td class="muted">{% if private_mac(h.mac, h.source) %}<span class="badge-soft badge badge-warn" title="A made-up MAC that the device may change. Open the host for how to turn it off.">Private MAC</span>{% else %}{% set v = h.mac|vendor %}<span class="clip" title="{{ v }}">{{ v or "—" }}</span>{% endif %}</td>
 <td class="muted">{{ h.subnet_name }}</td>
 <td data-m="meta">{{ type_badge(h.type) }}<span class="subtle m-only"> · {{ h.subnet_name }}</span></td>
 <td>{{ source(h.source) }}{% if h.missing_since %} <span class="badge-soft badge badge-warn" title="Its import source stopped reporting it {{ h.missing_since|ago }}. Delete the host if it is gone for good.">Missing</span>{% endif %}</td>
 <td data-m="end2">{% if h.online %}<span class="online"><i class="dot dot-ok"></i>Online</span>{% elif h.last_seen %}<span class="online muted"><i class="dot dot-off"></i>{{ h.last_seen|ago }}</span>{% else %}<span class="subtle">—</span>{% endif %}</td>
+{% if wifi %}{% set st = wifi.clients.get(h.mac) if h.mac else none %}<td>{% if st %}{{ st.ssid or "Hidden network" }}{% if st.band %} <span class="subtle">· {{ st.band }}</span>{% endif %}{% else %}<span class="subtle">—</span>{% endif %}</td>
+<td>{% if st %}{{ signal(st.signal) }}{% else %}<span class="subtle">—</span>{% endif %}</td>{% endif %}
 <td>{% for t in h.tags.split(',') if t %}<span class="tag">{{ t }}</span> {% endfor %}</td>
 {% if traffic is not none %}{% set n = traffic.get(h.id, 0) %}<td class="col-num">{% if n %}<span class="bw"><span class="num">{{ n|bytes }}</span><span class="bw-bar"><i style="width:{{ (n / traffic_max * 100)|round|int }}%"></i></span></span>{% else %}<span class="subtle">—</span>{% endif %}</td>{% endif %}</tr>
 {% endfor %}
@@ -59,7 +64,7 @@
 </form>
 {% if traffic is not none %}<div style="margin-top:var(--space-3)">{{ traffic_note("24 h traffic is download plus upload, measured at the router") }}</div>{% endif %}
 {% else %}
-<div class="empty"><h2>No host matches{% if q %} “{{ q }}”{% endif %}</h2><p>Search looks at hostname, IP, MAC, tags and notes, within the filters above.</p>
+<div class="empty"><h2>No host matches{% if q %} “{{ q }}”{% endif %}</h2><p>Search looks at hostname, aliases, IP, MAC, vendor, tags and notes, within the filters above.</p>
   <div class="row"><a class="btn" href="{{ url_for('inventory.hosts') }}">Clear search and filters</a></div></div>
 {% endif %}
 {% else %}

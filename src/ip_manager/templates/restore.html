@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, csrf %}
+{% set active = "settings" %}
+{% block title %}Restore a backup{% endblock %}
+{% block main %}
+<main class="page page-narrow">
+<nav class="crumb" aria-label="Breadcrumb"><a href="{{ url_for('settings.page') }}#backup">Settings</a>{{ icon('chev', 'icon-sm') }}<span>Restore</span></nav>
+<div class="page-head"><div><h1>Restore a backup</h1><p>Nothing has changed yet. This is what the restore would do.</p></div></div>
+<section class="stack">
+  <div class="banner banner-warn">{{ icon('alert') }}<div class="banner-body"><b>The current data is replaced by the backup from {{ s.created_at|when }}</b> (IP Manager {{ s.version }}, database version {{ s.schema }}{% if s.upgrade %}, upgraded to this version's{% endif %}). A copy of the current data is written to <span class="mono">{{ folder }}</span> first. Everyone signs in again afterwards, and every API token is revoked.</div></div>
+  <div class="table-wrap"><table class="table"><thead><tr><th></th><th class="col-num">Now</th><th class="col-num">In the backup</th></tr></thead><tbody>
+  {% for label, now, then in s.counts %}<tr><td>{{ label }}</td><td class="col-num num">{{ "{:,}".format(now) }}</td><td class="col-num num">{% if now != then %}<b>{{ "{:,}".format(then) }}</b>{% else %}{{ "{:,}".format(then) }}{% endif %}</td></tr>{% endfor %}
+  </tbody></table></div>
+  <dl class="kv">
+    {% if s.hosts_removed %}<dt>Hosts that go away</dt><dd class="mono">{{ s.hosts_removed|join(", ") }}</dd>{% endif %}
+    {% if s.hosts_back %}<dt>Hosts that come back</dt><dd class="mono">{{ s.hosts_back|join(", ") }}</dd>{% endif %}
+    {% if s.settings_changed %}<dt>Settings that change</dt><dd class="mono">{{ s.settings_changed|join(", ") }}</dd>{% endif %}
+    <dt>Users afterwards</dt><dd>{% for name, role in s.users %}<span class="mono">{{ name }}</span> ({{ role }}){{ ", " if not loop.last }}{% else %}none: the app asks for a setup code{% endfor %}</dd>
+    <dt>Config file</dt><dd>{% if s.config is none %}Not in the backup.{% elif s.config == "same" %}The backup's copy is the same as the current one.{% else %}The backup's copy of <span class="mono">{{ s.config_file }}</span> differs from the current one. It is not restored; the docs show how to take it out of the file.{% endif %}</dd>
+    <dt>Keys and secrets</dt><dd>{% if s.secret_files %}Restored to {% for name, path in s.secret_files.items() %}<span class="mono">{{ path or name ~ " (no place for it in this config, skipped)" }}</span>{{ ", " if not loop.last }}{% endfor %}.{% elif s.secrets_included %}In the backup, but left as they are. To restore them too, cancel and check the backup again with its passphrase.{% else %}Not in the backup; the current ones stay.{% endif %}</dd>
+  </dl>
+  <form method="post" action="{{ url_for('backup.restore_apply') }}" class="stack">{{ csrf() }}
+    <input type="hidden" name="sha256" value="{{ sha256 }}">
+    {% if ask_passphrase %}<div class="field" style="max-width:360px"><label for="rp">Passphrase again</label><input class="input" id="rp" name="passphrase" type="password" autocomplete="off" required><span class="hint">To write the keys and secrets.</span></div>{% endif %}
+    <div class="row"><button class="btn btn-danger" type="submit" data-confirm="Replace the current data with this backup?">Restore this backup</button><button class="btn" type="submit" formaction="{{ url_for('backup.restore_cancel') }}" formnovalidate>Cancel</button></div>
+  </form>
+</section>
+</main>
+{% endblock %}

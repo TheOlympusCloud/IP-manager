@@ -50,10 +50,84 @@ FIELDS: dict[str, Field] = {
     "router.user": Field("root", str, ui=True, help="SSH user"),
     "router.key_file": Field("", str, help="SSH private key file; default <data_dir>/ssh/id_ed25519"),
     "router.known_hosts": Field("", str, help="SSH known_hosts file; default <data_dir>/ssh/known_hosts"),
-    "router.timeout": Field(10, int, help="SSH connect timeout in seconds"),
+    "router.timeout": Field(10, int, help="SSH or ubus connect timeout in seconds"),
+    "router.transport": Field("ssh", str, ui=True, help="How the OpenWrt adapter reaches the router: ssh or ubus"),
+    "router.ubus_url": Field("", str, ui=True, help="ubus JSON-RPC address; default https://<router.host>/ubus"),
+    "router.ubus_user": Field("ip-manager", str, ui=True, help="rpcd login for the ubus transport"),
+    "router.ubus_password_file": Field(
+        "", str, help="File with the rpcd login's password; default <data_dir>/ubus-password"
+    ),
+    "router.ubus_verify_tls": Field(True, bool, ui=True, help="Check the router's TLS certificate (ubus over https)"),
+    "router.ubus_ca_file": Field("", str, help="CA or certificate to check the router's TLS certificate with"),
+    "router.api_url": Field("", str, ui=True, help="OPNsense or MikroTik API address; default https://<router.host>"),
+    "router.api_user": Field("", str, ui=True, help="MikroTik API user, or the OPNsense API key"),
+    "router.api_secret_file": Field(
+        "",
+        str,
+        help="File with the MikroTik user's password or the OPNsense API secret; default <data_dir>/router-api-secret",
+    ),
+    "router.api_verify_tls": Field(True, bool, ui=True, help="Check the router API's TLS certificate (https)"),
+    "router.api_ca_file": Field("", str, help="CA or certificate to check the router API's TLS certificate with"),
+    "router.opnsense_dhcp": Field("dnsmasq", str, ui=True, help="OPNsense DHCP server: dnsmasq, or kea with Unbound"),
+    "dns.url": Field(
+        "", str, ui=True, help="Pi-hole or AdGuard Home address for the DNS names, e.g. http://10.0.10.53; empty: none"
+    ),
+    "dns.adapter": Field("pihole", str, ui=True, help="DNS server type: pihole (v6) or adguard"),
+    "dns.name": Field("", str, ui=True, help="Label for the DNS server; default its type"),
+    "dns.user": Field("", str, ui=True, help="AdGuard Home user; Pi-hole has none"),
+    "dns.secret_file": Field(
+        "", str, help="File with the Pi-hole (app) password or the AdGuard Home password; default <data_dir>/dns-secret"
+    ),
+    "dns.verify_tls": Field(True, bool, ui=True, help="Check the DNS server's TLS certificate (https)"),
+    "dns.ca_file": Field("", str, help="CA or certificate to check the DNS server's TLS certificate with"),
+    "dns.timeout": Field(10, int, help="DNS server API request timeout in seconds"),
+    "dns.querylog": Field(False, bool, ui=True, help="Read the DNS server's query log for last seen and client names"),
+    "dns.interval": Field(5, int, ui=True, help="Minutes between query log scans; 0 scans only on demand"),
     "offline_after": Field(15, int, ui=True, help="Minutes without contact before a host shows as offline"),
     "leases.enabled": Field(True, bool, ui=True, help="Read the router's DHCP leases and neighbour table"),
     "leases.interval": Field(5, int, ui=True, help="Minutes between router lease scans; 0 scans only on demand"),
+    "leases.ipv6": Field(
+        False, bool, ui=True, help="Also read DHCPv6 leases, the IPv6 neighbour table and the router's IPv6 prefixes"
+    ),
+    "wifi.enabled": Field(False, bool, ui=True, help="Read the router's Wi-Fi clients at each lease scan"),
+    "wol.enabled": Field(False, bool, ui=True, help="Wake-on-LAN buttons for hosts, sent through the router"),
+    "wol.local": Field(
+        True,
+        bool,
+        ui=True,
+        help="When the router cannot send it, send the magic packet from this server if on the host's subnet",
+    ),
+    "labels.url": Field(
+        "",
+        str,
+        ui=True,
+        help="Address QR codes on labels open, e.g. https://ipam.home.arpa; empty: the address the page is opened at",
+    ),
+    "labels.size": Field("62x29", str, ui=True, help="Label size the labels page starts with"),
+    "docker.url": Field(
+        "",
+        str,
+        ui=True,
+        help="Docker, Podman or Portainer API address, e.g. unix:///var/run/docker.sock; empty means off",
+    ),
+    "docker.token_file": Field("", str, help="File with an API key for Portainer; default <data_dir>/docker-token"),
+    "docker.verify_tls": Field(True, bool, ui=True, help="Check the API's TLS certificate (https:// addresses)"),
+    "docker.ca_file": Field("", str, help="CA certificate to check the Docker or Portainer API with"),
+    "docker.interval": Field(15, int, ui=True, help="Minutes between Docker scans; 0 scans only on demand"),
+    "docker.timeout": Field(10, int, help="Docker API request timeout in seconds"),
+    "tailscale.enabled": Field(False, bool, ui=True, help="List the devices of a Tailscale tailnet in the inbox"),
+    "tailscale.tailnet": Field("-", str, ui=True, help="Tailnet name, or - for the API key's own tailnet"),
+    "tailscale.api_key_file": Field(
+        "", str, help="File with the Tailscale API access token; default <data_dir>/tailscale-api-key"
+    ),
+    "tailscale.interval": Field(15, int, ui=True, help="Minutes between Tailscale scans; 0 scans only on demand"),
+    "tailscale.timeout": Field(10, int, help="Tailscale API request timeout in seconds"),
+    "wireguard.enabled": Field(False, bool, ui=True, help="List the router's WireGuard peers in the inbox"),
+    "wireguard.interval": Field(60, int, ui=True, help="Minutes between WireGuard peer scans; 0 scans only on demand"),
+    "discovery.enabled": Field(
+        False, bool, ui=True, help="Listen for mDNS and SSDP announcements for names and models of devices"
+    ),
+    "discovery.interval": Field(15, int, ui=True, help="Minutes between mDNS/SSDP inbox scans; 0 scans only on demand"),
     "proxmox.url": Field(
         "", str, ui=True, help="Proxmox API address, e.g. https://pve.example.org:8006; empty means off"
     ),
@@ -71,7 +145,44 @@ FIELDS: dict[str, Field] = {
     "telemetry.minute_days": Field(2, int, ui=True, help="Days to keep per-minute traffic"),
     "telemetry.hourly_days": Field(30, int, ui=True, help="Days to keep hourly traffic totals"),
     "telemetry.daily_days": Field(365, int, ui=True, help="Days to keep daily traffic totals"),
-    "api_token_file": Field("", str, help="File with the token for the read-only traffic API; or IPM_API_TOKEN"),
+    "uptime.interval": Field(60, int, ui=True, help="Seconds between uptime checks, at least 10; 0 turns them off"),
+    "uptime.timeout": Field(2, int, ui=True, help="Seconds to wait for a ping or a TCP port to answer"),
+    "uptime.flap_threshold": Field(
+        3, int, ui=True, help="Checks in a row that must agree before a host counts as down or back up"
+    ),
+    "uptime.concurrency": Field(16, int, ui=True, help="Hosts checked at the same time, at most"),
+    "uptime.minute_days": Field(2, int, ui=True, help="Days to keep per-minute check results"),
+    "uptime.hourly_days": Field(31, int, ui=True, help="Days to keep hourly check results"),
+    "oui_file": Field("", str, help="MAC vendor list from ip-manager update-oui; default <data_dir>/oui.tsv"),
+    "api_token_file": Field(
+        "", str, help="Deprecated: file with a shared token for the traffic API; or IPM_API_TOKEN. Use API tokens"
+    ),
+    "notify.cooldown": Field(
+        60, int, ui=True, help="Minutes before the same event about the same thing goes out again on a channel"
+    ),
+    "notify.max_per_hour": Field(20, int, ui=True, help="Most messages one channel sends in an hour"),
+    "notify.quiet_start": Field("", str, ui=True, help="Start of quiet hours, HH:MM server time; empty means none"),
+    "notify.quiet_end": Field("", str, ui=True, help="End of quiet hours, HH:MM server time"),
+    "notify.watch_tag": Field(
+        "", str, ui=True, help="Offline and back-online alerts only for hosts with this tag; empty means every host"
+    ),
+    "notify.spike_mbps": Field(
+        100, int, ui=True, help="A host moving more than this many Mbit/s (down plus up) is a spike; 0 turns it off"
+    ),
+    "notify.spike_factor": Field(
+        0, int, ui=True, help="A spike must also be this many times the host's usual rate; 0 ignores the usual rate"
+    ),
+    "notify.history_days": Field(30, int, ui=True, help="Days to keep the notification history"),
+    "notify.timeout": Field(10, int, help="Seconds to wait for a channel to answer"),
+    "notify.secret_dir": Field("", str, help="Folder with one secret file per channel name; default <data_dir>/notify"),
+    "audit.days": Field(365, int, ui=True, help="Days to keep the audit log"),
+    "backup.dir": Field("", str, ui=True, help="Folder for scheduled backups; default <data_dir>/app-backups"),
+    "backup.interval": Field(0, int, ui=True, help="Hours between scheduled backups; 0 turns them off"),
+    "backup.keep": Field(7, int, ui=True, help="Scheduled backups to keep; older ones are deleted"),
+    "backup.secrets": Field(False, bool, ui=True, help="Put the keys and secrets in scheduled backups, encrypted"),
+    "backup.passphrase_file": Field(
+        "", str, help="File with the passphrase for the keys and secrets; default <data_dir>/backup-passphrase"
+    ),
     "git_export.enabled": Field(False, bool, ui=True, help="Commit a YAML export after every change"),
     "git_export.path": Field("", str, ui=True, help="Local git repository; default <data_dir>/export"),
     "git_export.branch": Field("main", str, ui=True, help="Branch to commit to"),
@@ -80,12 +191,12 @@ FIELDS: dict[str, Field] = {
 }
 
 
-def write_private(path: Path, text: str) -> None:
+def write_private(path: Path, data: str | bytes) -> None:
     """Create ``path`` readable by its owner only, from the first byte (no chmod afterwards)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as f:
-        f.write(text)
+    with os.fdopen(fd, "wb" if isinstance(data, bytes) else "w") as f:
+        f.write(data)
 
 
 def env_name(key: str) -> str:
@@ -161,6 +272,20 @@ class Config:
     def data_path(self, key: str, default_name: str) -> Path:
         """A path setting that defaults to a file inside data_dir."""
         return Path(self.get(key) or Path(self.get("data_dir")) / default_name)
+
+    def secret(self, key: str, default_name: str, env_name: str, env: dict[str, str] | None = None) -> tuple[str, Path]:
+        """A secret from the environment variable ``env_name``, else from the file the setting ``key``
+        names (default <data_dir>/<default_name>); "" when neither has one. Also returns the file's path.
+        Raises OSError when the file is there but cannot be read."""
+        env = os.environ if env is None else env
+        path = self.data_path(key, default_name)
+        value = env.get(env_name, "").strip()
+        if not value:
+            try:
+                value = path.read_text().strip()
+            except FileNotFoundError:
+                pass
+        return value, path
 
     @property
     def database(self) -> Path:

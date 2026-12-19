@@ -39,14 +39,41 @@ session_hours: 12
 
 # --- Router [ui] ---------------------------------------------------------------
 # router:
-#   adapter: openwrt
+#   adapter: openwrt  # or opnsense, mikrotik (docs/adapters.md)
 #   name: openwrt-main
 #   host: 192.168.1.1
-#   port: 22
-#   user: root
+#   transport: ssh    # or ubus: rpcd's JSON-RPC with a limited login, see docs/adapters.md
+#   port: 22          # SSH only
+#   user: root        # SSH only
+#   ubus_url: https://192.168.1.1/ubus   # default https://<host>/ubus
+#   ubus_user: ip-manager
+#   ubus_verify_tls: true
+#   api_url: https://192.168.88.1   # OPNsense and MikroTik; default https://<host>
+#   api_user: ip-manager            # the RouterOS user, or the OPNsense API key
+#   api_verify_tls: true
+#   opnsense_dhcp: dnsmasq          # or kea (names in Unbound)
 #   # Not editable on the Settings page:
 #   key_file: /var/lib/ip-manager/ssh/id_ed25519
 #   known_hosts: /var/lib/ip-manager/ssh/known_hosts
+#   ubus_password_file: /var/lib/ip-manager/ubus-password   # or IPM_ROUTER_UBUS_PASSWORD
+#   ubus_ca_file: /etc/ip-manager/router-cert.pem
+#   api_secret_file: /var/lib/ip-manager/router-api-secret   # or IPM_ROUTER_API_SECRET
+#   api_ca_file: /etc/ip-manager/router-ca.pem
+#   timeout: 10
+
+# --- DNS server [ui] -----------------------------------------------------------
+# Pi-hole or AdGuard Home that answers DNS while the router hands out the addresses; see docs/dns-servers.md.
+# dns:
+#   url: http://10.0.10.53   # its web interface; empty = none
+#   adapter: pihole          # or adguard
+#   name: pihole
+#   user: ip-manager         # AdGuard Home only
+#   verify_tls: true
+#   querylog: false          # read its query log for "last seen" and client names
+#   interval: 5              # minutes between query log scans; 0 = only on demand
+#   # Not editable on the Settings page:
+#   secret_file: /var/lib/ip-manager/dns-secret   # or IPM_DNS_SECRET
+#   ca_file: /etc/ip-manager/dns-ca.pem
 #   timeout: 10
 
 # --- Import sources [ui] -------------------------------------------------------
@@ -56,6 +83,9 @@ session_hours: 12
 # leases:
 #   enabled: true     # read the router's DHCP leases and neighbour table
 #   interval: 5       # minutes between scans; 0 = only on demand
+#   ipv6: false       # also read DHCPv6 leases, IPv6 neighbours and prefixes (docs/ipv6.md)
+# wifi:
+#   enabled: false    # also read the router's Wi-Fi clients at each lease scan (docs/wifi.md)
 # proxmox:
 #   url: https://pve.example.org:8006
 #   token_id: ipmanager@pve!scan
@@ -65,6 +95,27 @@ session_hours: 12
 #   ca_file: /etc/ip-manager/pve-root-ca.pem
 #   token_secret_file: /var/lib/ip-manager/proxmox-token   # or IPM_PROXMOX_TOKEN_SECRET
 #   timeout: 10
+# docker:                 # Docker, Podman or Portainer: containers on macvlan/ipvlan networks
+#   url: unix:///var/run/docker.sock   # or http://socket-proxy:2375, or https://portainer:9443/api/endpoints/1/docker
+#   interval: 15
+#   verify_tls: true
+#   # Not editable on the Settings page:
+#   token_file: /var/lib/ip-manager/docker-token   # Portainer access token; or IPM_DOCKER_TOKEN
+#   ca_file: /etc/ip-manager/portainer-ca.pem
+#   timeout: 10
+# tailscale:              # the devices of a tailnet
+#   enabled: false
+#   tailnet: "-"          # "-" is the API token's own tailnet
+#   interval: 15
+#   # Not editable on the Settings page:
+#   api_key_file: /var/lib/ip-manager/tailscale-api-key   # or IPM_TAILSCALE_API_KEY
+#   timeout: 10
+# wireguard:              # the router's WireGuard peers
+#   enabled: false
+#   interval: 60
+# discovery:              # listen for mDNS and SSDP announcements (UDP 5353 and 1900)
+#   enabled: false
+#   interval: 15
 
 # --- Telemetry [ui] ------------------------------------------------------------
 # Traffic per host, read from the router; needs nlbwmon there (docs/telemetry.md).
@@ -75,9 +126,54 @@ session_hours: 12
 #   minute_days: 2          # days to keep per-minute traffic
 #   hourly_days: 30         # days to keep hourly traffic
 #   daily_days: 365         # days to keep daily traffic
-# Optional bearer token for the read-only traffic API (/api/traffic). Not editable on the
-# Settings page. Or put the token itself in IPM_API_TOKEN.
+# --- Uptime checks [ui] -----------------------------------------------------------
+# Ping and TCP checks for the hosts that have them turned on (docs/uptime.md).
+# uptime:
+#   interval: 60          # seconds between rounds, at least 10; 0: off
+#   timeout: 2            # seconds to wait for each ping or port
+#   flap_threshold: 3     # checks in a row that must agree before a host is down or back up
+#   concurrency: 16       # hosts checked at the same time, at most
+#   minute_days: 2        # days to keep per-minute results
+#   hourly_days: 31       # days to keep hourly results
+
+# Deprecated: one shared bearer token for the read-only traffic API (/api/traffic). It still
+# works, but personal API tokens made on the Account page replace it (docs/api.md). Or put the
+# token itself in IPM_API_TOKEN.
 # api_token_file: /etc/ip-manager/api-token
+
+# MAC vendor list written by `ip-manager update-oui`. Until that file exists, the list
+# bundled with the app is used.
+# oui_file: /var/lib/ip-manager/oui.tsv
+
+# --- Notifications [ui] --------------------------------------------------------
+# Channels (ntfy, Gotify, webhook, email) are added on the Settings page; their secrets come from
+# IPM_NOTIFY_<NAME>_SECRET or <secret_dir>/<name>. See docs/notifications.md.
+# notify:
+#   cooldown: 60          # minutes before the same event about the same thing is sent again
+#   max_per_hour: 20      # per channel
+#   quiet_start: "22:00"  # server time, in quotes; set both or neither
+#   quiet_end: "07:00"
+#   watch_tag: watch      # offline alerts only for hosts with this tag; empty: every host
+#   spike_mbps: 100       # a host above this rate is a traffic spike; 0: off
+#   spike_factor: 0       # and above this many times its usual rate; 0: the limit alone
+#   history_days: 30
+#   # Not editable on the Settings page:
+#   timeout: 10
+#   secret_dir: /var/lib/ip-manager/notify
+
+# --- Backups [ui] --------------------------------------------------------------
+# Scheduled backups of the database and this file; see docs/backup.md.
+# backup:
+#   interval: 24          # hours between backups; 0: none
+#   keep: 7               # older ones in the folder are deleted
+#   dir: /mnt/backup/ip-manager   # default <data_dir>/app-backups; put it outside the container
+#   secrets: false        # also the keys and secrets, encrypted with the passphrase below
+#   # Not editable on the Settings page. The passphrase can also be in IPM_BACKUP_PASSPHRASE.
+#   passphrase_file: /var/lib/ip-manager/backup-passphrase
+
+# --- Audit log [ui] -------------------------------------------------------------
+# audit:
+#   days: 365             # days to keep the audit log
 
 # --- Git export [ui] -----------------------------------------------------------
 # git_export:

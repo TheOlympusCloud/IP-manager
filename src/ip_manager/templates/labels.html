@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon %}
+{% set active = "hosts" %}
+{% block body_class %}is-labels{% endblock %}
+{% block title %}Labels{% endblock %}
+{% block main %}
+<main class="page">
+<nav class="crumb" aria-label="Breadcrumb"><a href="{{ url_for('inventory.hosts') }}">Hosts</a>{{ icon('chev', 'icon-sm') }}<span>Labels</span></nav>
+<div class="page-head"><div><h1>Labels</h1>
+  {% if pages %}<p>{{ hosts|length }} label{{ "s" if hosts|length != 1 }}{% if sz.sheet %} on {{ pages|length }} sheet{{ "s" if pages|length != 1 }}{% endif %} · {{ sz.label }}</p>{% endif %}</div>
+  {% if pages %}<div class="row"><button class="btn" type="button" data-print hidden>{{ icon('printer') }}Print</button>
+    <a class="btn btn-primary" href="{{ url_for('labels.pdf', **query) }}">{{ icon('download') }}PDF</a></div>{% endif %}</div>
+
+<form class="toolbar" method="get" action="{{ url_for('labels.page') }}">
+  {%- for k, v in query.items() if k not in ("size", "set") and k not in fields %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+  <input type="hidden" name="set" value="1">
+  <label class="chip" aria-pressed="true">Size <select name="size" data-autosubmit>
+    {%- for k, s in sizes.items() %}<option value="{{ k }}"{% if k == size %} selected{% endif %}>{{ s.label }}</option>{% endfor %}</select></label>
+  {% for k, label in fields.items() %}<label class="chip"{% if k in shown %} aria-pressed="true"{% endif %}><input class="check" type="checkbox" name="{{ k }}" value="1"{% if k in shown %} checked{% endif %} data-autosubmit>{{ label }}</label>{% endfor %}
+  <noscript><button class="btn btn-sm">Update</button></noscript>
+</form>
+
+{% if pages %}
+<style>@page { size: {{ "%g"|format(pages[0][0].w) }}mm {{ "%g"|format(pages[0][0].h) }}mm; margin: 0; }</style>
+<div class="label-pages">
+{%- for p, drawing in pages %}
+  <figure class="label-page">{{ drawing }}<figcaption><span class="mono">{{ p.name }}</span><button class="btn btn-sm" type="button" data-png="{{ p.name }}" hidden title="300 dpi, the full size of the {{ 'sheet' if sz.sheet else 'label' }}">{{ icon('download') }}PNG</button></figcaption></figure>
+{%- endfor %}
+</div>
+<p class="note" style="margin-top:var(--space-5)">{{ icon("info", "icon-sm") }}<span>Print at actual size: 100 %, no scaling, no margins{% if not sz.sheet %}, with the paper size set to the label's in the printer's settings{% endif %}. The QR code opens the host's page here{% if not query.get('qr') %} (turned off above){% endif %}; set its address in <a href="{{ url_for('settings.page') }}#labels">Settings</a>.</span></p>
+{% else %}
+<div class="empty"><h2>No hosts to label</h2><p>Choose hosts in the hosts table, or open a host and press Label.</p>
+  <div class="row"><a class="btn" href="{{ url_for('inventory.hosts') }}">Open hosts</a></div></div>
+{% endif %}
+</main>
+{% endblock %}

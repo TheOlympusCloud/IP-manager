@@ -74,9 +74,11 @@ off by default, because it needs nlbwmon on the router.
 Each key can also be set in the config file or the environment
 ([configuration](configuration.md)); it is then locked on the Settings page.
 
+A host whose traffic jumps can send a [traffic spike notification](notifications.md#events).
+
 ## How the numbers are made
 
-Each reading is one SSH call to the router. It returns nlbwmon's byte counters per MAC and address
+Each reading is one SSH call to the router (over ubus, a few calls; see [adapters](adapters.md#over-ubus-instead-of-ssh)). It returns nlbwmon's byte counters per MAC and address
 (`nlbw -c json -g mac,ip`), the byte counters of the internet interface, and the router's boot id.
 IP Manager stores the difference to the previous reading.
 
@@ -131,14 +133,19 @@ Times are UTC.
 
 `rx` is download (received by the host) and `tx` is upload.
 
-The API answers to a signed-in browser session. For scripts, set an API token: put a random string of
-at least 16 characters in `IPM_API_TOKEN` (in `/etc/ip-manager/env`), or in a file named by
-`api_token_file`. Then restart the service. The token opens these three endpoints for `GET` and
-nothing else:
+These endpoints are part of the [REST API](api.md) and also answer at `/api/v1/traffic`,
+`/api/v1/traffic/hosts/<id>` and `/api/v1/traffic/wan`. They answer to a signed-in browser session
+or to a personal [API token](api.md#tokens) with the `read` scope:
 
 ```sh
-curl -H "Authorization: Bearer $TOKEN" https://ipam.example.org/api/traffic?range=24h
+curl -H "Authorization: Bearer $TOKEN" https://ipam.example.org/api/v1/traffic?range=24h
 ```
+
+**Deprecated:** the shared token from `IPM_API_TOKEN` or `api_token_file` still opens these
+endpoints for `GET`, at both addresses, and nothing else. The app logs a warning at start while it is
+set, and Settings › API tokens shows a notice. Make a personal token with the `read` scope, move your
+scripts to it, then remove the shared token and restart the service. It will be removed in a later
+release.
 
 ```json
 {

@@ -25,6 +25,7 @@ svg { display: block; flex: none; }
 .num { font-variant-numeric: tabular-nums; }
 .muted { color: var(--color-text-muted); }
 .subtle { color: var(--color-text-subtle); }
+[hidden] { display: none !important; } /* the hidden attribute wins over a class's display */
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .icon { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .icon-sm { width: 14px; height: 14px; }
@@ -91,6 +92,7 @@ a.status-pill:hover { text-decoration: none; border-color: var(--color-border-st
 .dot-pending { background: var(--color-warning); box-shadow: 0 0 0 3px var(--color-warning-soft); }
 .dot-error { background: var(--color-danger); box-shadow: 0 0 0 3px var(--color-danger-soft); }
 .dot-off { background: transparent; border: 1.5px solid var(--color-text-subtle); }
+.dot-inline { display: inline-block; vertical-align: middle; margin-left: 4px; }
 
 .tabbar { display: none; }
 
@@ -155,7 +157,7 @@ a.fact:hover .fact-value { color: var(--color-accent); }
 /* ---------- forms ---------- */
 .field { display: flex; flex-direction: column; gap: 6px; }
 .field > label, .label { font-size: var(--text-sm); font-weight: var(--weight-medium); }
-.field .opt { margin-left: 4px; font-weight: var(--weight-regular); color: var(--color-text-subtle); }
+.field .opt, .drawer-group .opt { margin-left: 4px; font-weight: var(--weight-regular); color: var(--color-text-subtle); }
 .field .locked { margin-left: 6px; }
 .input, .select, .textarea {
   width: 100%; height: var(--control-height); padding: 0 var(--space-3);
@@ -417,6 +419,7 @@ a.subnet-row:hover { text-decoration: none; background: color-mix(in srgb, var(-
 .settings-section:last-child { border-bottom: 0; }
 .settings-section > header h2 { font-size: var(--text-lg); font-weight: var(--weight-semibold); }
 .settings-section > header p { color: var(--color-text-muted); margin-top: 2px; max-width: 64ch; }
+.settings-section h3 { font-size: var(--text-md); font-weight: var(--weight-semibold); }
 .conn { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-3); align-items: center; padding: var(--space-4) var(--space-5); }
 .conn + .conn { border-top: 1px solid var(--color-border); }
 .conn-title { font-weight: var(--weight-semibold); display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
@@ -454,6 +457,13 @@ a.subnet-row:hover { text-decoration: none; background: color-mix(in srgb, var(-
 .chart-tip time { display: block; color: var(--color-text-subtle); font-size: var(--text-xs); margin-bottom: 2px; }
 .chart-tip b { font-weight: var(--weight-semibold); font-variant-numeric: tabular-nums; }
 .chart-legend { display: flex; gap: var(--space-5); font-size: var(--text-sm); color: var(--color-text-muted); }
+/* Uptime: latency per quarter hour over a day, with a band where a check failed. */
+.uptime-now .dot-inline { margin: 0 6px 0 0; }
+.spark { margin: 0; }
+.spark svg { display: block; width: 100%; height: 56px; overflow: visible; border-bottom: 1px solid var(--color-border-strong); }
+.spark-line { fill: none; stroke: var(--chart-down); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.spark-down, .spark-key { fill: var(--color-danger); background: var(--color-danger); opacity: 0.2; }
+.spark-key { display: inline-block; width: 10px; height: 10px; border-radius: 2px; vertical-align: -1px; opacity: 0.35; }
 .traffic-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-10); align-items: start; }
 .traffic-grid h3 { font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--color-text-muted); padding-bottom: var(--space-2); border-bottom: 1px solid var(--color-border); display: flex; justify-content: space-between; }
 .note { display: flex; gap: 6px; align-items: flex-start; font-size: var(--text-sm); color: var(--color-text-subtle); }
@@ -554,8 +564,12 @@ a.ipcell.is-system { pointer-events: none; }
 .segmented input { position: absolute; opacity: 0; pointer-events: none; }
 .segmented label:has(input:checked) { background: var(--color-surface); color: var(--color-text); box-shadow: 0 0 0 1px var(--color-border), 0 1px 2px rgb(0 0 0 / 0.06); }
 .segmented label:has(input:focus-visible) { outline: 2px solid var(--color-focus); outline-offset: 1px; }
-.chip select { appearance: none; border: 0; padding: 0; background: none; font: inherit; font-weight: var(--weight-semibold); color: inherit; cursor: pointer; }
+.chip select, .chip input { appearance: none; border: 0; padding: 0; background: none; font: inherit; font-weight: var(--weight-semibold); color: inherit; cursor: pointer; }
 .drawer > form { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.drawer > form + form { flex: none; }  /* the delete form: only its button, in the first form, shows */
+.drawer-group { border-top: 1px solid var(--color-border); padding-top: var(--space-4); }
+.drawer-group summary { width: max-content; cursor: pointer; font-size: var(--text-sm); font-weight: var(--weight-medium); }
+.drawer-group-body { display: flex; flex-direction: column; gap: var(--space-5); margin-top: var(--space-4); }
 .account { position: relative; }
 .account summary { list-style: none; }
 .account summary::-webkit-details-marker { display: none; }
@@ -569,5 +583,83 @@ a.ipcell.is-system { pointer-events: none; }
 [hidden] { display: none !important; }
 .section[id] { scroll-margin-top: calc(var(--topbar-height) + var(--space-4)); }
 .segmented a:hover { text-decoration: none; color: var(--color-text); }
-.chart-table summary { width: max-content; cursor: pointer; color: var(--color-accent); font-size: var(--text-sm); }
+.chart-table summary, .audit-changes summary { width: max-content; cursor: pointer; color: var(--color-accent); font-size: var(--text-sm); }
 .chart-table .table-wrap { margin-top: var(--space-3); max-height: 360px; overflow: auto; }
+.clip { display: inline-block; max-width: 16ch; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
+.howto details { margin-top: var(--space-1); color: var(--color-text-muted); }
+.howto summary { width: max-content; cursor: pointer; color: var(--color-accent); }
+.howto ul { margin: var(--space-2) 0; padding-left: var(--space-5); }
+.howto li + li { margin-top: var(--space-1); }
+.howto p { margin: 0; }
+.table td.audit-change { white-space: normal; overflow-wrap: anywhere; }
+.audit-changes .kv { margin: var(--space-2) 0 0; }
+.audit-changes dd { margin: 0; overflow-wrap: anywhere; }
+.audit-changes del { color: var(--diff-remove); }
+.audit-changes ins { color: var(--diff-add); text-decoration: none; }
+
+/* ---------- network map ---------- */
+/* A tree drawn in SVG. Without app.js it scrolls; app.js adds .is-live and pans and zooms the viewBox. */
+.topo { position: relative; max-height: 72vh; overflow: auto; padding: var(--space-4); background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-lg); }
+.topo.is-live { height: 72vh; min-height: 360px; padding: 0; overflow: hidden; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.topo.is-live.is-dragging { cursor: grabbing; }
+.topo.is-live .topo-svg { width: 100%; height: 100%; }
+.topo-svg { display: block; overflow: visible; font-family: var(--font-sans); }
+.topo-tools { position: absolute; top: var(--space-3); right: var(--space-3); z-index: 1; display: flex; flex-direction: column; gap: var(--space-1); }
+.topo-tools .btn { box-shadow: 0 1px 2px rgb(0 0 0 / 0.06); }
+.topo-edge { fill: none; stroke: var(--color-border-strong); stroke-width: 1.5; }
+.topo-edge.is-wifi { stroke: var(--chart-down); stroke-dasharray: 6 4; opacity: 0.7; }
+.topo-edge.is-vm { stroke: var(--color-text-subtle); stroke-width: 2; stroke-dasharray: 0.5 5; stroke-linecap: round; }
+.topo-node rect { fill: var(--color-surface); stroke: var(--color-border-strong); }
+.topo-title { font-size: 13px; font-weight: var(--weight-semibold); fill: var(--color-text); }
+.topo-sub { font-family: var(--font-mono); font-size: 11px; fill: var(--color-text-muted); }
+.topo-icon { fill: none; stroke: var(--color-text-muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.topo-router rect { fill: var(--color-primary); stroke: var(--color-primary); }
+.topo-router .topo-title, .topo-router .topo-sub { fill: var(--color-on-primary); }
+.topo-router .topo-icon { stroke: var(--color-on-primary); }
+.topo-subnet rect, .topo-wifi rect, .topo-pve rect { fill: var(--color-sunken); }
+/* The state dot has the shape of the app's .dot: filled up, ringed down, hollow offline, dashed never seen. */
+.topo-dot { fill: none; stroke: var(--color-text-subtle); stroke-width: 1.5; }
+.is-up .topo-dot { fill: var(--color-success); stroke: var(--color-success); }
+.is-down .topo-dot { fill: var(--color-danger); stroke: var(--color-danger-soft); stroke-width: 6; paint-order: stroke; }
+.is-unknown .topo-dot { stroke-dasharray: 2 2; }
+.by-state .is-up rect { fill: var(--color-success-soft); }
+.by-state .is-down rect { fill: var(--color-danger-soft); stroke: var(--color-danger); }
+.by-state .is-unknown rect { stroke-dasharray: 4 3; }
+/* Traffic: one hue, lighter to darker, a factor of ten per step up to the busiest host (topology.heat). */
+.by-traffic .heat-1 rect, .topo-key .heat-1 { fill: color-mix(in srgb, var(--chart-down) 12%, var(--color-surface)); }
+.by-traffic .heat-2 rect, .topo-key .heat-2 { fill: color-mix(in srgb, var(--chart-down) 26%, var(--color-surface)); }
+.by-traffic .heat-3 rect, .topo-key .heat-3 { fill: color-mix(in srgb, var(--chart-down) 40%, var(--color-surface)); }
+.by-traffic .heat-4 rect, .topo-key .heat-4 { fill: color-mix(in srgb, var(--chart-down) 55%, var(--color-surface)); }
+.topo-key .heat-0 { fill: var(--color-surface); }
+a.topo-node { cursor: pointer; }
+a.topo-node:hover rect { stroke: var(--color-text); }
+a.topo-node:focus { outline: none; }
+a.topo-node:focus-visible rect { stroke: var(--color-focus); stroke-width: 2.5; }
+.topo-legend { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-5); font-size: var(--text-sm); color: var(--color-text-muted); }
+.topo-legend .badge { color: inherit; }
+.topo-key { width: 24px; height: 12px; overflow: visible; }
+.topo-key-dot { width: 12px; }
+.topo-key rect { stroke: var(--color-border-strong); stroke-width: 0.5; }
+.topo-list, .topo-list ul { padding-left: var(--space-5); list-style: disc; }
+.topo-list { margin-top: var(--space-3); font-size: var(--text-sm); }
+.topo-list li { margin-top: 2px; }
+@media (max-width: 719px) { .topo.is-live { height: 64vh; } }
+
+/* ---------- labels ---------- */
+/* Each page is an SVG in millimetres: a label, or a sheet of them. Printing shows the pages only. */
+.label-pages { display: flex; flex-wrap: wrap; gap: var(--space-5); align-items: flex-start; }
+.label-page { display: flex; flex-direction: column; gap: var(--space-2); max-width: 100%; }
+.label-page svg { max-width: 100%; height: auto; border-radius: 2px; box-shadow: 0 0 0 1px var(--color-border), 0 1px 3px rgb(0 0 0 / 0.08); }
+.label-page figcaption { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); font-size: var(--text-sm); color: var(--color-text-muted); }
+.chip .check { border: 1.5px solid var(--color-border-strong); background: var(--color-surface); }
+.chip .check:checked { border-color: var(--color-accent); background: var(--color-accent); }
+@media print {
+  .is-labels .topbar, .is-labels .tabbar, .is-labels .toasts, .is-labels .crumb, .is-labels .page-head,
+  .is-labels .toolbar, .is-labels .note, .label-page figcaption, .label-cell { display: none !important; }
+  body.is-labels { background: #fff; }
+  .is-labels .page { margin: 0; padding: 0; max-width: none; }
+  .label-pages { display: block; }
+  .label-page { display: block; break-after: page; }
+  .label-page:last-child { break-after: auto; }
+  .label-page svg { max-width: none; border-radius: 0; box-shadow: none; }
+}

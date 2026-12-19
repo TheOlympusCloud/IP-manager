@@ -4,6 +4,7 @@ import pytest
 from conftest import PASSWORD, Client
 
 from ip_manager import auth
+from ip_manager import validation as val
 from ip_manager.web import TrustedProxies
 
 
@@ -122,6 +123,18 @@ def test_password_change_signs_out_other_sessions(app, con):
     )
     assert a.get("/").status_code == 200
     assert b.get("/").status_code == 302
+
+
+def test_a_deleted_users_session_does_not_pass_as_the_next_user_with_its_id(app, con):
+    users = auth.Users(con)
+    users.add("admin", PASSWORD)
+    carol = users.add("carol", PASSWORD, "viewer")
+    c = Client(app.test_client())
+    c.get("/login")
+    c.post("/login", {"username": "carol", "password": PASSWORD})
+    users.delete(carol["id"])
+    assert users.add("dave", PASSWORD, "admin")["id"] == carol["id"], "SQLite gives the newest ID again"
+    assert c.get("/").status_code == 302
 
 
 def test_subnet_and_host_flow(client, router):
@@ -326,7 +339,9 @@ def test_concurrent_duplicate_is_a_problem_not_a_crash(inv, servers, monkeypatch
     form = {"hostname": "nas", "subnet_id": servers["id"], "ip": "10.0.10.10", "type": "static"}
     assert inv.save_host(form)[0]
     # Pretend validation ran before the other save landed.
-    monkeypatch.setattr(inv, "check_host", lambda f, i=None: (dict(f, mac=None, tags="", notes=""), []))
+    values = dict(form, mac=None, tags="", aliases="", notes="", check_ping=False, check_ports="", ipv6="")
+    values |= dict.fromkeys(val.DHCP_FIELDS, "")
+    monkeypatch.setattr(inv, "check_host", lambda f, i=None: (values, []))
     host, problems = inv.save_host(form)
     assert host is None and "just saved" in problems[0].message
 
@@ -397,3 +412,50 @@ def test_locked_ssh_user_does_not_block_saving_the_router(tmp_path, router):
     form = {"router.adapter": "openwrt", "router.name": "main", "router.host": "192.0.2.1", "router.port": "22"}
     c.post("/settings/router", form)
     assert db.Settings(con, config).get("router.host") == "192.0.2.1"
+
+
+def test_aliases_from_the_form_to_the_sync_page(client, inv, servers, router):
+    client.get("/hosts/new")
+    r = client.post(
+        "/hosts/new",
+        {"hostname": "nas", "subnet_id": servers["id"], "ip": "10.0.10.10", "type": "static", "aliases": "Media, tv"},
+    )
+    assert r.status_code == 302
+    hid = inv.hosts()[0]["id"]
+    assert "media.home.arpa, tv.home.arpa" in text(client.get(f"/hosts/{hid}"))
+    assert "+2 aliases" in text(client.get("/hosts?q=tv"))
+    assert text(client.get("/hosts/export.csv")).splitlines()[1].endswith(',"media,tv",')
+    page = text(client.get("/sync"))
+    assert "Alias" in page and "option cname &#39;media.home.arpa&#39;" in page
+    r = client.post("/hosts/new", {"hostname": "media", "subnet_id": servers["id"], "ip": "10.0.10.11"})
+    assert r.status_code == 422 and "media is already an alias of nas" in text(r)
+    r = client.c.post(
+        "/api/hosts/check",
+        data={"hostname": "x", "subnet_id": servers["id"], "ip": "10.0.10.12", "aliases": "tv"},
+        headers={"X-CSRF-Token": client.token},
+    )
+    assert [p["message"] for p in r.get_json()["problems"]] == ["tv is already an alias of nas."]
+
+
+def test_vendor_and_private_mac_on_hosts(client, inv, servers):
+    for name, ip, mac in (("plug", "10.0.10.20", "24:0a:c4:00:00:05"), ("phone", "10.0.10.21", "16:1f:0c:cf:5f:79")):
+        inv.save_host({"hostname": name, "subnet_id": servers["id"], "ip": ip, "type": "reservation", "mac": mac})
+    inv.save_host(
+        {
+            "hostname": "vm",
+            "subnet_id": servers["id"],
+            "ip": "10.0.10.22",
+            "type": "reservation",
+            "mac": "16:00:00:00:00:01",
+        },
+        source="proxmox",
+    )
+    table = text(client.get("/hosts"))
+    assert "Espressif Inc." in table and table.count("Private MAC</span>") == 1  # not the Proxmox guest
+    found = text(client.get("/hosts?q=espressif"))
+    assert ">plug<" in found and ">phone<" not in found
+    hosts = {h["hostname"]: h["id"] for h in inv.hosts()}
+    assert "Espressif Inc." in text(client.get(f"/hosts/{hosts['plug']}"))
+    phone = text(client.get(f"/hosts/{hosts['phone']}"))
+    assert "Private MAC address" in phone and "Private Wi-Fi Address › Off" in phone and "Merge it into phone" in phone
+    assert "Private MAC address" not in text(client.get(f"/hosts/{hosts['vm']}"))

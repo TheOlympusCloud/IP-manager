@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import icon, badge, usage_bar, amount, chart, traffic_note %}
+{% from "_macros.html" import icon, badge, usage_bar, amount, chart, traffic_note, wifi_groups %}
 {% set active = "overview" %}
 {% block title %}Overview{% endblock %}
 {% block main %}
@@ -8,7 +8,7 @@
   <div><h1>Overview</h1>
   {% if rows %}<p>{% if domain %}<span class="mono">{{ domain }}</span> · {% endif %}{{ rows|length }} subnet{{ "s" if rows|length != 1 }} · {{ used }} of {{ "{:,}".format(total) }} addresses in use</p>
   {% else %}<p>Nothing here yet. Three steps get you to a working source of truth.</p>{% endif %}</div>
-  {% if rows and can_edit %}<div class="row"><a class="btn btn-primary" href="{{ url_for('inventory.host_new') }}">{{ icon('plus') }}Add host</a></div>{% endif %}
+  {% if rows %}<div class="row"><a class="btn" href="{{ url_for('topology.page') }}">{{ icon('map') }}Map</a>{% if can_edit %}<a class="btn btn-primary" href="{{ url_for('inventory.host_new') }}">{{ icon('plus') }}Add host</a>{% endif %}</div>{% endif %}
 </div>
 
 {% if last and last.result == "failed" %}
@@ -20,7 +20,8 @@
 {% if rows %}
 <div class="facts">
   <a class="fact" href="{{ url_for('sync.page') }}">
-    <div class="fact-label"><i class="dot dot-{{ pill.kind }}"></i>Router sync</div>
+    {% set kind = "off" if not router else "error" if last and last.result == "failed" else "pending" if pending else "ok" %}
+    <div class="fact-label"><i class="dot dot-{{ kind }}"></i>Router sync</div>
     <div class="fact-value">{% if not router %}No router{% elif last and last.result == "failed" %}Apply failed{% elif pending %}{{ pending }} change{{ "s" if pending != 1 }} to apply{% else %}In sync{% endif %}</div>
     <div class="fact-note">{% if not router %}Connect one in Settings{% elif last and last.result == "failed" %}Tried {{ last.started_at|ago }}{% elif last_ok %}Last applied {{ last_ok.started_at|ago }}{% else %}Never applied{% endif %}</div></a>
   <a class="fact" href="{{ url_for('inbox.page') }}">
@@ -33,6 +34,28 @@
     <div class="fact-label">Home domain</div><div class="fact-value mono" style="font-size:var(--text-lg)">{{ domain or "Not set" }}</div>
     <div class="fact-note">{% if domain %}e.g. <span class="mono">nas.{{ domain }}</span>{% else %}<a href="{{ url_for('settings.page') }}#general">Set it in Settings</a>{% endif %}</div></div>
 </div>
+
+{% if uptime %}
+<section class="section" style="margin-top:var(--space-8)" id="down">
+  <div class="section-head"><h2>Down now</h2><span class="subtle" style="font-size:var(--text-sm)">uptime checks on {{ uptime.checked }} host{{ "s" if uptime.checked != 1 }}</span></div>
+  {% if uptime.failed %}<p class="error-text" style="margin-bottom:var(--space-3)">{{ icon('alert', 'icon-sm') }}<span>The last round of uptime checks failed {{ uptime.failed.at|ago }}, so this may be out of date: <span class="mono">{{ uptime.failed.error }}</span> <a href="{{ url_for('settings.page') }}#uptime">Settings</a></span></p>{% endif %}
+  {% if uptime.down %}<div class="panel">
+  {%- for h, st in uptime.down %}
+    <div class="conn"><div><div class="conn-title"><i class="dot dot-error"></i><a href="{{ url_for('inventory.host_detail', host_id=h.id) }}#uptime" style="color:inherit">{{ h.hostname }}</a><span class="mono subtle" style="font-weight:var(--weight-regular)">{{ h.ip }}</span></div>
+      <div class="inbox-meta"><span>Down since {{ st.since|when }} ({{ st.since|ago }})</span><span class="mono">{{ st.error }}</span></div></div></div>
+  {%- endfor %}</div>
+  {% elif not uptime.unknown and not uptime.failed %}<p class="muted"><span class="online"><i class="dot dot-ok"></i>Every checked host answers.</span></p>{% endif %}
+  {% if uptime.unknown %}<p class="muted"{% if uptime.down %} style="margin-top:var(--space-3)"{% endif %}><span class="online"><i class="dot"></i>{{ "No host is down. " if not uptime.down }}{{ uptime.unknown }} host{{ "s" if uptime.unknown != 1 }} with no result yet: the first check has not run, or this server may not send pings (see <a href="{{ url_for('settings.page') }}#uptime">Settings</a>).</span></p>{% endif %}
+</section>
+{% endif %}
+
+{% if wifi %}
+<section class="section" style="margin-top:var(--space-8)" id="wifi">
+  <div class="section-head"><h2>Wi-Fi</h2><span class="subtle" style="font-size:var(--text-sm)">{% if wifi.snap.at %}{{ wifi.count }} device{{ "s" if wifi.count != 1 }}, read {{ wifi.snap.at|ago }} · {% endif %}<a href="{{ url_for('wifi.page') }}">Open Wi-Fi</a></span></div>
+  {% if not wifi.snap.ok %}<p class="error-text" style="margin-bottom:var(--space-3)">{{ icon('alert', 'icon-sm') }}<span>The last Wi-Fi read failed {{ wifi.snap.failed_at|ago }}: <span class="mono">{{ wifi.snap.error }}</span></span></p>{% endif %}
+  {% if wifi.groups %}{{ wifi_groups(wifi.groups) }}{% elif wifi.snap.at %}<p class="muted">No device was on Wi-Fi at the last read.</p>{% else %}<p class="muted">Not read yet: it happens at the next lease scan.</p>{% endif %}
+</section>
+{% endif %}
 
 <section class="section" style="margin-top:var(--space-8)">
   <div class="section-head"><h2>Subnets</h2>

@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, empty_art %}
+{% set active = "settings" %}
+{% block title %}Audit log{% endblock %}
+{% macro shown(v) %}{% if v is none or v == "" %}<span class="subtle">empty</span>{% elif v is sameas true %}yes{% elif v is sameas false %}no{% elif v is mapping %}{{ v|tojson }}{% elif v is iterable and v is not string %}{{ v|join(", ") or "none" }}{% else %}{{ v }}{% endif %}{% endmacro %}
+{% block main %}
+<main class="page">
+<nav class="crumb" aria-label="Breadcrumb"><a href="{{ url_for('settings.page') }}#audit">Settings</a>{{ icon('chev', 'icon-sm') }}<span>Audit log</span></nav>
+<div class="page-head"><div><h1>Audit log</h1><p>Who changed what and when, with the values before and after, over the last {{ days }} day{{ "s" if days != 1 }}. Newest first.</p></div></div>
+
+<form class="toolbar" method="get" action="{{ url_for('audit.page') }}" role="search">
+  <div class="search">{{ icon('search') }}<input class="input" type="search" name="q" value="{{ f.q }}" placeholder="Search names and changes" aria-label="Search the audit log"></div>
+  <label class="chip"{% if f.area %} aria-pressed="true"{% endif %}>Area <select name="area" data-autosubmit>
+    <option value="">All</option>{% for k, label in areas.items() %}<option value="{{ k }}"{% if f.area == k %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+  <label class="chip"{% if f.actor %} aria-pressed="true"{% endif %}>By <select name="actor" data-autosubmit>
+    <option value="">Anyone</option>{% for a in actors %}<option value="{{ a }}"{% if f.actor == a %} selected{% endif %}>{{ a }}</option>{% endfor %}</select></label>
+  <label class="chip"{% if f.since %} aria-pressed="true"{% endif %}>From <input type="date" name="since" value="{{ f.since }}" data-autosubmit></label>
+  <label class="chip"{% if f.until %} aria-pressed="true"{% endif %}>To <input type="date" name="until" value="{{ f.until }}" data-autosubmit></label>
+  <noscript><button class="btn btn-sm">Filter</button></noscript>
+  {% if f.values()|select|list %}<a class="btn btn-ghost btn-sm" href="{{ url_for('audit.page') }}">Clear</a>{% endif %}
+</form>
+
+{% if rows %}
+<div class="table-wrap"><div class="table-scroll"><table class="table table-cards"><thead><tr><th>When</th><th>Change</th><th>By</th><th>Area</th></tr></thead><tbody>
+{% for r in rows %}
+<tr><td class="muted" data-m="end2">{{ r.at|when }}</td>
+<td data-m="title" class="audit-change"><b>{{ r.summary }}</b>
+  {%- if r.area == "sync" and r.after and r.after.run %} · <a href="{{ url_for('sync.run_detail', run_id=r.after.run) }}">run details</a>{% endif %}
+  {%- if r.area == "sync" and r.after and r.after.error %}<div class="error-text mono">{{ r.after.error }}</div>
+  {%- elif r.changes %}<details class="audit-changes"><summary>{{ r.changes|length }} value{{ "s" if r.changes|length != 1 }}</summary>
+  <dl class="kv">{% for k, old, new in r.changes %}<dt class="mono">{{ k }}</dt><dd>
+  {%- if r.action not in ("add", "update", "delete") %}{{ shown(old if new is none else new) }}{# a decision about a device, not a change of it #}
+  {%- else %}{% if r.before is not none %}<del>{{ shown(old) }}</del>{% if r.after is not none %} → {% endif %}{% endif %}{% if r.after is not none %}<ins>{{ shown(new) }}</ins>{% endif %}{% endif %}</dd>{% endfor %}</dl></details>{% endif %}</td>
+<td class="mono" data-m="meta">{{ r.actor }}</td>
+<td data-m="end"><span class="badge badge-soft badge-{{ {'add': 'ok', 'delete': 'danger'}.get(r.action, 'neutral') }}">{{ areas.get(r.area, r.area) }}</span></td></tr>
+{% endfor %}
+</tbody></table></div></div>
+{% if more %}<div class="row" style="margin-top:var(--space-4)"><a class="btn" href="{{ url_for('audit.page', **dict(request.args.to_dict(), before=rows[-1].id)) }}">Older entries</a></div>{% endif %}
+{% else %}
+<div class="empty">{{ empty_art([2, 5, 8, 11]) }}<h2>{% if f.values()|select|list %}No changes match{% else %}No changes yet{% endif %}</h2><p>Every change to hosts, subnets, settings, users, syncs and inbox decisions shows up here, with who made it.</p>
+  {% if f.values()|select|list %}<div class="row"><a class="btn" href="{{ url_for('audit.page') }}">Clear the filters</a></div>{% endif %}</div>
+{% endif %}
+</main>
+{% endblock %}

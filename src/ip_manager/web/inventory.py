@@ -9,12 +9,14 @@ import time
 
 from flask import Blueprint, Response, abort, flash, jsonify, redirect, render_template, request, url_for
 
-from .. import netbox, sources
+from .. import devices, netbox, sources, uptime, wifi, wol
 from .. import telemetry as tm
 from .. import validation as val
 from ..inbox import Inbox
-from .common import by_field, changed, con, inv, mark_online, settings, syncer
-from .traffic import RANGE_LABELS, chart_view, range_arg
+from ..sources import discovery
+from ..sync import ADAPTERS, dhcp_rows
+from .common import by_field, changed, con, config, inv, mark_online, settings, syncer
+from .traffic import RANGE_LABELS, chart_view, day_totals, range_arg
 from .traffic import enabled as telemetry_on
 
 bp = Blueprint("inventory", __name__)
@@ -44,7 +46,15 @@ def overview():
         traffic["top"] = traffic["top"][:6]
         traffic["chart"] = chart_view(tm.series(con(), "24h", now))
         traffic["status"] = settings().state("telemetry.status")
+    checked = [h for h in hosts if uptime.checked(h)]
+    checking = checked and settings().get("uptime.interval") > 0
+    states = uptime.states(con())
+    down = [(h, states[h["id"]]) for h in checked if states.get(h["id"], {}).get("up") == 0]
+    unknown = sum(states.get(h["id"], {}).get("up") is None for h in checked)
+    last = settings().state("uptime.status")
     found = [d["source"] for d in Inbox(con()).grouped("pending")]
+    snap = wifi.snapshot(settings())
+    on_wifi = list(snap["clients"].values()) if snap else []
     labels = {n: k.label for n, k in sources.SOURCES.items()}
     return render_template(
         "overview.html",
@@ -60,6 +70,15 @@ def overview():
         total=sum(u["size"] for s, u in rows if not s["depth"]),
         used=sum(u["used"] for s, u in rows if not s["depth"]),
         traffic=traffic,
+        wifi={"snap": snap, "count": len(on_wifi), "groups": wifi.groups(on_wifi)} if snap else None,
+        uptime={
+            "checked": len(checked),
+            "down": sorted(down, key=lambda x: x[1]["since"]),
+            "unknown": unknown,
+            "failed": last if last and last.get("ok") is False else None,
+        }
+        if checking
+        else None,
     )
 
 
@@ -119,6 +138,7 @@ def _render_subnet(subnet_id, drawer=None, form=None, problems=()):
         block=block,
         block_labels=[f"{ipaddress.IPv4Address(int(net.network_address) + b * 256)}/24" for b in range(blocks)],
         pool_label=val.pool_label(subnet),
+        v6=sorted((h for h in hosts if h["ipv6"]), key=lambda h: ipaddress.IPv6Address(h["ipv6"])),
         drawer=drawer,
         form=form or subnet,
         problems=by_field(problems),
@@ -156,16 +176,19 @@ def subnet_delete(subnet_id: int):
     return redirect(url_for("inventory.subnets"))
 
 
-def _filtered_hosts():
+def filtered_hosts():
     hosts = mark_online(inv().hosts())
     q = request.args.get("q", "").strip().lower()
     f = {k: request.args.get(k, "") for k in ("subnet", "type", "source", "online")}
     if q:
-        hosts = [
-            h
-            for h in hosts
-            if q in h["hostname"] or q in h["ip"] or q in (h["mac"] or "") or q in h["tags"] or q in h["notes"].lower()
-        ]
+        oui = devices.oui_path(config())
+
+        def match(h: dict) -> bool:
+            fields = (h["hostname"], h["ip"], h["ipv6_address"] or h["ipv6"], h["mac"] or "", h["tags"], h["aliases"])
+            fields += (h["notes"].lower(),)
+            return any(q in x for x in fields) or q in devices.vendor(h["mac"], oui).lower()
+
+        hosts = [h for h in hosts if match(h)]
     if f["subnet"]:
         subnet = inv().subnet(int(f["subnet"])) if f["subnet"].isdigit() else None
         hosts = _in(subnet, hosts) if subnet else []
@@ -181,14 +204,11 @@ def _filtered_hosts():
 
 
 def _render_hosts(drawer=None, form=None, problems=(), host=None):
-    hosts, q, f = _filtered_hosts()
+    hosts, q, f = filtered_hosts()
     i = inv()
-    traffic = None  # host id: bytes down plus up in the last 24 hours, while telemetry is on
-    if telemetry_on():
-        totals = tm.summary(con(), i.hosts(), i.subnets(), "24h", time.time())["hosts"]
-        traffic = {host_id: rx + tx for host_id, (rx, tx) in totals.items()}
-        if request.args.get("sort") == "traffic":
-            hosts.sort(key=lambda h: traffic.get(h["id"], 0), reverse=True)
+    traffic = day_totals(i.hosts(), i.subnets())
+    if traffic is not None and request.args.get("sort") == "traffic":
+        hosts.sort(key=lambda h: traffic.get(h["id"], 0), reverse=True)
     page = render_template(
         "hosts.html",
         hosts=hosts,
@@ -204,6 +224,9 @@ def _render_hosts(drawer=None, form=None, problems=(), host=None):
         problems=by_field(problems),
         traffic=traffic,
         traffic_max=max((traffic or {}).values(), default=0) or 1,
+        wol=settings().get("wol.enabled"),
+        states=uptime.states(con()),
+        wifi=wifi.snapshot(settings()),
     )
     return page, 422 if val.errors(problems) else 200
 
@@ -218,7 +241,20 @@ def host_detail(host_id: int):
     i = inv()
     host = i.host(host_id) or abort(404)
     range_ = range_arg()
-    view = chart_view(tm.series(con(), range_, time.time(), host, i.hosts())) if telemetry_on() else None
+    now = time.time()
+    view = chart_view(tm.series(con(), range_, now, host, i.hosts())) if telemetry_on() else None
+    check, every = None, settings().get("uptime.interval")
+    if uptime.checked(host):
+        check = {
+            "state": uptime.states(con()).get(host_id),
+            "ports": uptime.ports(host),
+            "percent": {r: uptime.percent(con(), host_id, r, now) for r in uptime.RANGES},
+            "spark": uptime.spark_view(uptime.spark(con(), host_id, now)),
+            "interval": max(every, uptime.MIN_INTERVAL) if every > 0 else 0,
+            "threshold": settings().get("uptime.flap_threshold"),
+            "status": settings().state("uptime.status"),
+        }
+    snap = wifi.snapshot(settings())
     return render_template(
         "host.html",
         host=mark_online([host])[0],
@@ -226,6 +262,15 @@ def host_detail(host_id: int):
         range=range_,
         ranges=RANGE_LABELS,
         status=settings().state("telemetry.status"),
+        check=check,
+        wifi=snap,
+        station=snap["clients"].get(host["mac"]) if snap and host["mac"] else None,
+        router_name=settings().get("router.name"),
+        announced=discovery.announced(con(), host["ip"]),
+        dhcp=dhcp_rows(host, i.subnet(host["subnet_id"])) if host["type"] == "reservation" else [],
+        dhcp_unwritten=bool(settings().get("router.host"))
+        and bool(ADAPTERS.get(settings().get("router.adapter"), ("", None, ()))[2]),
+        wol=settings().get("wol.enabled"),
     )
 
 
@@ -277,13 +322,44 @@ def hosts_delete():
     return redirect(url_for("inventory.hosts"))
 
 
+@bp.post("/hosts/<int:host_id>/wake")
+def host_wake(host_id: int):
+    host = inv().host(host_id) or abort(404)
+    try:
+        flash(f"{host['hostname']}: {wol.wake(syncer(), host)}")
+    except wol.WakeError as e:
+        flash(str(e), "error")
+    return redirect(url_for("inventory.host_detail", host_id=host_id))
+
+
+@bp.post("/hosts/wake")
+def hosts_wake():
+    if not settings().get("wol.enabled"):
+        flash("Wake-on-LAN is off. Turn it on in Settings.", "error")
+        return redirect(url_for("inventory.hosts"))
+    # shortcut: one router call per host, fine for a handful; batch the etherwake calls if people wake dozens
+    sy, sent, failed = syncer(), [], []
+    ids = dict.fromkeys(int(x) for x in request.form.getlist("ids") if x.isdigit())
+    for host in filter(None, map(inv().host, ids)):
+        try:
+            wol.wake(sy, host)
+            sent.append(host["hostname"])
+        except wol.WakeError as e:
+            failed.append(f"{host['hostname']}: {e}")
+    if sent:
+        flash(f"Magic packet sent to {len(sent)} host(s): {', '.join(sent[:10])}")
+    if failed:
+        flash(f"Not sent to {len(failed)} host(s). {' · '.join(failed[:5])}", "error")
+    return redirect(url_for("inventory.hosts"))
+
+
 @bp.get("/hosts/export.csv")
 def hosts_export():
-    hosts, _, _ = _filtered_hosts()
+    hosts, _, _ = filtered_hosts()
     dom = settings().get("domain")
     buf = io.StringIO()
     w = csv.writer(buf)
-    w.writerow(["hostname", "fqdn", "ip", "mac", "subnet", "type", "source", "tags", "notes"])
+    w.writerow(["hostname", "fqdn", "ip", "mac", "subnet", "type", "source", "tags", "notes", "aliases", "ipv6"])
     for h in hosts:
         notes = h["notes"]
         # A leading = + - @ would make spreadsheets run the cell as a formula.
@@ -291,7 +367,19 @@ def hosts_export():
             notes = "'" + notes
         fqdn = f"{h['hostname']}.{dom}" if dom else ""
         w.writerow(
-            [h["hostname"], fqdn, h["ip"], h["mac"] or "", h["subnet_name"], h["type"], h["source"], h["tags"], notes]
+            [
+                h["hostname"],
+                fqdn,
+                h["ip"],
+                h["mac"] or "",
+                h["subnet_name"],
+                h["type"],
+                h["source"],
+                h["tags"],
+                notes,
+                h["aliases"],
+                h["ipv6_address"] or h["ipv6"],
+            ]
         )
     return Response(
         buf.getvalue(), mimetype="text/csv", headers={"Content-Disposition": "attachment; filename=hosts.csv"}

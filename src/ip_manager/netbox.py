@@ -20,6 +20,7 @@ from .inventory import Inventory
 COLUMNS = {
     "address": ("address", "ip_address"),
     "dns_name": ("dns_name",),
+    "aliases": ("aliases", "dns_aliases", "cf_aliases", "cf_dns_aliases"),  # a custom field, if you keep one
     "mac": ("mac_address", "mac", "primary_mac_address"),
     "description": ("description",),
     "tags": ("tags",),
@@ -103,6 +104,22 @@ def import_ranges(inv: Inventory, text: str) -> Report:
     return rep
 
 
+def _aliases(inv: Inventory, form: dict, value: str) -> tuple[list[str], list[str]]:
+    """The aliases to keep, each shortened to its first label like the hostname, and why the others
+    were left out. A bad alias costs only itself, not the host."""
+    keep, dropped = [], []
+    for a in val.split_aliases(value):
+        a = val.suggest_hostname(a.split(".")[0])
+        if not a or a in keep:
+            continue
+        _, problems = inv.check_host({**form, "aliases": a})
+        bad = [p.message for p in val.errors(problems) if p.field == "aliases"]
+        dropped += bad
+        if not bad:
+            keep.append(a)
+    return keep, dropped
+
+
 def import_addresses(inv: Inventory, text: str) -> Report:
     rep = Report()
     subnets = inv.subnets()
@@ -133,9 +150,11 @@ def import_addresses(inv: Inventory, text: str) -> Report:
             "tags": r["tags"],
             "notes": r["description"],
         }
-        host, problems = inv.save_host(form, source="import")
+        aliases, dropped = _aliases(inv, form, r["aliases"])
+        host, problems = inv.save_host({**form, "aliases": ",".join(aliases)}, source="import")
         if host:
             rep.created.append(f"{host['hostname']} {host['ip']}")
+            rep.skipped += [f"row {n} ({hostname} {ip}): alias left out: {m}" for m in dropped]
         else:
             rep.skipped.append(f"row {n} ({hostname} {ip}): " + " ".join(p.message for p in val.errors(problems)))
     return rep

@@ -3,7 +3,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from fake_router import FakeRouter
 
-from ip_manager import inbox, sources
+from ip_manager import devices, inbox, sources
 from ip_manager.inbox import Inbox, due, run_scheduler, scan
 from ip_manager.sources import Device, Kind, Report, Source, SourceError
 from ip_manager.sync.openwrt import OpenWrtAdapter
@@ -13,7 +13,7 @@ WIKI = Device("lxc/131", "bc:24:11:06:64:48", "10.0.10.3", "wiki-staging", "LXC 
 
 
 def pending(con):
-    return Inbox(con).pending()
+    return Inbox(con).pending(devices.BUNDLED)
 
 
 def host(con, hostname):
@@ -21,7 +21,7 @@ def host(con, hostname):
 
 
 def test_new_device_waits_with_a_suggestion(con, servers):
-    assert Inbox(con).record("lease", Report([PHONE])) == 1
+    assert Inbox(con).record("lease", Report([PHONE])) == [PHONE]
     [d] = pending(con)
     assert (d["mac"], d["ip"], d["name"]) == (PHONE.mac, "10.0.10.231", "Phone_Kitchen")
     s = d["suggestion"]
@@ -33,7 +33,7 @@ def test_new_device_waits_with_a_suggestion(con, servers):
         "reservation",
     )
     assert s["ok"] and s["duplicate"] is None
-    assert Inbox(con).record("lease", Report([PHONE])) == 0  # already waiting
+    assert Inbox(con).record("lease", Report([PHONE])) == []  # already waiting
 
 
 def test_known_mac_is_not_offered(con, inv, servers):
@@ -143,6 +143,14 @@ def test_suggestion_goes_to_the_network_not_a_block_inside_it(con, inv, servers)
     Inbox(con).record("proxmox", Report([WIKI]))
     s = pending(con)[0]["suggestion"]
     assert (s["subnet_id"], s["ip"], s["ok"]) == (servers["id"], "10.0.10.3", True)
+
+
+def test_suggestion_moves_a_lease_out_of_the_pool_of_a_block_inside_its_network(con, inv, servers):
+    inv.save_subnet({"name": "Low", "cidr": "10.0.10.0/26", "dhcp_start": "10.0.10.2", "dhcp_end": "10.0.10.9"})
+    Inbox(con).record("proxmox", Report([WIKI]))  # 10.0.10.3 goes to Servers, but Low's pool has it
+    d = pending(con)[0]
+    s = d["suggestion"]
+    assert d["in_pool"] and (s["subnet_id"], s["ip"], s["ok"]) == (servers["id"], "10.0.10.10", True)
 
 
 def test_pool_label_counts_the_pools_around_the_subnet(con, inv, servers):
@@ -379,3 +387,31 @@ def test_a_guest_whose_node_is_down_keeps_its_link(con, servers):
     approve_first(con)
     ib.record("proxmox", Report([Device("qemu/105", name="app", label="VM 105 on pve3")]))
     assert host(con, "app")["missing_since"] is None and pending(con) == []
+
+
+def test_pending_devices_get_a_vendor_and_a_type_tag(con, servers):
+    esp = Device("24:0a:c4:00:00:05", "24:0a:c4:00:00:05", "10.0.10.30", "", dhcp=True)
+    Inbox(con).record("lease", Report([PHONE, esp]))
+    Inbox(con).record("proxmox", Report([WIKI]))
+    rows = {d["mac"]: d for d in pending(con)}
+    assert (rows[esp.mac]["vendor"], rows[esp.mac]["kind"], rows[esp.mac]["suggestion"]["tags"]) == (
+        "Espressif Inc.",
+        "iot",
+        "iot",
+    )
+    assert (rows[PHONE.mac]["vendor"], rows[PHONE.mac]["kind"]) == ("", "phone")  # a private MAC has no vendor
+    assert rows[WIKI.mac]["kind"] == "lxc" and rows[WIKI.mac]["vendor"].startswith("Proxmox")
+
+
+def test_the_suggested_hostname_avoids_aliases(con, inv, servers):
+    inv.save_host({"hostname": "nas", "subnet_id": servers["id"], "ip": "10.0.10.10", "aliases": "phone-kitchen"})
+    Inbox(con).record("lease", Report([PHONE]))
+    [d] = pending(con)
+    assert d["suggestion"]["hostname"] == "phone-kitchen-2" and d["suggestion"]["ok"]
+
+
+def test_approve_keeps_the_tags(con, servers):
+    Inbox(con).record("lease", Report([PHONE]))
+    [d] = pending(con)
+    host, _ = Inbox(con).approve(d["id"], {**d["suggestion"], "tags": "phone, kitchen"})
+    assert host["tags"] == "phone,kitchen"

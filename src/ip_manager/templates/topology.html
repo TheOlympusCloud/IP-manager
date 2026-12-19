@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, empty_art, ICONS %}
+{% set active = "overview" %}
+{% block title %}Map{% endblock %}
+{% macro href(n) -%}
+{%- if n.kind == "host" %}{{ url_for('inventory.host_detail', host_id=n.ref) }}
+{%- elif n.kind == "subnet" %}{{ url_for('inventory.subnet_detail', subnet_id=n.ref) }}
+{%- elif n.kind == "wifi" %}{{ url_for('wifi.page') }}
+{%- elif n.kind == "router" %}{{ url_for('sync.page') }}{% endif -%}
+{%- endmacro %}
+{% macro describe(n) -%}
+{%- if n.kind == "host" %}{{ n.title }}, {{ n.sub }}, {{ states[n.state] }}{% if n.guest %}, Proxmox guest{% endif %}
+{%- else %}{{ {"router": "Router", "subnet": "Subnet", "wifi": "Access point", "pve": "Proxmox node"}[n.kind] }} {{ n.title }}, {{ n.sub }}{% endif -%}
+{%- endmacro %}
+{% block main %}
+<main class="page">
+<nav class="crumb" aria-label="Breadcrumb"><a href="{{ url_for('inventory.overview') }}">Overview</a>{{ icon('chev', 'icon-sm') }}<span>Map</span></nav>
+{% set hosts = map.nodes|selectattr("kind", "equalto", "host")|list %}
+{% set subnets = map.nodes|selectattr("kind", "equalto", "subnet")|list %}
+{% set aps = map.nodes|selectattr("kind", "equalto", "wifi")|list %}
+<div class="page-head"><div><h1>Map</h1>
+  {% if subnets %}<p>{{ hosts|length }} host{{ "s" if hosts|length != 1 }} in {{ subnets|length }} subnet{{ "s" if subnets|length != 1 }}{% if aps %} · {{ aps|length }} access point{{ "s" if aps|length != 1 }}{% endif %}</p>{% endif %}</div>
+  {% if subnets and telemetry %}<nav class="segmented" aria-label="Colour hosts by">
+    <a href="{{ url_for('topology.page') }}" aria-pressed="{{ 'true' if color == 'state' else 'false' }}">State</a>
+    <a href="{{ url_for('topology.page', color='traffic') }}" aria-pressed="{{ 'true' if color == 'traffic' else 'false' }}">Traffic, 24 h</a></nav>{% endif %}
+</div>
+
+{% if not subnets %}
+<div class="empty">{{ empty_art([1, 6, 7, 8, 13]) }}<h2>Nothing to map yet</h2>
+  <p>The map shows the router, its subnets, the hosts in them, the Wi-Fi access points and the Proxmox guests. Add a subnet first.</p>
+  {% if can_edit %}<div class="row"><a class="btn btn-primary" href="{{ url_for('inventory.subnet_new') }}">{{ icon('plus') }}Add subnet</a></div>{% endif %}</div>
+{% else %}
+<div class="topo" data-topo tabindex="0" role="region" aria-label="Network map. Drag to move it. Scroll, pinch, or press plus and minus to zoom, and 0 to see all of it.">
+  <div class="topo-tools" data-topo-tools hidden>
+    <button class="btn btn-sm btn-icon" type="button" data-zoom="in" aria-label="Zoom in" title="Zoom in (+)">{{ icon('plus') }}</button>
+    <button class="btn btn-sm btn-icon" type="button" data-zoom="out" aria-label="Zoom out" title="Zoom out (−)">{{ icon('minus') }}</button>
+    <button class="btn btn-sm btn-icon" type="button" data-zoom="fit" aria-label="Show the whole map" title="Whole map (0)">{{ icon('expand') }}</button>
+  </div>
+  {% set pad = 8 %}
+  <svg class="topo-svg by-{{ color }}" width="{{ map.width + 2 * pad }}" height="{{ map.height + 2 * pad }}" viewBox="{{ -pad }} {{ -pad }} {{ map.width + 2 * pad }} {{ map.height + 2 * pad }}" role="group" aria-label="Router, subnets, hosts, access points and Proxmox guests">
+    <g aria-hidden="true">{% for kind, d in map.edges %}<path class="topo-edge is-{{ kind }}" d="{{ d }}"/>{% endfor %}</g>
+    {%- for n in map.nodes %}
+    {% set link = href(n) %}
+    <{{ "a" if link else "g" }} class="topo-node topo-{{ n.kind }}{% if n.kind == 'host' %} is-{{ n.state }} heat-{{ n.heat }}{% endif %}" transform="translate({{ n.x }} {{ n.y }})"{% if link %} href="{{ link }}" aria-label="{{ describe(n) }}"{% else %} role="img" aria-label="{{ describe(n) }}"{% endif %}>
+      <title>{{ describe(n) }}</title>
+      <rect width="{{ W }}" height="{{ H }}" rx="8"/>
+      {%- if n.kind == "host" %}<circle class="topo-dot" cx="17" cy="{{ H / 2 }}" r="4"/>
+      {%- else %}<path class="topo-icon" transform="translate(9 {{ (H - 18) / 2 }}) scale(.75)" d="{{ ICONS[{'router': 'router', 'subnet': 'subnets', 'wifi': 'wifi', 'pve': 'cube'}[n.kind]] }}"/>{% endif %}
+      <text class="topo-title" x="32" y="{{ H / 2 - 3 }}">{{ n.title|truncate(23, true, "…", 0) }}</text>
+      <text class="topo-sub" x="32" y="{{ H / 2 + 11 }}">{{ n.sub|truncate(27, true, "…", 0) }}</text>
+    </{{ "a" if link else "g" }}>
+    {%- endfor %}
+  </svg>
+</div>
+
+<div class="topo-legend" style="margin-top:var(--space-3)">
+  {% if color == "traffic" %}
+  <span class="badge"><svg class="topo-key" viewBox="0 0 40 12" aria-hidden="true">{% for i in range(5) %}<rect class="heat-{{ i }}" x="{{ i * 8 }}" y="0" width="8" height="12"/>{% endfor %}</svg>Traffic in 24 h: none, then ×10 per step up to the busiest host</span>
+  {% else %}
+  {% for key, label in states.items() %}<span class="badge"><svg class="topo-key topo-key-dot is-{{ key }}" viewBox="0 0 12 12" aria-hidden="true"><circle class="topo-dot" cx="6" cy="6" r="4"/></svg>{{ label }}</span>{% endfor %}
+  {% endif %}
+  <span class="badge"><svg class="topo-key" viewBox="0 0 24 12" aria-hidden="true"><path class="topo-edge is-tree" d="M0 6h24"/></svg>Network</span>
+  {% if aps %}<span class="badge"><svg class="topo-key" viewBox="0 0 24 12" aria-hidden="true"><path class="topo-edge is-wifi" d="M0 6h24"/></svg>Wi-Fi</span>{% endif %}
+  {% if map.edges|map("first")|select("equalto", "vm")|first %}<span class="badge"><svg class="topo-key" viewBox="0 0 24 12" aria-hidden="true"><path class="topo-edge is-vm" d="M1 6h22"/></svg>Runs on</span>{% endif %}
+</div>
+<p class="note" style="margin-top:var(--space-3)">{{ icon("info", "icon-sm") }}<span>A host is down when its uptime check fails, up when the check answers or the router heard from it in the last few minutes. Proxmox guests sit under their node when the node is a host in the same subnet.{% if not snap %} <a href="{{ url_for('settings.page') }}#import">Read Wi-Fi clients</a> to see the access points.{% endif %}</span></p>
+
+<details class="chart-table" style="margin-top:var(--space-5)"><summary>Show as a list</summary>
+  <ul class="topo-list">
+  {%- for n in map.root.children recursive %}
+    <li>{% set link = href(n) %}{% if link %}<a href="{{ link }}">{{ n.title }}</a>{% else %}{{ n.title }}{% endif %} <span class="subtle">· {{ n.sub }}{% if n.kind == "host" %} · {{ states[n.state] }}{% endif %}</span>
+    {%- if n.linked %}<span class="subtle"> · {{ "Wi-Fi clients" if n.kind == "wifi" else "guests" }}: {{ n.linked|map(attribute="title")|join(", ") }}</span>{% endif %}
+    {%- if n.children %}<ul>{{ loop(n.children) }}</ul>{% endif %}</li>
+  {%- endfor %}
+  </ul>
+</details>
+{% endif %}
+</main>
+{% endblock %}

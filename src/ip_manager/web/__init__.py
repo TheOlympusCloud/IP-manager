@@ -8,7 +8,6 @@ navigation also adds itself to ``NAV`` as (endpoint, label, icon).
 
 from __future__ import annotations
 
-import hmac
 import ipaddress
 import logging
 from datetime import UTC, datetime, timedelta
@@ -20,24 +19,43 @@ from flask import (
     abort,
     current_app,
     g,
+    jsonify,
     redirect,
     render_template,
     request,
     session,
     url_for,
 )
+from werkzeug.exceptions import HTTPException
 from werkzeug.middleware.proxy_fix import ProxyFix
 
-from .. import auth
+from .. import auth, devices
 from .. import validation as val
+from ..audit import ACTOR
+from ..backup import MAX_UPLOAD
 from ..config import Config
 from ..inbox import Inbox
-from . import account, inbox, inventory, settings, sync, traffic
-from .common import con, ensure_setup_code, ext, syncer
+from ..sources import discovery
+from ..wifi import duration, level
+from . import account, api, audit, backup, inbox, inventory, labels, settings, sync, topology, traffic, wifi
+from .common import con, ensure_setup_code, syncer
 from .common import settings as current_settings
 
 log = logging.getLogger(__name__)
-BLUEPRINTS: list[Blueprint] = [account.bp, inventory.bp, inbox.bp, sync.bp, settings.bp, traffic.bp]
+BLUEPRINTS: list[Blueprint] = [
+    account.bp,
+    inventory.bp,
+    inbox.bp,
+    sync.bp,
+    settings.bp,
+    traffic.bp,
+    audit.bp,
+    backup.bp,
+    api.bp,
+    wifi.bp,
+    topology.bp,
+    labels.bp,
+]
 NAV: list[tuple[str, str, str]] = [
     ("inventory.overview", "Overview", "overview"),
     ("inventory.subnets", "Subnets", "subnets"),
@@ -45,8 +63,9 @@ NAV: list[tuple[str, str, str]] = [
     ("inbox.page", "Inbox", "inbox"),
     ("sync.page", "Sync", "sync"),
 ]
-PUBLIC = {"account.login", "account.setup", "static", "healthz"}
-READ_ONLY_MAY_POST = {"account.logout", "account.page"}  # signing out and changing one's own password
+PUBLIC = {"account.login", "account.setup", "static", "healthz", "api_v1.openapi"}
+# Signing out, and one's own password and API tokens.
+READ_ONLY_MAY_POST = {"account.logout", "account.page", "account.token_new", "account.token_revoke"}
 
 
 class TrustedProxies:
@@ -75,10 +94,14 @@ class TrustedProxies:
 
 
 def create_app(
-    config: Config | None = None, adapter=None, background: bool = True, blueprints: list[Blueprint] = ()
+    config: Config | None = None,
+    adapter=None,
+    background: bool = True,
+    blueprints: list[Blueprint] = (),
+    dns_adapter=None,
 ) -> Flask:
-    """``adapter`` replaces the router adapter from the settings (tests use a fake router).
-    ``background=False`` runs the git export inside the request."""
+    """``adapter`` and ``dns_adapter`` replace the router and DNS server adapters from the settings (tests
+    use fakes). ``background=False`` runs the git export inside the request."""
     config = config or Config.load()
     app = Flask(__name__.split(".")[0])
     app.config.update(
@@ -94,24 +117,38 @@ def create_app(
     app.extensions["ipm"] = {
         "config": config,
         "adapter": adapter,
+        "dns_adapter": dns_adapter,
         "background": background,
         "throttle": auth.Throttle(),
+        "api_throttle": auth.Throttle(),  # bad API tokens, kept apart so a broken script cannot block sign-ins
         "api_token": config.api_token(),
     }
+    if app.extensions["ipm"]["api_token"]:
+        log.warning(
+            "The shared traffic API token (IPM_API_TOKEN or api_token_file) is deprecated. It still opens the "
+            "traffic API; make personal API tokens on the Account page instead, then remove it."
+        )
     app.jinja_env.globals["csrf_token"] = auth.csrf_token  # global so imported macros see it
     app.add_template_filter(val.pool_label, "pool_label")
     app.add_template_filter(_ago, "ago")
     app.add_template_filter(_when, "when")
+    app.add_template_filter(_day, "day")
     app.add_template_filter(traffic.fmt_bytes, "bytes")
+    app.add_template_filter(lambda mac: devices.vendor(mac, devices.oui_path(config)), "vendor")
+    app.jinja_env.globals["private_mac"] = devices.private
+    app.add_template_filter(lambda kbit: traffic.fmt_rate(kbit * 1000) if kbit else "", "kbits")
+    app.add_template_filter(duration, "duration")
+    app.add_template_filter(discovery.via_label, "via")
+    app.jinja_env.globals["wifi_level"] = level
     for bp in [*BLUEPRINTS, *blueprints]:
         app.register_blueprint(bp)
 
     app.teardown_appcontext(_close_db)
+    app.teardown_request(_forget_actor)
     app.before_request(_gate)
     app.after_request(_headers)
     app.context_processor(_globals)
-    for code in (400, 403, 404, 413):
-        app.register_error_handler(code, lambda e: (render_template("error.html", error=e), e.code))
+    app.register_error_handler(HTTPException, _error)
 
     @app.get("/healthz")
     def healthz():
@@ -122,6 +159,15 @@ def create_app(
         if auth.Users(con()).count() == 0:
             ensure_setup_code(config)
     return app
+
+
+def _error(e: HTTPException):
+    """Every HTTP error, a crash included, is JSON under /api/. On the pages the usual ones get the app's page."""
+    if request.path.startswith("/api/"):
+        return jsonify(error=e.description), e.code
+    if e.code in (400, 401, 403, 404, 405, 413):
+        return render_template("error.html", error=e), e.code
+    return e
 
 
 def _close_db(_exc):
@@ -135,6 +181,9 @@ def _gate():
     g.user = None
     if request.endpoint in ("static", "healthz"):
         return None
+    g.actor = ACTOR.set("anonymous")
+    if request.path.startswith("/api/") and request.headers.get("Authorization", "")[:7].lower() == "bearer ":
+        return api.authenticate()  # a token request: no session, so no CSRF check
     users = auth.Users(con())
     if users.count() == 0:
         ensure_setup_code()
@@ -145,9 +194,12 @@ def _gate():
         user = users.get(uid)
         if user and user["session_version"] == session.get("ver"):
             g.user = user
+            ACTOR.set(user["username"])
             users.touch(user)
         else:
             session.clear()
+    if request.endpoint == "backup.restore_check" and g.user and g.user["role"] == "admin":
+        request.max_content_length = MAX_UPLOAD  # before the CSRF check below reads the form
     if request.method not in ("GET", "HEAD", "OPTIONS"):
         if not auth.csrf_ok(request.form.get("_csrf") or request.headers.get("X-CSRF-Token")):
             hint = ""
@@ -158,9 +210,7 @@ def _gate():
         return None
     if g.user is None:
         if request.path.startswith("/api/"):
-            if request.method == "GET" and request.endpoint in traffic.TOKEN_ENDPOINTS and _token_ok():
-                return None
-            abort(401)
+            abort(401, "Sign in, or send an API token: Authorization: Bearer <token>.")
         return redirect(url_for("account.login", next=request.full_path if request.method == "GET" else None))
     if (
         request.method not in ("GET", "HEAD")
@@ -171,10 +221,11 @@ def _gate():
     return None
 
 
-def _token_ok() -> bool:
-    token = ext()["api_token"]
-    given = request.headers.get("Authorization", "")
-    return bool(token) and hmac.compare_digest(given.encode(), f"Bearer {token}".encode())
+def _forget_actor(_exc):
+    """Waitress reuses its threads: the next request must not inherit this one's user."""
+    token = g.pop("actor", None)
+    if token is not None:
+        ACTOR.reset(token)
 
 
 def _headers(resp: Response):
@@ -197,6 +248,7 @@ def _globals() -> dict:
     out = {
         "user": user,
         "can_edit": bool(user and user["role"] == "admin"),
+        "dhcp_fields": val.DHCP_FIELDS,
         "domain": s.get("domain"),
         "instance_name": s.get("instance_name"),
         "nav": NAV,
@@ -209,16 +261,20 @@ def _globals() -> dict:
 
 
 def _sync_pill(s) -> dict:
-    """The router sync state shown in the top bar on every page. Does not contact the router."""
-    if not s.get("router.host"):
+    """The sync state of the router and the DNS server, shown in the top bar on every page; ``target``
+    is the one to open. Contacts neither."""
+    syncers = [syncer(t) for t, key in (("router", "router.host"), ("dns", "dns.url")) if s.get(key)]
+    if not syncers:
         return {"kind": "off", "label": "No router"}
-    sy = syncer()
-    last = sy.last_run()
-    if last and last["result"] == "failed":
-        return {"kind": "error", "label": "Sync failed"}
-    n = len(sy.pending())
+    for sy in syncers:
+        last = sy.last_run()
+        if last and last["result"] == "failed":
+            return {"kind": "error", "label": "Sync failed", "target": sy.target}
+    pending = {sy.target: len(sy.pending()) for sy in syncers}
+    n = sum(pending.values())
     if n:
-        return {"kind": "pending", "label": f"{n} change{'s' if n != 1 else ''}", "long": " to apply"}
+        target = next(t for t, k in pending.items() if k)
+        return {"kind": "pending", "label": f"{n} change{'s' if n != 1 else ''}", "long": " to apply", "target": target}
     return {"kind": "ok", "label": "In sync"}
 
 
@@ -235,3 +291,7 @@ def _ago(ts: str | None) -> str:
 
 def _when(ts: str | None) -> str:
     return datetime.fromisoformat(ts).astimezone().strftime("%d %b, %H:%M") if ts else ""
+
+
+def _day(ts: str | None) -> str:
+    return datetime.fromisoformat(ts).astimezone().strftime("%d %b %Y") if ts else ""

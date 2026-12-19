@@ -6,8 +6,24 @@ import ipaddress
 import sqlite3
 from collections.abc import Iterable, Mapping
 
+from . import audit
 from . import validation as val
 from .db import now
+
+DHCP_SET = ", ".join(f"{k}=:{k}" for k in val.DHCP_FIELDS)
+DHCP_COLUMNS = ", ".join(val.DHCP_FIELDS)
+DHCP_VALUES = ", ".join(f":{k}" for k in val.DHCP_FIELDS)
+HOSTS_SQL = (
+    "SELECT h.*, s.name AS subnet_name, s.ipv6_prefix AS subnet_ipv6_prefix"
+    " FROM hosts h JOIN subnets s ON s.id = h.subnet_id"
+)
+
+
+def _host(row: sqlite3.Row) -> dict:
+    """A host row, with ``ipv6_address``: its full IPv6 address, or "" while it or its subnet's prefix is unset."""
+    h = dict(row)
+    h["ipv6_address"] = val.ipv6_address(h.pop("subnet_ipv6_prefix"), h["ipv6"])
+    return h
 
 
 class Inventory:
@@ -23,43 +39,50 @@ class Inventory:
         return dict(row) if row else None
 
     def hosts(self, subnet_id: int | None = None) -> list[dict]:
-        sql = "SELECT h.*, s.name AS subnet_name FROM hosts h JOIN subnets s ON s.id = h.subnet_id"
         rows = self.con.execute(
-            sql + (" WHERE h.subnet_id = ?" if subnet_id else ""), (subnet_id,) if subnet_id else ()
+            HOSTS_SQL + (" WHERE h.subnet_id = ?" if subnet_id else ""), (subnet_id,) if subnet_id else ()
         )
-        return sorted((dict(r) for r in rows), key=lambda h: h["hostname"])
+        return sorted(map(_host, rows), key=lambda h: h["hostname"])
 
     def host(self, host_id: int) -> dict | None:
-        row = self.con.execute(
-            "SELECT h.*, s.name AS subnet_name FROM hosts h JOIN subnets s ON s.id = h.subnet_id WHERE h.id = ?",
-            (host_id,),
-        ).fetchone()
-        return dict(row) if row else None
+        row = self.con.execute(HOSTS_SQL + " WHERE h.id = ?", (host_id,)).fetchone()
+        return _host(row) if row else None
 
     def save_subnet(self, form: Mapping, subnet_id: int | None = None) -> tuple[dict | None, list[val.Problem]]:
         others = [s for s in self.subnets() if s["id"] != subnet_id]
         values, problems = val.validate_subnet(form, others, self.hosts(), subnet_id)
         if val.errors(problems):
             return None, problems
-        ts = now()
+        old = self.subnet(subnet_id) if subnet_id else None
+        if (
+            values["ipv6_mode"] == "tracked"
+            and old
+            and (old["ipv6_mode"], old["ipv6_iface"]) == ("tracked", values["ipv6_iface"])
+        ):
+            values["ipv6_prefix"] = old["ipv6_prefix"]  # the one last read from the router, until the next read
         try:
-            subnet_id = self._write_subnet(values, subnet_id, ts)
+            subnet_id = self._write_subnet(values, subnet_id, now())
         except sqlite3.IntegrityError:
             return None, [val.Problem("name", "Another subnet with this name or CIDR was just saved. Try again.")]
-        return self.subnet(subnet_id), problems
+        subnet = self.subnet(subnet_id)
+        audit.change(self.con, "subnet", "subnet", subnet["name"], old, subnet)
+        return subnet, problems
 
     def _write_subnet(self, values: dict, subnet_id: int | None, ts: str) -> int:
         with self.con:
             if subnet_id:
                 self.con.execute(
-                    "UPDATE subnets SET name=:name, cidr=:cidr, vlan=:vlan, gateway=:gateway, dhcp_start=:dhcp_start,"
-                    " dhcp_end=:dhcp_end, notes=:notes, updated_at=:ts WHERE id=:id",
+                    "UPDATE subnets SET name=:name, cidr=:cidr, vlan=:vlan, gateway=:gateway, dhcp_start=:dhcp_start,"  # noqa: S608
+                    " dhcp_end=:dhcp_end, notes=:notes, ipv6_mode=:ipv6_mode, ipv6_prefix=:ipv6_prefix,"
+                    f" ipv6_iface=:ipv6_iface, {DHCP_SET}, updated_at=:ts WHERE id=:id",
                     {**values, "ts": ts, "id": subnet_id},
                 )
             else:
                 subnet_id = self.con.execute(
-                    "INSERT INTO subnets (name, cidr, vlan, gateway, dhcp_start, dhcp_end, notes, created_at,"
-                    " updated_at) VALUES (:name, :cidr, :vlan, :gateway, :dhcp_start, :dhcp_end, :notes, :ts, :ts)",
+                    "INSERT INTO subnets (name, cidr, vlan, gateway, dhcp_start, dhcp_end, notes, ipv6_mode,"  # noqa: S608
+                    f" ipv6_prefix, ipv6_iface, {DHCP_COLUMNS}, created_at, updated_at) VALUES (:name, :cidr, :vlan,"
+                    " :gateway, :dhcp_start, :dhcp_end, :notes, :ipv6_mode, :ipv6_prefix, :ipv6_iface,"
+                    f" {DHCP_VALUES}, :ts, :ts)",
                     {**values, "ts": ts},
                 ).lastrowid
             self._rehome(self.subnets())
@@ -79,12 +102,19 @@ class Inventory:
     def delete_subnet(self, subnet_id: int) -> str | None:
         """Returns an error message if the subnet has hosts that no subnet around it can take."""
         others = [s for s in self.subnets() if s["id"] != subnet_id]
-        n = sum(not val.subnet_of(h["ip"], others) for h in self.hosts(subnet_id))
+        mine = self.hosts(subnet_id)
+        n = sum(not val.subnet_of(h["ip"], others) for h in mine)
         if n:
             return f"Move or delete its {n} host(s) first."
+        moves = val.ipv6_moves(mine, others, self.hosts())
+        if moves:
+            return " ".join(moves[:5]) + " Change or clear their IPv6 interface ID first."
+        old = self.subnet(subnet_id)
         with self.con:
             self._rehome(others)
             self.con.execute("DELETE FROM subnets WHERE id = ?", (subnet_id,))
+        if old:
+            audit.change(self.con, "subnet", "subnet", old["name"], old, None)
         return None
 
     def check_host(self, form: Mapping, host_id: int | None = None) -> tuple[dict, list[val.Problem]]:
@@ -99,26 +129,32 @@ class Inventory:
         values, problems = self.check_host(form, host_id)
         if val.errors(problems):
             return None, problems
-        ts = now()
+        old = self.host(host_id) if host_id else None
         try:
-            host_id = self._write_host(values, host_id, source, source_ref, ts)
+            host_id = self._write_host(values, host_id, source, source_ref, now())
         except sqlite3.IntegrityError:
-            return None, [val.Problem("ip", "Another host with this name, IP or MAC was just saved. Try again.")]
-        return self.host(host_id), problems
+            return None, [
+                val.Problem("ip", "Another host with this name, IP, IPv6 address or MAC was just saved. Try again.")
+            ]
+        host = self.host(host_id)
+        audit.change(self.con, "host", "host", host["hostname"], old, host)
+        return host, problems
 
     def _write_host(self, values: dict, host_id: int | None, source: str, source_ref: str, ts: str) -> int:
         with self.con:
             if host_id:
                 self.con.execute(
-                    "UPDATE hosts SET hostname=:hostname, subnet_id=:subnet_id, ip=:ip, mac=:mac, type=:type,"
-                    " tags=:tags, notes=:notes, updated_at=:ts WHERE id=:id",
+                    "UPDATE hosts SET hostname=:hostname, subnet_id=:subnet_id, ip=:ip, ipv6=:ipv6, mac=:mac,"  # noqa: S608
+                    " type=:type, tags=:tags, aliases=:aliases, notes=:notes, check_ping=:check_ping,"
+                    f" check_ports=:check_ports, {DHCP_SET}, updated_at=:ts WHERE id=:id",
                     {**values, "ts": ts, "id": host_id},
                 )
             else:
                 host_id = self.con.execute(
-                    "INSERT INTO hosts (hostname, subnet_id, ip, mac, type, tags, notes, source, source_ref,"
-                    " created_at, updated_at) VALUES (:hostname, :subnet_id, :ip, :mac, :type, :tags, :notes,"
-                    " :source, :ref, :ts, :ts)",
+                    "INSERT INTO hosts (hostname, subnet_id, ip, ipv6, mac, type, tags, aliases, notes, check_ping,"  # noqa: S608
+                    f" check_ports, {DHCP_COLUMNS}, source, source_ref, created_at, updated_at) VALUES (:hostname,"
+                    " :subnet_id, :ip, :ipv6, :mac, :type, :tags, :aliases, :notes, :check_ping, :check_ports,"
+                    f" {DHCP_VALUES}, :source, :ref, :ts, :ts)",
                     {**values, "source": source, "ref": source_ref, "ts": ts},
                 ).lastrowid
         return host_id
@@ -128,10 +164,32 @@ class Inventory:
         if not ids:
             return []
         marks = ",".join("?" * len(ids))
-        names = [r[0] for r in self.con.execute(f"SELECT hostname FROM hosts WHERE id IN ({marks})", ids)]  # noqa: S608
+        old = [h for h in map(self.host, dict.fromkeys(ids)) if h]
         with self.con:
             self.con.execute(f"DELETE FROM hosts WHERE id IN ({marks})", ids)  # noqa: S608
-        return names
+        for h in old:
+            audit.change(self.con, "host", "host", h["hostname"], h, None)
+        return [h["hostname"] for h in old]
+
+    def track_prefixes(self, found: Mapping[str, str]) -> None:
+        """Store the prefix the router reports for each tracked subnet's interface (``found``: interface to /64,
+        an interface without one left out)."""
+        for s in self.subnets():
+            new = found.get(s["ipv6_iface"], "") if s["ipv6_mode"] == "tracked" else s["ipv6_prefix"]
+            if new == s["ipv6_prefix"]:
+                continue
+            with self.con:
+                self.con.execute("UPDATE subnets SET ipv6_prefix = ? WHERE id = ?", (new, s["id"]))
+            summary = f"IPv6 prefix of {s['name']} is now {new or 'unknown'} (was {s['ipv6_prefix'] or 'unknown'})"
+            audit.record(
+                self.con,
+                "subnet",
+                "prefix",
+                s["name"],
+                summary,
+                {"ipv6_prefix": s["ipv6_prefix"]},
+                {"ipv6_prefix": new},
+            )
 
     @staticmethod
     def usage(subnet: Mapping, hosts: list[Mapping]) -> dict:
@@ -146,6 +204,7 @@ class Inventory:
             "used": len(hosts),
             "free": size - len(hosts),
             "pool": val.pool_size(subnet),
+            "ipv6": sum(bool(h.get("ipv6")) for h in hosts),
         }
 
     def cells(self, subnet: Mapping, hosts: list[Mapping], subnets: list[Mapping], block: int = 0) -> list[dict]:

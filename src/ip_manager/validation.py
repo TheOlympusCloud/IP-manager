@@ -8,12 +8,55 @@ from __future__ import annotations
 
 import ipaddress
 import re
+import secrets
 from collections.abc import Iterable, Mapping
 from dataclasses import asdict, dataclass
 
 HOSTNAME_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
 TAG_RE = re.compile(r"[^a-z0-9_.-]+")
 MIN_PREFIX, MAX_PREFIX = 16, 30
+MAX_CHECK_PORTS = 8
+IPV6_MODES = ("", "static", "ula", "tracked")  # off, a fixed global prefix, a fixed ULA prefix, from the router
+ULA = ipaddress.IPv6Network("fd00::/8")
+GLOBAL = ipaddress.IPv6Network("2000::/3")
+IFACE_RE = re.compile(r"[A-Za-z0-9_]{1,15}")  # an OpenWrt interface name, such as lan
+IID_BITS = 64
+# What a reservation gets from DHCP besides its address. A subnet's values are the defaults of its reservations.
+DHCP_FIELDS = ("dhcp_lease", "dhcp_gateway", "dhcp_dns", "dhcp_boot", "dhcp_server", "dhcp_options")
+LEASE_RE = re.compile(r"infinite|([0-9]{1,7})([smhdw]?)")  # dnsmasq's lease time
+LEASE_UNIT = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800}
+MIN_LEASE = 120  # dnsmasq gives at least two minutes
+MAX_DNS = 4
+BOOT_RE = re.compile(r"[A-Za-z0-9_.:/-]{1,127}")  # the BOOTP file field holds 128 bytes
+# A DHCP option as dnsmasq takes it: its number or option:name, then its value. No spaces, quotes or
+# wildcards, which the router's config scripts would split or expand.
+OPTION_RE = re.compile(r"([0-9]{1,3}|option:[a-z0-9+-]{1,40})(,[A-Za-z0-9_.:,/+-]{0,250})?")
+# dnsmasq refuses an option it cannot read, and then does not start: no DHCP and no DNS. So options are checked
+# against its own table (opttab in dnsmasq's src/dhcp-common.c). These are the names it takes, without the ones
+# it sets itself (hostname, lease-time, client-id…), which it refuses, and without the newest (91, 92, 108, 114),
+# which an older dnsmasq on the router does not know by name; numbers work for all of them.
+OPTION_NAMES = {
+    "netmask": 1, "time-offset": 2, "router": 3, "dns-server": 6, "log-server": 7, "lpr-server": 9,
+    "boot-file-size": 13, "domain-name": 15, "swap-server": 16, "root-path": 17, "extension-path": 18,
+    "ip-forward-enable": 19, "non-local-source-routing": 20, "policy-filter": 21, "max-datagram-reassembly": 22,
+    "default-ttl": 23, "mtu": 26, "all-subnets-local": 27, "router-discovery": 31, "router-solicitation": 32,
+    "static-route": 33, "trailer-encapsulation": 34, "arp-timeout": 35, "ethernet-encap": 36, "tcp-ttl": 37,
+    "tcp-keepalive": 38, "nis-domain": 40, "nis-server": 41, "ntp-server": 42, "netbios-ns": 44, "netbios-dd": 45,
+    "netbios-nodetype": 46, "netbios-scope": 47, "x-windows-fs": 48, "x-windows-dm": 49, "t1": 58, "t2": 59,
+    "vendor-class": 60, "nis+-domain": 64, "nis+-server": 65, "tftp-server": 66, "bootfile-name": 67,
+    "mobile-ip-home": 68, "smtp-server": 69, "pop3-server": 70, "nntp-server": 71, "irc-server": 74,
+    "user-class": 77, "rapid-commit": 80, "client-arch": 93, "client-interface-id": 94, "client-machine-id": 97,
+    "posix-timezone": 100, "tzdb-timezone": 101, "domain-search": 119, "sip-server": 120,
+    "classless-static-route": 121, "vendor-id-encap": 125, "tftp-server-address": 150,
+}  # fmt: skip
+# How dnsmasq reads a value, by option number: IPv4 addresses, text, a time, or domain names.
+ADDRESS_OPTIONS = {1, 3, 6, 7, 9, 16, 21, 28, 32, 33, 41, 42, 44, 45, 48, 49, 50, 54, 65, 68, 69, 70, 71, 74, 92, 150}
+TEXT_OPTIONS = {12, 15, 17, 18, 40, 64, 66, 67, 100, 101, 114, 119}
+TIME_OPTIONS = {51, 58, 59, 91}
+DOMAIN_OPTIONS = {119, 120}  # domain-search, and sip-server when it is not given addresses
+DOMAIN_RE = re.compile(r"\.|[A-Za-z0-9_-]{1,63}(\.[A-Za-z0-9_-]{1,63})*\.?")
+OPTION_FIELD = {"3": ("dhcp_gateway", "Gateway"), "6": ("dhcp_dns", "DNS servers")}
+MAX_OPTIONS = 20
 
 
 @dataclass
@@ -60,6 +103,11 @@ def clean_tags(value: str | Iterable[str]) -> str:
     return ",".join(out)
 
 
+def split_aliases(value: str | None) -> list[str]:
+    """Alias names from a comma or space separated list, in lower case, without repeats."""
+    return list(dict.fromkeys(a for a in re.split(r"[\s,]+", (value or "").lower()) if a))
+
+
 def network(subnet: Mapping) -> ipaddress.IPv4Network:
     return ipaddress.IPv4Network(subnet["cidr"])
 
@@ -88,6 +136,143 @@ def pool_label(subnet: Mapping) -> str:
 def pool_size(subnet: Mapping) -> int:
     p = pool(subnet)
     return p[1] - p[0] + 1 if p else 0
+
+
+def ipv6_address(prefix: str, iid: str) -> str:
+    """A host's full IPv6 address: the subnet's /64 ``prefix`` with the host's interface ID ``iid``, or ""."""
+    if not prefix or not iid:
+        return ""
+    return str(ipaddress.IPv6Network(prefix).network_address + int(ipaddress.IPv6Address(iid)))
+
+
+def hostid(iid: str) -> str:
+    """An interface ID as OpenWrt's ``hostid`` option: hex digits without colons, which odhcpd reads as a number."""
+    return format(int(ipaddress.IPv6Address(iid)), "x")
+
+
+def ula_prefix(others: Iterable[Mapping], vlan: int | None = None) -> str:
+    """A free /64 in the site's ULA /48: the /48 other subnets already use, or a random one (RFC 4193).
+
+    The subnet ID reads like the VLAN number when it is free (VLAN 10 gives ``…:10::/64``), else the lowest free one.
+    """
+    others = [o for o in others if o.get("ipv6_prefix")]
+    used = {ipaddress.IPv6Network(o["ipv6_prefix"]) for o in others}
+    site = next((n.supernet(new_prefix=48) for n in used if n.subnet_of(ULA)), None)
+    if site is None:
+        site = ipaddress.IPv6Network((int(ULA.network_address) | secrets.randbits(40) << 80, 48))
+    first = [int(str(vlan), 16)] if vlan else []
+    for sid in [*first, *range(1 << 16)]:
+        net = ipaddress.IPv6Network((int(site.network_address) | sid << IID_BITS, 64))
+        if not any(net.overlaps(u) for u in used):
+            return str(net)
+    return ""
+
+
+def option_code(option: str) -> str:
+    """The option a DHCP option item sets: "3" for both ``3,10.0.10.1`` and ``option:router,10.0.10.1``."""
+    code = option.split(",", 1)[0].removeprefix("option:")
+    return str(int(code)) if code.isdigit() else str(OPTION_NAMES.get(code, code))
+
+
+def _addresses(value: str) -> bool:
+    """IPv4 addresses, comma separated, each maybe with a /prefix length, as dnsmasq reads them."""
+    for item in value.split(","):
+        ip, slash, bits = item.partition("/")
+        if _ipv4(ip) is None or (slash and not (bits.isdigit() and int(bits) <= 32)):
+            return False
+    return True
+
+
+def _option_value_problem(code: int, value: str) -> str | None:
+    """Why dnsmasq would refuse ``value`` for option ``code``, following its parse_dhcp_opt, or None."""
+    # dnsmasq takes a value of digits, dots, commas and slashes (not a plain number) for addresses.
+    addressy = bool(re.fullmatch(r"[0-9][0-9./,]*", value)) and not value.isdigit()
+    if code in ADDRESS_OPTIONS:
+        return None if _addresses(value) else f"Option {code} takes IPv4 addresses, comma separated."
+    if code in DOMAIN_OPTIONS and not addressy:
+        ok = all(DOMAIN_RE.fullmatch(x) for x in value.split(","))
+        return None if ok else f"Option {code} takes domain names, comma separated."
+    if code not in TEXT_OPTIONS | TIME_OPTIONS and addressy and not _addresses(value):
+        return f"dnsmasq reads {value} as IPv4 addresses, and it is not. Write a number, addresses or text."
+    return None
+
+
+def _ipv4(value: str) -> ipaddress.IPv4Address | None:
+    try:
+        return ipaddress.IPv4Address(value)
+    except ValueError:
+        return None
+
+
+def validate_dhcp(
+    form: Mapping, net: ipaddress.IPv4Network | None, inherited: Mapping | None = None
+) -> tuple[dict, list[Problem]]:
+    """The ``DHCP_FIELDS`` of a reservation or of a subnet, normalised. ``net``: the subnet, which the gateway
+    must be in, when known. ``inherited``: the subnet's own values, when checking a host."""
+    v = {k: str(form.get(k, "") or "").strip() for k in DHCP_FIELDS}
+    p: list[Problem] = []
+    lease = v["dhcp_lease"] = v["dhcp_lease"].lower()
+    m = LEASE_RE.fullmatch(lease)
+    if lease and not m:
+        p.append(Problem("dhcp_lease", "Enter a lease time such as 45m, 12h, 7d or infinite."))
+    elif lease and m.group(1) and int(m.group(1)) * LEASE_UNIT[m.group(2)] < MIN_LEASE:
+        p.append(Problem("dhcp_lease", "The router gives a lease of at least 2 minutes.", "Use 2m", "2m"))
+
+    if v["dhcp_gateway"]:
+        gw = _ipv4(v["dhcp_gateway"])
+        if gw is None:
+            p.append(Problem("dhcp_gateway", f"{v['dhcp_gateway']} is not an IPv4 address."))
+        elif net is not None and (gw not in net or gw in (net.network_address, net.broadcast_address)):
+            p.append(Problem("dhcp_gateway", f"The gateway must be an address in {net}, where the device is."))
+        else:
+            v["dhcp_gateway"] = str(gw)
+
+    dns = list(dict.fromkeys(x for x in re.split(r"[\s,]+", v["dhcp_dns"]) if x))
+    bad = next((x for x in dns if _ipv4(x) is None), None)
+    if bad is not None:
+        p.append(Problem("dhcp_dns", f"{bad} is not an IPv4 address."))
+    elif len(dns) > MAX_DNS:
+        p.append(Problem("dhcp_dns", f"Give at most {MAX_DNS} DNS servers."))
+    else:
+        v["dhcp_dns"] = ",".join(str(ipaddress.IPv4Address(x)) for x in dns)
+
+    if v["dhcp_boot"] and not BOOT_RE.fullmatch(v["dhcp_boot"]):
+        msg = "Use letters, digits and . _ - / : in the boot file name, up to 127 characters, no spaces."
+        p.append(Problem("dhcp_boot", msg))
+    if v["dhcp_server"]:
+        server = _ipv4(v["dhcp_server"])
+        if server is None:
+            p.append(Problem("dhcp_server", f"{v['dhcp_server']} is not an IPv4 address."))
+        else:
+            v["dhcp_server"] = str(server)
+        if not (v["dhcp_boot"] or (inherited or {}).get("dhcp_boot")):
+            p.append(Problem("dhcp_boot", "Give the file the boot server hands out, such as pxelinux.0."))
+
+    items = v["dhcp_options"].split()
+    seen: set[str] = set()
+    for o in items:
+        code = option_code(o) if OPTION_RE.fullmatch(o) else ""
+        value = o.partition(",")[2]
+        if not code or (code.isdigit() and not 1 <= int(code) <= 254):
+            msg = f"“{o}” is not a DHCP option. Write its number or option:name, a comma and the value"
+            msg += ", such as 42,10.0.10.1."
+            p.append(Problem("dhcp_options", msg))
+        elif not code.isdigit():
+            msg = f"dnsmasq knows no option called {code}, or sets it itself. Use the option's number."
+            p.append(Problem("dhcp_options", msg))
+        elif "," in o and (why := _option_value_problem(int(code), value)):
+            p.append(Problem("dhcp_options", why))
+        elif code == "51":
+            p.append(Problem("dhcp_options", "Set the lease time in its own field."))
+        elif code in OPTION_FIELD and v[OPTION_FIELD[code][0]]:
+            p.append(Problem("dhcp_options", f"Option {code} is the {OPTION_FIELD[code][1]} field. Set it there."))
+        elif code in seen:
+            p.append(Problem("dhcp_options", f"Option {code} is given twice."))
+        seen.add(code)
+    if len(items) > MAX_OPTIONS:
+        p.append(Problem("dhcp_options", f"Give at most {MAX_OPTIONS} options."))
+    v["dhcp_options"] = "\n".join(items)
+    return v, p
 
 
 def system_addresses(subnet: Mapping) -> dict[int, str]:
@@ -124,6 +309,27 @@ def around(subnet: Mapping, subnets: Iterable[Mapping]) -> list[Mapping]:
 def inside(subnet: Mapping, subnets: Iterable[Mapping]) -> list[Mapping]:
     net = network(subnet)
     return [s for s in subnets if network(s) != net and network(s).subnet_of(net)]
+
+
+def link(subnet: Mapping, subnets: Iterable[Mapping]) -> Mapping:
+    """The network ``subnet``'s devices are on: itself when it has a gateway, else the smallest subnet around it
+    that has one (a block shares its network's link and broadcast), else itself."""
+    return next((s for s in [subnet, *around(subnet, subnets)] if s.get("gateway")), subnet)
+
+
+def ipv6_moves(leaving: Iterable[Mapping], subnets: list[Mapping], hosts: Iterable[Mapping]) -> list[str]:
+    """Why hosts of ``leaving``, which move to their network in ``subnets`` (``subnet_of``), can't keep their IPv6
+    interface ID there: IPv6 is off in it, or another host there has the same one."""
+    out = []
+    for h in leaving:
+        home = subnet_of(h["ip"], subnets)
+        if not (h.get("ipv6") and home):
+            continue
+        if not home.get("ipv6_mode"):
+            out.append(f"{h['hostname']} would move to {home['name']}, where IPv6 is off.")
+        elif any(o["subnet_id"] == home["id"] and o.get("ipv6") == h["ipv6"] for o in hosts):
+            out.append(f"{h['hostname']} would move to {home['name']}, where {h['ipv6']} is taken.")
+    return out
 
 
 def reserved(subnet: Mapping, subnets: list[Mapping]) -> tuple[dict[int, tuple[str, Mapping]], list[Mapping]]:
@@ -173,6 +379,72 @@ def next_free(subnet: Mapping, used: Iterable[str], subnets: list[Mapping], afte
     return None
 
 
+def _validate_ipv6(v: dict, others: list[Mapping], hosts: Iterable[Mapping]) -> list[Problem]:
+    """The subnet's IPv6 fields in ``v``, normalised in place. A tracked subnet's prefix is not taken from the
+    form: it is read from the router (``Inventory.save_subnet`` keeps the last one read)."""
+    p: list[Problem] = []
+    mode = v["ipv6_mode"]
+    if mode != "tracked":
+        v["ipv6_iface"] = ""
+    if mode not in ("static", "ula"):
+        v["ipv6_prefix"] = ""
+    if mode not in IPV6_MODES:
+        p.append(Problem("ipv6_mode", "Choose off, a static prefix, a ULA prefix, or tracked from the router."))
+    elif not mode:
+        with_v6 = [h["hostname"] for h in hosts if h.get("ipv6")]
+        if with_v6:
+            p.append(
+                Problem(
+                    "ipv6_mode",
+                    f"{len(with_v6)} host(s) have an IPv6 address: {', '.join(with_v6[:5])}. Clear them first.",
+                )
+            )
+    elif mode == "tracked":
+        iface = v["ipv6_iface"]
+        if not IFACE_RE.fullmatch(iface):
+            p.append(Problem("ipv6_iface", "Enter the router's name for this subnet's interface, such as lan."))
+        else:
+            other = next((o for o in others if o.get("ipv6_mode") == "tracked" and o["ipv6_iface"] == iface), None)
+            if other:
+                p.append(Problem("ipv6_iface", f"{other['name']} already tracks {iface}."))
+    else:
+        p += _validate_prefix(v, others)
+    return p
+
+
+def _validate_prefix(v: dict, others: list[Mapping]) -> list[Problem]:
+    ula = v["ipv6_mode"] == "ula"
+    raw = v["ipv6_prefix"]
+    if not raw:
+        fix = ula_prefix(others, v["vlan"]) if ula else ""
+        msg = "Enter the /64 prefix, such as fd12:3456:789a:10::/64." if ula else "Enter the /64 your ISP gave you."
+        return [Problem("ipv6_prefix", msg, f"Use {fix}" if fix else "", fix)]
+    try:
+        net = ipaddress.IPv6Network(raw, strict=False)
+    except ValueError:
+        return [Problem("ipv6_prefix", "Enter an IPv6 prefix in CIDR form, such as fd12:3456:789a:10::/64.")]
+    if net.prefixlen != 64:
+        fixed = net.supernet(new_prefix=64) if net.prefixlen > 64 else ipaddress.IPv6Network((net.network_address, 64))
+        msg = "Use a /64: devices only configure themselves (SLAAC) in a /64."
+        return [Problem("ipv6_prefix", msg, f"Use {fixed}", str(fixed))]
+    if ipaddress.IPv6Address(raw.split("/")[0]) != net.network_address:
+        return [Problem("ipv6_prefix", f"{raw} has host bits set.", f"Use {net}", str(net))]
+    if ula and not net.subnet_of(ULA):
+        fix = ula_prefix(others, v["vlan"])
+        return [Problem("ipv6_prefix", "A ULA prefix starts with fd.", f"Use {fix}" if fix else "", fix)]
+    if not ula and net.subnet_of(ULA):
+        return [Problem("ipv6_mode", "That is a ULA prefix.", "Choose ULA", "ula")]
+    if not ula and not net.subnet_of(GLOBAL):
+        return [Problem("ipv6_prefix", "Use a global prefix from your ISP; those start with 2 or 3.")]
+    v["ipv6_prefix"] = str(net)
+    clash = next(
+        (o for o in others if o.get("ipv6_prefix") and net.overlaps(ipaddress.IPv6Network(o["ipv6_prefix"]))), None
+    )
+    if clash:
+        return [Problem("ipv6_prefix", f"Overlaps {clash['name']} ({clash['ipv6_prefix']}).")]
+    return []
+
+
 def validate_subnet(
     form: Mapping, others: list[Mapping], hosts: list[Mapping] = (), subnet_id: int | None = None
 ) -> tuple[dict, list[Problem]]:
@@ -191,6 +463,9 @@ def validate_subnet(
         "dhcp_start": str(form.get("dhcp_start", "")).strip(),
         "dhcp_end": str(form.get("dhcp_end", "")).strip(),
         "notes": str(form.get("notes", "")).strip(),
+        "ipv6_mode": str(form.get("ipv6_mode", "") or "").strip(),
+        "ipv6_prefix": str(form.get("ipv6_prefix", "") or "").strip(),
+        "ipv6_iface": str(form.get("ipv6_iface", "") or "").strip(),
     }
     if not v["name"]:
         p.append(Problem("name", "Give the subnet a name, such as Servers or IoT."))
@@ -227,6 +502,17 @@ def validate_subnet(
             v["vlan"] = int(vlan)
         else:
             p.append(Problem("vlan", "A VLAN ID is a number from 1 to 4094."))
+
+    own = [h for h in hosts if subnet_id and h["subnet_id"] == subnet_id]
+    p += _validate_ipv6(v, others, own)
+    dhcp, dhcp_problems = validate_dhcp(form, network(link(v, others)) if net is not None else None)
+    v.update(dhcp)
+    p += dhcp_problems
+    if not v["dhcp_boot"]:  # a host with only a boot server would lose it without a word
+        servers = [h["hostname"] for h in own if h.get("dhcp_server") and not h.get("dhcp_boot")]
+        if servers:
+            msg = f"{', '.join(servers[:5])} set only a boot server and use this boot file. Give them their own first."
+            p.append(Problem("dhcp_boot", msg))
 
     def address(field: str, label: str) -> ipaddress.IPv4Address | None:
         try:
@@ -271,14 +557,8 @@ def validate_subnet(
                 p.append(Problem("dhcp_start", f"The pool overlaps the DHCP pool of {o['name']}."))
             if mine and o["gateway"] and in_pool(v, o["gateway"]):
                 p.append(Problem("dhcp_start", f"The pool covers the gateway of {o['name']}."))
-        outside = [
-            h["hostname"]
-            for h in hosts
-            if subnet_id
-            and h["subnet_id"] == subnet_id
-            and ipaddress.IPv4Address(h["ip"]) not in net
-            and not subnet_of(h["ip"], others)
-        ]
+        leaving = [h for h in own if ipaddress.IPv4Address(h["ip"]) not in net]
+        outside = [h["hostname"] for h in leaving if not subnet_of(h["ip"], others)]
         if outside:
             p.append(
                 Problem(
@@ -286,6 +566,9 @@ def validate_subnet(
                     f"{len(outside)} host(s) would end up outside the subnet: {', '.join(outside[:5])}.",
                 )
             )
+        moves = ipv6_moves(leaving, others, hosts)
+        if moves:
+            p.append(Problem("cidr", " ".join(moves[:5]) + " Change or clear their IPv6 interface ID first."))
         in_range = [h for h in hosts if ipaddress.IPv4Address(h["ip"]) in net]
         pooled = [h["hostname"] for h in in_range if in_pool(v, h["ip"])]
         if pooled:
@@ -305,6 +588,35 @@ def validate_subnet(
     return v, p
 
 
+def _validate_host_ipv6(v: dict, subnet: Mapping, others: list[Mapping]) -> list[Problem]:
+    """``v["ipv6"]`` is an interface ID (``::10``) or a full address in the subnet's prefix; it is stored as the ID."""
+    if not subnet.get("ipv6_mode"):
+        return [Problem("ipv6", f"IPv6 is off in {subnet['name']}. Turn it on in the subnet first.")]
+    prefix = subnet.get("ipv6_prefix")
+    try:
+        a = ipaddress.IPv6Address(v["ipv6"])
+    except ValueError:
+        return [Problem("ipv6", "Enter an interface ID such as ::10, or a full IPv6 address in the subnet's prefix.")]
+    iid = int(a) & ((1 << IID_BITS) - 1)
+    short = str(ipaddress.IPv6Address(iid))
+    if int(a) >> IID_BITS:
+        if not prefix:
+            msg = f"The prefix of {subnet['name']} is not known yet. Enter only the interface ID."
+            return [Problem("ipv6", msg, f"Use {short}", short)]
+        if a not in ipaddress.IPv6Network(prefix):
+            return [Problem("ipv6", f"{a} is outside {subnet['name']} ({prefix}).", f"Use {short}", short)]
+    if not iid:
+        return [Problem("ipv6", "The interface ID ::0 is the subnet's own address. Use another one.")]
+    v["ipv6"] = short
+    owner = next((h for h in others if h["subnet_id"] == subnet["id"] and h.get("ipv6") == short), None)
+    if owner:
+        return [Problem("ipv6", f"{short} already belongs to {owner['hostname']} in {subnet['name']}.")]
+    if iid == 1:
+        msg = "OpenWrt gives itself ::1 in each prefix it hands out, unless its IPv6 suffix setting says otherwise."
+        return [Problem("ipv6", msg, warning=True)]
+    return []
+
+
 def validate_host(form: Mapping, subnets: Mapping[int, Mapping], others: list[Mapping]) -> tuple[dict, list[Problem]]:
     """``subnets``: all subnets by id. ``others``: every other host (not the one being edited)."""
     p: list[Problem] = []
@@ -315,9 +627,14 @@ def validate_host(form: Mapping, subnets: Mapping[int, Mapping], others: list[Ma
         "mac": str(form.get("mac", "") or "").strip(),
         "type": str(form.get("type", "static")).strip(),
         "tags": clean_tags(form.get("tags", "") or ""),
+        "aliases": split_aliases(str(form.get("aliases", "") or "")),
         "notes": str(form.get("notes", "") or "").strip(),
+        "check_ping": str(form.get("check_ping", "")).lower() in ("1", "true", "on"),
+        "check_ports": "",
+        "ipv6": str(form.get("ipv6", "") or "").strip(),
     }
     used = [h["ip"] for h in others]
+    alias_of = {a: h["hostname"] for h in others for a in split_aliases(h.get("aliases"))}
 
     name = v["hostname"]
     if not name:
@@ -334,6 +651,19 @@ def validate_host(form: Mapping, subnets: Mapping[int, Mapping], others: list[Ma
         )
     elif any(h["hostname"] == name for h in others):
         p.append(Problem("hostname", f"{name} is already a host."))
+    elif name in alias_of:
+        p.append(Problem("hostname", f"{name} is already an alias of {alias_of[name]}."))
+
+    for a in v["aliases"]:
+        if not HOSTNAME_RE.fullmatch(a):
+            p.append(Problem("aliases", f"“{a}” is not a valid name. Use letters, digits and hyphens, no domain."))
+        elif a == name:
+            p.append(Problem("aliases", f"{a} is already this host's name."))
+        elif any(h["hostname"] == a for h in others):
+            p.append(Problem("aliases", f"{a} is already a host."))
+        elif a in alias_of:
+            p.append(Problem("aliases", f"{a} is already an alias of {alias_of[a]}."))
+    v["aliases"] = ",".join(v["aliases"])
 
     if v["type"] not in ("static", "reservation"):
         p.append(Problem("type", "Choose static or DHCP reservation."))
@@ -378,6 +708,14 @@ def validate_host(form: Mapping, subnets: Mapping[int, Mapping], others: list[Ma
             if owner:
                 p.append(Problem("ip", f"{ip} already belongs to {owner['hostname']}.", *fix))
 
+    if v["ipv6"] and subnet is not None:
+        p += _validate_host_ipv6(v, subnet, others)
+
+    # Only a reservation gets its address, and so its options, from the router's DHCP.
+    dhcp, dhcp_problems = validate_dhcp(form, network(link(subnet, subnets.values())) if subnet else None, subnet)
+    v.update(dhcp if v["type"] == "reservation" else dict.fromkeys(DHCP_FIELDS, ""))
+    p += dhcp_problems if v["type"] == "reservation" else []
+
     if v["mac"]:
         mac = normalize_mac(v["mac"])
         if mac is None:
@@ -402,4 +740,14 @@ def validate_host(form: Mapping, subnets: Mapping[int, Mapping], others: list[Ma
 
     if len(v["notes"]) > 2000:
         p.append(Problem("notes", "Keep notes under 2000 characters."))
+
+    raw = [x for x in re.split(r"[\s,]+", str(form.get("check_ports", "") or "")) if x]
+    bad = next((x for x in raw if not (re.fullmatch(r"[0-9]{1,5}", x) and 1 <= int(x) <= 65535)), None)
+    ports = list(dict.fromkeys(int(x) for x in raw)) if bad is None else []
+    if bad is not None:
+        p.append(Problem("check_ports", f"“{bad}” is not a TCP port. Use numbers from 1 to 65535."))
+    elif len(ports) > MAX_CHECK_PORTS:
+        p.append(Problem("check_ports", f"Check at most {MAX_CHECK_PORTS} ports."))
+    else:
+        v["check_ports"] = ",".join(map(str, ports))
     return v, p

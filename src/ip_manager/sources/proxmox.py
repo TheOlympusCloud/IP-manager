@@ -9,19 +9,19 @@ from __future__ import annotations
 
 import ipaddress
 import json
-import os
 import re
 import ssl
 import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Mapping
-from pathlib import Path
 from typing import Any
 
+from .. import http_client
 from ..db import Settings
 from ..validation import normalize_mac
 from . import Device, Report, Source, SourceError
+from . import secret as read_secret
 
 TOKEN_ID = re.compile(r"[^\s@!=]+@[^\s@!=]+![A-Za-z0-9_.-]+")
 SECRET = re.compile(r"[A-Za-z0-9-]+")
@@ -38,24 +38,15 @@ def check_settings(url: str, token_id: str) -> str | None:
     return None
 
 
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *args, **kwargs):
-        return None  # a redirect would send the token to another address; fail instead
-
-
 class ProxmoxAPI:
     def __init__(self, url: str, token_id: str, secret: str, verify: bool = True, ca_file: str = "", timeout=10):
         self.base = url.rstrip("/") + "/api2/json"
         self.auth = f"PVEAPIToken={token_id}={secret}"
         self.timeout = timeout
         try:
-            ctx = ssl.create_default_context(cafile=ca_file or None)
+            self.opener = http_client.opener(http_client.tls_context(verify, ca_file))
         except (OSError, ssl.SSLError) as e:
             raise SourceError(f"proxmox: cannot read the CA file {ca_file}: {e}") from e
-        if not verify:
-            ctx.check_hostname = False
-            ctx.verify_mode = ssl.CERT_NONE
-        self.opener = urllib.request.build_opener(_NoRedirect, urllib.request.HTTPSHandler(context=ctx))
 
     def get(self, path: str) -> Any:
         """GET /api2/json<path> and return its ``data``. Raises SourceError."""
@@ -114,21 +105,16 @@ class ProxmoxSource(Source):
 
     @classmethod
     def from_settings(cls, s: Settings, env: Mapping[str, str] | None = None) -> ProxmoxSource:
-        env = os.environ if env is None else env
         url, token_id = s.get("proxmox.url"), s.get("proxmox.token_id")
         problem = check_settings(url, token_id)
         if problem:
             raise SourceError(problem)
-        secret = env.get("IPM_PROXMOX_TOKEN_SECRET", "").strip()
+        secret, path = read_secret(s, "proxmox.token_secret_file", "proxmox-token", "IPM_PROXMOX_TOKEN_SECRET", env)
         if not secret:
-            path = Path(s.get("proxmox.token_secret_file") or Path(s.get("data_dir")) / "proxmox-token")
-            try:
-                secret = path.read_text().strip()
-            except OSError as e:
-                raise SourceError(
-                    f"No Proxmox token secret: put it in {path} (readable by the service only) "
-                    "or set IPM_PROXMOX_TOKEN_SECRET."
-                ) from e
+            raise SourceError(
+                f"No Proxmox token secret: put it in {path} (readable by the service only) "
+                "or set IPM_PROXMOX_TOKEN_SECRET."
+            )
         if not SECRET.fullmatch(secret):
             raise SourceError("The Proxmox token secret has unexpected characters.")
         return cls(
@@ -140,8 +126,10 @@ class ProxmoxSource(Source):
     def scan(self) -> Report:
         guests = self.api.get("/cluster/resources?type=vm")
         try:
+            guests = [g for g in guests if g.get("type") in ("qemu", "lxc") and not g.get("template")]
             return Report(
-                [self._guest(g) for g in guests if g.get("type") in ("qemu", "lxc") and not g.get("template")]
+                [self._guest(g) for g in guests],
+                runs_on={f"{g['type']}/{int(g['vmid'])}": str(g["node"]) for g in guests},
             )
         except (AttributeError, KeyError, TypeError, ValueError) as e:
             raise SourceError(f"proxmox: unexpected answer from the API ({type(e).__name__}: {e})") from e

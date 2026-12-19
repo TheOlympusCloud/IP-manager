@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, csrf, signal, wifi_groups, empty_art %}
+{% set active = "hosts" %}
+{% block title %}Wi-Fi{% endblock %}
+{% block main %}
+<main class="page">
+<nav class="crumb" aria-label="Breadcrumb"><a href="{{ url_for('inventory.hosts') }}">Hosts</a>{{ icon('chev', 'icon-sm') }}<span>Wi-Fi</span></nav>
+<div class="page-head"><div><h1>Wi-Fi</h1>
+  {% if snap and snap.at %}<p>{{ clients|length }} device{{ "s" if clients|length != 1 }} on {{ groups|length }} access point{{ "s" if groups|length != 1 }} of {{ router }} · read {{ snap.at|ago }}</p>{% endif %}</div>
+  {% if snap and can_edit %}<div class="row"><form method="post" action="{{ url_for('inbox.scan_now') }}" data-busy>{{ csrf() }}<input type="hidden" name="source" value="lease"><input type="hidden" name="back" value="wifi"><button class="btn" type="submit">Read now</button></form></div>{% endif %}
+</div>
+
+{% if not snap %}
+<div class="empty">{{ empty_art([2, 7, 8, 13]) }}<h2>The Wi-Fi view is off</h2>
+  <p>Turn on <b>Read Wi-Fi clients</b> under Settings › Import sources. The router's access points are then read at each lease scan: which band, network and signal every device has.</p>
+  <div class="row"><a class="btn btn-primary" href="{{ url_for('settings.page') }}#import">Open Settings</a></div></div>
+{% else %}
+{% if not snap.ok %}<div class="banner banner-warn" style="margin-bottom:var(--space-5)">{{ icon('alert') }}<div class="banner-body"><b>The last Wi-Fi read failed {{ snap.failed_at|ago }}.</b>{% if snap.at %} What follows is from {{ snap.at|ago }}.{% endif %} <span class="mono">{{ snap.error }}</span></div></div>{% endif %}
+{% if not snap.at %}
+<div class="empty"><h2>Not read yet</h2><p>The Wi-Fi clients are read with the router's leases{% if can_edit %}. Press Read now, or wait for the next scan{% endif %}.</p></div>
+{% elif not clients %}
+<div class="empty"><h2>No device on Wi-Fi</h2><p>The router's access points had no device connected at the last read.</p></div>
+{% else %}
+<section class="section" style="margin-top:0">
+  <div class="section-head"><h2>Access points</h2></div>
+  {{ wifi_groups(groups) }}
+</section>
+
+<section class="section" style="margin-top:var(--space-8)">
+  <div class="section-head"><h2>Devices</h2><span class="subtle" style="font-size:var(--text-sm)">link rates are the last frame's, down to the device and up from it</span></div>
+  <div class="table-wrap"><div class="table-scroll"><table class="table table-cards">
+  <thead><tr><th>Device</th><th>MAC</th><th>Network</th><th>Signal</th><th class="col-num">Down</th><th class="col-num">Up</th><th>Connected</th></tr></thead>
+  <tbody>
+  {% for c in clients %}<tr>
+    <td data-m="title">{% if c.host %}<a class="host" href="{{ url_for('inventory.host_detail', host_id=c.host.id) }}">{{ c.host.hostname }}</a> <span class="mono subtle">{{ c.host.ip }}</span>
+      {%- elif c.discovery %}<a href="{{ url_for('inbox.page') }}#d{{ c.discovery.id }}" title="Waiting in the inbox">{{ c.discovery.name or "Unknown device" }}</a> <span class="badge-soft badge badge-warn">In the inbox</span>
+      {%- else %}<span class="muted">Unknown device</span>{% endif %}</td>
+    <td class="mono muted">{{ c.mac }}{% set v = c.mac|vendor %}{% if v %}<br><span class="subtle" style="font-family:var(--font-sans)">{{ v }}</span>{% endif %}</td>
+    <td data-m="meta">{{ c.ssid or "Hidden network" }}{% if c.band %} · {{ c.band }}{% endif %}{% if c.channel %}<span class="subtle"> · channel {{ c.channel }}</span>{% endif %}</td>
+    <td data-m="end">{{ signal(c.signal) }}</td>
+    <td class="col-num num">{{ c.rx_rate|kbits or "—" }}</td>
+    <td class="col-num num">{{ c.tx_rate|kbits or "—" }}</td>
+    <td data-m="end2" class="muted">{{ c.connected|duration or "—" }}</td></tr>
+  {% endfor %}
+  </tbody></table></div></div>
+  <p class="note" style="margin-top:var(--space-3)">{{ icon("info", "icon-sm") }}<span>Signal is how strongly the access point hears the device: −60 dBm or more is good, below −70 dBm is weak. Only the router's own access points are read.</span></p>
+</section>
+{% endif %}
+{% endif %}
+</main>
+{% endblock %}

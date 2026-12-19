@@ -20,6 +20,7 @@ from collections import defaultdict, deque
 
 from flask import session
 
+from . import audit
 from .db import now
 
 MIN_PASSWORD = 12
@@ -56,6 +57,13 @@ def check_password(password: str, stored: str) -> bool:
         return hmac.compare_digest(got, base64.b64decode(digest))
     except (ValueError, TypeError):
         return False
+
+
+def new_session_version() -> int:
+    """A random start for a user's session version. A session is checked by user ID and version, and
+    SQLite gives a deleted user's ID to the next user added: a random start keeps the old cookie from
+    matching. A restore sets new ones too, for the same reason."""
+    return secrets.randbelow(2**62)
 
 
 # Spent on unknown usernames so a failed login takes as long either way.
@@ -107,10 +115,12 @@ class Users:
         self.check_new_password(password)
         with self.con:
             self.con.execute(
-                "INSERT INTO users (username, password_hash, role, created_at) VALUES (?, ?, ?, ?)",
-                (username, hash_password(password), role, now()),
+                "INSERT INTO users (username, password_hash, role, session_version, created_at) VALUES (?, ?, ?, ?, ?)",
+                (username, hash_password(password), role, new_session_version(), now()),
             )
-        return self.by_name(username)
+        user = self.by_name(username)
+        audit.change(self.con, "user", "user", username, None, user)
+        return user
 
     def set_password(self, user_id: int, password: str) -> None:
         """Also signs the user out everywhere."""
@@ -120,23 +130,32 @@ class Users:
                 "UPDATE users SET password_hash = ?, session_version = session_version + 1 WHERE id = ?",
                 (hash_password(password), user_id),
             )
+        user = self.get(user_id)
+        if user:
+            audit.record(self.con, "user", "password", user["username"], f"Changed the password of {user['username']}")
 
     def set_role(self, user_id: int, role: str) -> None:
         if role not in ROLES:
             raise UserError("Unknown role.")
         if role != "admin" and self._last_admin(user_id):
             raise UserError("Keep at least one admin.")
+        old = self.get(user_id)
         with self.con:
             self.con.execute(
                 "UPDATE users SET role = ?, session_version = session_version + 1 WHERE id = ?",
                 (role, user_id),
             )
+        if old:
+            audit.change(self.con, "user", "user", old["username"], old, self.get(user_id))
 
     def delete(self, user_id: int) -> None:
         if self._last_admin(user_id):
             raise UserError("Keep at least one admin.")
+        old = self.get(user_id)
         with self.con:
             self.con.execute("DELETE FROM users WHERE id = ?", (user_id,))
+        if old:
+            audit.change(self.con, "user", "user", old["username"], old, None)
 
     def _last_admin(self, user_id: int) -> bool:
         admins = [u["id"] for u in self.all() if u["role"] == "admin"]

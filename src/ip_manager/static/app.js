@@ -143,6 +143,175 @@
     plot.addEventListener("pointerleave", function () { parts.forEach(function (el) { el.remove(); }); });
   });
 
+  // Subnet form: only the IPv6 fields the chosen mode uses
+  var v6mode = $("[data-v6-mode]");
+  if (v6mode) {
+    var showV6 = function () {
+      $$("[data-v6]").forEach(function (el) { el.hidden = el.dataset.v6.split(" ").indexOf(v6mode.value) < 0; });
+    };
+    v6mode.addEventListener("change", showV6);
+    showV6();
+  }
+
+  // Router settings: only the fields of the chosen router type and, for OpenWrt, transport
+  var adapter = $("[data-adapter]"), transport = $("[data-transport]");
+  if (adapter && transport) {
+    var showRouter = function () {
+      $$("[data-for-adapter]").forEach(function (el) { el.hidden = el.dataset.forAdapter.split(" ").indexOf(adapter.value) < 0; });
+      $$("[data-for-transport]").forEach(function (el) {
+        el.hidden = adapter.value !== "openwrt" || el.dataset.forTransport !== transport.value;
+      });
+    };
+    adapter.addEventListener("change", showRouter);
+    transport.addEventListener("change", showRouter);
+    showRouter();
+  }
+
+  // DNS server settings: only the fields of the chosen type
+  var dnsType = $("[data-dns-adapter]");
+  if (dnsType) {
+    var showDns = function () {
+      $$("[data-for-dns]").forEach(function (el) { el.hidden = el.dataset.forDns !== dnsType.value; });
+    };
+    dnsType.addEventListener("change", showDns);
+    showDns();
+  }
+
+  // Labels: the selected hosts' labels, Print, and a PNG of a page at 300 dpi drawn from its SVG
+  $$("[data-labels]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      var ids = $$('input[name="ids"]:checked').map(function (x) { return x.value; });
+      location.href = b.dataset.labels + "?ids=" + ids.join(",");
+    });
+  });
+  $$("[data-print]").forEach(function (b) {
+    b.hidden = false;
+    b.addEventListener("click", function () { window.print(); });
+  });
+  $$("[data-png]").forEach(function (b) {
+    b.hidden = false;
+    b.addEventListener("click", function () {
+      var svg = $("svg", b.closest("figure")).cloneNode(true), vb = svg.viewBox.baseVal;
+      var w = Math.round(vb.width / 25.4 * 300), h = Math.round(vb.height / 25.4 * 300), img = new Image();
+      $$(".label-cell", svg).forEach(function (c) { c.remove(); });
+      svg.setAttribute("width", w);
+      svg.setAttribute("height", h);
+      img.onload = function () {
+        var c = document.createElement("canvas");
+        c.width = w;
+        c.height = h;
+        c.getContext("2d").drawImage(img, 0, 0, w, h);
+        c.toBlob(function (blob) {
+          var a = document.createElement("a");
+          a.href = URL.createObjectURL(blob);
+          a.download = b.dataset.png + ".png";
+          document.body.append(a);
+          a.click();
+          a.remove();
+          setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+        }, "image/png");
+      };
+      img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(new XMLSerializer().serializeToString(svg));
+    });
+  });
+
+  // Network map: drag to move; wheel, pinch, the buttons or + − 0 to zoom. Without this it just scrolls.
+  // The viewBox always has the box's aspect ratio, so one map unit is s pixels and (ox, oy) is the top left.
+  $$("[data-topo]").forEach(function (box) {
+    var svg = $(".topo-svg", box), vb = svg.viewBox.baseVal;
+    var full = { x: vb.x, y: vb.y, w: vb.width, h: vb.height }, s = 1, ox = full.x, oy = full.y;
+    var pts = {}, moved = false;
+    box.classList.add("is-live");
+    svg.setAttribute("width", "100%");
+    svg.setAttribute("height", "100%");
+    $("[data-topo-tools]", box).hidden = false;
+    var rect = function () { return box.getBoundingClientRect(); };
+    var fitScale = function () { var r = rect(); return Math.min(1, r.width / full.w, r.height / full.h); };
+    var draw = function () { var r = rect(); svg.setAttribute("viewBox", [ox, oy, r.width / s, r.height / s].join(" ")); };
+    var fit = function () {
+      var r = rect();
+      s = fitScale();
+      ox = full.x - (r.width / s - full.w) / 2;
+      oy = full.y - (r.height / s - full.h) / 2;
+      draw();
+    };
+    var zoom = function (f, px, py) { // px, py: the point that stays put, in pixels from the box's top left
+      var r = rect();
+      if (px === undefined) { px = r.width / 2; py = r.height / 2; }
+      var ns = Math.max(Math.min(fitScale(), 0.25), Math.min(3, s * f));
+      ox += px / s - px / ns;
+      oy += py / s - py / ns;
+      s = ns;
+      draw();
+    };
+    var start = Math.min(1, rect().width / full.w); // a tall map starts across the box, from the top
+    if (full.h * start <= rect().height) fit(); else { s = start; draw(); }
+
+    box.addEventListener("wheel", function (e) {
+      e.preventDefault();
+      var r = rect(), d = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? r.height : 1);
+      zoom(Math.exp(-d * 0.0015), e.clientX - r.left, e.clientY - r.top);
+    }, { passive: false });
+    box.addEventListener("pointerdown", function (e) {
+      if (e.button !== 0 || e.target.closest("[data-topo-tools]")) return;
+      pts[e.pointerId] = { x: e.clientX, y: e.clientY };
+      moved = false;
+    });
+    box.addEventListener("pointermove", function (e) {
+      var p = pts[e.pointerId], ids = Object.keys(pts);
+      if (!p) return;
+      if (ids.length === 2) { // pinch: zoom by how much the two fingers moved apart, around their middle
+        var o = pts[ids[0] === String(e.pointerId) ? ids[1] : ids[0]], r = rect();
+        var before = Math.hypot(p.x - o.x, p.y - o.y), after = Math.hypot(e.clientX - o.x, e.clientY - o.y);
+        if (before > 0) zoom(after / before, (e.clientX + o.x) / 2 - r.left, (e.clientY + o.y) / 2 - r.top);
+        moved = true;
+      } else {
+        var dx = e.clientX - p.x, dy = e.clientY - p.y;
+        if (!moved && Math.abs(dx) + Math.abs(dy) < 5) return; // still a click
+        if (!moved) { moved = true; box.setPointerCapture(e.pointerId); box.classList.add("is-dragging"); }
+        ox -= dx / s;
+        oy -= dy / s;
+        draw();
+      }
+      p.x = e.clientX;
+      p.y = e.clientY;
+    });
+    var up = function (e) { delete pts[e.pointerId]; box.classList.remove("is-dragging"); };
+    box.addEventListener("pointerup", up);
+    box.addEventListener("pointercancel", up);
+    box.addEventListener("click", function (e) { if (moved) { e.preventDefault(); e.stopPropagation(); } }, true);
+    $$("[data-zoom]", box).forEach(function (b) {
+      b.addEventListener("click", function () {
+        if (b.dataset.zoom === "fit") fit(); else zoom(b.dataset.zoom === "in" ? 1.25 : 0.8);
+      });
+    });
+    box.addEventListener("keydown", function (e) {
+      var k = e.key, step = 60 / s;
+      if (k === "+" || k === "=") zoom(1.25);
+      else if (k === "-" || k === "_") zoom(0.8);
+      else if (k === "0") fit();
+      else if (k.indexOf("Arrow") === 0) {
+        ox += k === "ArrowLeft" ? -step : k === "ArrowRight" ? step : 0;
+        oy += k === "ArrowUp" ? -step : k === "ArrowDown" ? step : 0;
+        draw();
+      } else return;
+      e.preventDefault();
+    });
+    // Tabbing to a node outside the view brings it to the middle, instead of scrolling the box.
+    box.addEventListener("focusin", function (e) {
+      var a = e.target.closest("a");
+      if (!a) return;
+      var r = rect(), n = a.getBoundingClientRect();
+      if (n.left < r.left || n.right > r.right || n.top < r.top || n.bottom > r.bottom) {
+        ox += (n.left + n.width / 2 - r.left - r.width / 2) / s;
+        oy += (n.top + n.height / 2 - r.top - r.height / 2) / s;
+        draw();
+      }
+    });
+    box.addEventListener("scroll", function () { box.scrollTop = 0; box.scrollLeft = 0; });
+    window.addEventListener("resize", draw);
+  });
+
   // Host form: next free IP and inline validation
   var form = $("[data-host-form]");
   if (!form) return;
@@ -197,6 +366,7 @@
   function macHint() {
     var opt = $("[data-mac-opt]", form);
     opt.textContent = form.elements.type.value === "reservation" ? "required for a reservation" : "optional for static";
+    $$("[data-for-type]", form).forEach(function (el) { el.hidden = el.dataset.forType !== form.elements.type.value; });
   }
 
   form.addEventListener("input", function (e) { if (e.target.name) { touched[e.target.name] = true; check(); } });

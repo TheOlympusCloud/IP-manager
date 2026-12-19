@@ -86,6 +86,11 @@ def test_scan_lists_every_guest_with_its_first_nic():
     assert not any("9000" in c for c in api.calls)
 
 
+def test_scan_reports_the_node_of_every_guest():
+    nodes = {"qemu/101": "pve1", "qemu/102": "pve1", "qemu/103": "pve1", "lxc/131": "pve2", "lxc/132": "pve2"}
+    assert ProxmoxSource(FakeAPI(ROUTES)).scan().runs_on == nodes | {"qemu/140": "pve3"}
+
+
 def test_scan_fails_when_the_guest_list_cannot_be_read():
     with pytest.raises(SourceError):
         ProxmoxSource(FakeAPI({"/cluster/resources?type=vm": SourceError("proxmox: 401 Unauthorized")})).scan()

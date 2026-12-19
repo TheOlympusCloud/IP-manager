@@ -10,7 +10,16 @@ def git(path, *args):
 
 
 def test_yaml_export(inv, servers):
-    inv.save_host({"hostname": "nas", "subnet_id": servers["id"], "ip": "10.0.10.10", "type": "static", "tags": "a,b"})
+    inv.save_host(
+        {
+            "hostname": "nas",
+            "subnet_id": servers["id"],
+            "ip": "10.0.10.10",
+            "type": "static",
+            "tags": "a,b",
+            "aliases": "media,tv",
+        }
+    )
     data = yaml.safe_load(export.inventory_yaml(inv, "home.arpa"))
     assert data["subnets"] == [
         {
@@ -24,6 +33,7 @@ def test_yaml_export(inv, servers):
     assert data["hosts"] == [
         {
             "hostname": "nas",
+            "aliases": ["media", "tv"],
             "subnet": "Servers",
             "ip": "10.0.10.10",
             "type": "static",
@@ -31,6 +41,16 @@ def test_yaml_export(inv, servers):
             "source": "manual",
         }
     ]
+
+
+def test_yaml_export_keeps_nested_subnets_and_each_hosts_own_subnet(inv, servers):
+    low, _ = inv.save_subnet({"name": "Low", "cidr": "10.0.10.0/26", "dhcp_lease": "1h"})
+    inv.save_host({"hostname": "pc", "subnet_id": low["id"], "ip": "10.0.10.20", "type": "static"})
+    inv.save_host({"hostname": "nas", "subnet_id": servers["id"], "ip": "10.0.10.30", "type": "static"})
+    data = yaml.safe_load(export.inventory_yaml(inv, "home.arpa"))
+    assert [(s["name"], s["cidr"]) for s in data["subnets"]] == [("Servers", "10.0.10.0/24"), ("Low", "10.0.10.0/26")]
+    assert data["subnets"][1]["dhcp_lease"] == "1h"
+    assert {h["hostname"]: h["subnet"] for h in data["hosts"]} == {"nas": "Servers", "pc": "Low"}
 
 
 def test_git_export_commits_only_changes_and_pushes(con, settings, inv, servers, tmp_path):

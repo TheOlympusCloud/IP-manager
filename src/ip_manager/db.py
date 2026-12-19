@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from . import audit
 from .config import FIELDS, Config
 
 MIGRATIONS = [
@@ -102,6 +103,131 @@ MIGRATIONS = [
         PRIMARY KEY (step, at, dev)
     ) WITHOUT ROWID;
     """,
+    # Notification channels and every attempt to send to them (see ip_manager.notify).
+    """
+    CREATE TABLE notify_channels (
+        id INTEGER PRIMARY KEY,
+        name TEXT NOT NULL UNIQUE,
+        kind TEXT NOT NULL,
+        enabled INTEGER NOT NULL DEFAULT 1,
+        params TEXT NOT NULL DEFAULT '{}',
+        events TEXT NOT NULL DEFAULT '[]',
+        created_at TEXT NOT NULL
+    );
+    CREATE TABLE notifications (
+        id INTEGER PRIMARY KEY,
+        at TEXT NOT NULL,
+        event TEXT NOT NULL,
+        key TEXT NOT NULL DEFAULT '',
+        channel_id INTEGER REFERENCES notify_channels(id) ON DELETE SET NULL,
+        channel TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('sent', 'failed', 'skipped')),
+        title TEXT NOT NULL,
+        body TEXT NOT NULL DEFAULT '',
+        note TEXT NOT NULL DEFAULT ''
+    );
+    CREATE INDEX notifications_channel ON notifications(channel_id, at);
+    CREATE INDEX notifications_at ON notifications(at);
+    """,
+    # Extra DNS names (CNAMEs) per host, comma separated like tags.
+    "ALTER TABLE hosts ADD COLUMN aliases TEXT NOT NULL DEFAULT '';",
+    # Who changed what and when, with the values before and after (see ip_manager.audit).
+    """
+    CREATE TABLE audit (
+        id INTEGER PRIMARY KEY,
+        at TEXT NOT NULL,
+        actor TEXT NOT NULL,
+        area TEXT NOT NULL,
+        action TEXT NOT NULL,
+        target TEXT NOT NULL DEFAULT '',
+        summary TEXT NOT NULL,
+        before TEXT,
+        after TEXT
+    );
+    CREATE INDEX audit_at ON audit(at);
+    """,
+    # Personal API tokens; only a SHA-256 hash of each token is kept (see ip_manager.tokens).
+    """
+    CREATE TABLE api_tokens (
+        id INTEGER PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        prefix TEXT NOT NULL,
+        hash TEXT NOT NULL UNIQUE,
+        scopes TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        expires_at TEXT,
+        last_used TEXT,
+        UNIQUE (user_id, name)
+    );
+    """,
+    # Uptime checks per host: what to check, each host's state, and the results per minute and hour
+    # (see ip_manager.uptime). ``latency`` adds up the milliseconds of the checks that answered.
+    """
+    ALTER TABLE hosts ADD COLUMN check_ping INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE hosts ADD COLUMN check_ports TEXT NOT NULL DEFAULT '';
+    CREATE TABLE uptime_state (
+        host_id INTEGER PRIMARY KEY REFERENCES hosts(id) ON DELETE CASCADE,
+        up INTEGER,
+        since TEXT,
+        streak INTEGER NOT NULL DEFAULT 0,
+        streak_at TEXT,
+        sent INTEGER,
+        checked_at TEXT NOT NULL,
+        latency REAL,
+        error TEXT NOT NULL DEFAULT ''
+    );
+    CREATE TABLE uptime (
+        host_id INTEGER NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+        step INTEGER NOT NULL,
+        at INTEGER NOT NULL,
+        checks INTEGER NOT NULL,
+        up INTEGER NOT NULL,
+        latency REAL NOT NULL,
+        PRIMARY KEY (host_id, step, at)
+    ) WITHOUT ROWID;
+    """,
+    # IPv6 (see docs/ipv6.md). A subnet's /64 prefix is fixed (static or ULA) or tracked from a router
+    # interface's delegated prefix. A host keeps only its interface ID (the last 64 bits, as "::10"),
+    # so its address follows the prefix when the ISP changes it.
+    """
+    ALTER TABLE subnets ADD COLUMN ipv6_mode TEXT NOT NULL DEFAULT ''
+        CHECK (ipv6_mode IN ('', 'static', 'ula', 'tracked'));
+    ALTER TABLE subnets ADD COLUMN ipv6_prefix TEXT NOT NULL DEFAULT '';
+    ALTER TABLE subnets ADD COLUMN ipv6_iface TEXT NOT NULL DEFAULT '';
+    ALTER TABLE hosts ADD COLUMN ipv6 TEXT NOT NULL DEFAULT '';
+    CREATE UNIQUE INDEX hosts_ipv6 ON hosts(subnet_id, ipv6) WHERE ipv6 != '';
+    ALTER TABLE discoveries ADD COLUMN ipv6 TEXT NOT NULL DEFAULT '';
+    """,
+    # What devices announced about themselves over mDNS and SSDP, by IPv4 address (see sources/discovery.py).
+    """
+    CREATE TABLE announcements (
+        ip TEXT PRIMARY KEY,
+        host TEXT NOT NULL DEFAULT '',
+        name TEXT NOT NULL DEFAULT '',
+        model TEXT NOT NULL DEFAULT '',
+        via TEXT NOT NULL DEFAULT '',
+        last_heard TEXT NOT NULL
+    );
+    """,
+    # What a reservation gets from DHCP besides its address (see docs/dhcp-options.md). A subnet's values are
+    # the defaults of its reservations. The options are one per line, as dnsmasq takes them (42,10.0.10.1).
+    """
+    ALTER TABLE subnets ADD COLUMN dhcp_lease TEXT NOT NULL DEFAULT '';
+    ALTER TABLE subnets ADD COLUMN dhcp_gateway TEXT NOT NULL DEFAULT '';
+    ALTER TABLE subnets ADD COLUMN dhcp_dns TEXT NOT NULL DEFAULT '';
+    ALTER TABLE subnets ADD COLUMN dhcp_boot TEXT NOT NULL DEFAULT '';
+    ALTER TABLE subnets ADD COLUMN dhcp_server TEXT NOT NULL DEFAULT '';
+    ALTER TABLE subnets ADD COLUMN dhcp_options TEXT NOT NULL DEFAULT '';
+    ALTER TABLE hosts ADD COLUMN dhcp_lease TEXT NOT NULL DEFAULT '';
+    ALTER TABLE hosts ADD COLUMN dhcp_gateway TEXT NOT NULL DEFAULT '';
+    ALTER TABLE hosts ADD COLUMN dhcp_dns TEXT NOT NULL DEFAULT '';
+    ALTER TABLE hosts ADD COLUMN dhcp_boot TEXT NOT NULL DEFAULT '';
+    ALTER TABLE hosts ADD COLUMN dhcp_server TEXT NOT NULL DEFAULT '';
+    ALTER TABLE hosts ADD COLUMN dhcp_options TEXT NOT NULL DEFAULT '';
+    """,
+    # Which sync a run was: the router's, or the DNS server's (Pi-hole, AdGuard Home; see docs/dns-servers.md).
+    "ALTER TABLE sync_runs ADD COLUMN target TEXT NOT NULL DEFAULT 'router' CHECK (target IN ('router', 'dns'));",
 ]
 
 
@@ -145,11 +271,14 @@ class Settings:
     def set(self, key: str, value: Any) -> None:
         if not FIELDS[key].ui or self.locked(key):
             raise PermissionError(f"{key} is set in the config file")
+        old = self.get(key)
         with self.con:
             self.con.execute(
                 "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
                 (key, json.dumps(value)),
             )
+        if value != old:
+            audit.record(self.con, "settings", "update", key, f"Changed setting {key}", {key: old}, {key: value})
 
     def state(self, key: str, default: Any = None) -> Any:
         """Internal app state kept in the settings table (keys starting with '_')."""

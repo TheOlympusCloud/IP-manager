@@ -27,11 +27,22 @@
     <div class="field" data-field="ip"><label for="ip">IP address</label>
       <div class="input-group"><input class="input mono" id="ip" name="ip" value="{{ form.ip or '' }}" autocomplete="off" inputmode="decimal"{{ invalid(problems, 'ip') }}><button type="button" class="btn" data-next-free>{{ icon('wand') }}Next free</button></div>
       {{ problems_for(problems, 'ip') }}</div>
+    <div class="field" data-field="ipv6"><label for="ip6">IPv6 address <span class="opt">optional</span></label>
+      <input class="input mono" id="ip6" name="ipv6" value="{{ form.ipv6 or '' }}" placeholder="::10" autocomplete="off"{{ invalid(problems, 'ipv6') }}>
+      <span class="hint">The interface ID, the part after the subnet's /64 prefix, such as <span class="mono">::10</span>; a full address in the prefix works too. The address follows the prefix when it changes. A reservation also gets it by DHCPv6.</span>{{ problems_for(problems, 'ipv6') }}</div>
     <div class="field" data-field="mac"><label for="m">MAC address <span class="opt" data-mac-opt>optional for static</span></label>
       <input class="input mono" id="m" name="mac" value="{{ form.mac or '' }}" placeholder="aa:bb:cc:dd:ee:ff" autocomplete="off"{{ invalid(problems, 'mac') }}>
       {{ problems_for(problems, 'mac') }}</div>
+    <div class="field" data-field="aliases"><label for="a">DNS aliases <span class="opt">optional, comma separated</span></label>
+      <input class="input" id="a" name="aliases" value="{{ (form.aliases or '')|replace(',', ', ') }}" placeholder="jellyfin, media" autocomplete="off"{{ invalid(problems, 'aliases') }}>
+      <span class="hint">More names for this host{% if domain %}, each under .{{ domain }}{% endif %}. The router answers them with a CNAME.</span>{{ problems_for(problems, 'aliases') }}</div>
     <div class="field" data-field="tags"><label for="t">Tags <span class="opt">optional, comma separated</span></label>
       <input class="input" id="t" name="tags" value="{{ (form.tags or '')|replace(',', ', ') }}" placeholder="media, proxmox" autocomplete="off"></div>
+    <div class="field" data-field="check_ports"><span class="label">Uptime check <span class="opt">optional</span></span>
+      <label class="row" for="cping" style="font-weight:var(--weight-regular)"><input class="check" type="checkbox" id="cping" name="check_ping" value="1"{% if form.check_ping and form.check_ping not in ("0", "false") %} checked{% endif %}>Ping it</label>
+      <div class="input-group"><input class="input mono" id="cports" name="check_ports" value="{{ (form.check_ports or '')|replace(',', ', ') }}" placeholder="e.g. 22, 443" autocomplete="off" aria-label="TCP ports to try, comma separated"{{ invalid(problems, 'check_ports') }}><span class="addon">TCP ports</span></div>
+      <span class="hint">Shows whether it is up, and sends the uptime notification when it goes down or comes back.</span>{{ problems_for(problems, 'check_ports') }}</div>
+    {% with for_host = true %}{% include "_dhcp_fields.html" %}{% endwith %}
     <div class="field" data-field="notes"><label for="n">Notes <span class="opt">optional</span></label>
       <textarea class="textarea" id="n" name="notes" placeholder="Where it is, who owns it, anything worth remembering">{{ form.notes or '' }}</textarea>{{ problems_for(problems, 'notes') }}</div>
   </div>

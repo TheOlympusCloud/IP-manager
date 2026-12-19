@@ -23,6 +23,12 @@
   "wand": "M5 19L16 8M14 6l4 4M18 3v3M20.5 5h-3M7 4v2M8 5H6",
   "inbox": "M4 13l2.5-8h11L20 13v6H4zM4 13h5l1 2.5h4l1-2.5h5",
   "merge": "M7 4v16M7 10a6 6 0 0 0 6 6h6M16 13l3 3-3 3",
+  "wifi": "M2.5 9a14 14 0 0 1 19 0M5.5 12.5a9.5 9.5 0 0 1 13 0M8.5 16a5 5 0 0 1 7 0M12 19.5h.01",
+  "power": "M12 3v8M7.1 6.3a7 7 0 1 0 9.8 0",
+  "map": "M12 3a2 2 0 1 0 0 4a2 2 0 0 0 0-4zM5 17a2 2 0 1 0 0 4a2 2 0 0 0 0-4zM19 17a2 2 0 1 0 0 4a2 2 0 0 0 0-4zM11 7l-5 10M13 7l5 10M7 19h10",
+  "minus": "M5 12h14",
+  "expand": "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5",
+  "printer": "M7 9V4h10v5M7 17H5a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-2M7 14h10v7H7z",
 } -%}
 
 {% macro icon(name, cls="") -%}
@@ -35,10 +41,15 @@
 
 {% macro type_badge(t) %}{{ badge("static" if t == "static" else "reserved") }}{% endmacro %}
 
+{#- A host's or inbox device's source: its icon and label. -#}
+{%- set SOURCES = {"manual": ("user", "Manual"), "import": ("upload", "Import"), "proxmox": ("cube", "Proxmox"), "lease": ("router", "Router lease"), "docker": ("cube", "Docker"), "tailscale": ("lock", "Tailscale"), "wireguard": ("lock", "WireGuard"), "discovery": ("search", "mDNS/SSDP"), "dnslog": ("search", "DNS query log")} -%}
+
 {% macro source(k) -%}
-{%- set s = {"manual": ("user", "Manual"), "import": ("upload", "Import"), "proxmox": ("cube", "Proxmox"), "lease": ("router", "Router lease")}.get(k, ("user", k)) -%}
+{%- set s = SOURCES.get(k, ("user", k)) -%}
 <span class="badge muted">{{ icon(s[0], "icon-sm") }}{{ s[1] }}</span>
 {%- endmacro %}
+
+{% macro source_icon(k) %}{{ icon(SOURCES.get(k, ("router",))[0]) }}{% endmacro %}
 
 {% macro usage_bar(u, cls="") -%}
 <div class="usage {{ cls }}" role="img" aria-label="{{ u.used }} of {{ u.size }} addresses used">
@@ -71,8 +82,26 @@
 
 {% macro amount(n) %}{% set v = (n|bytes).split() %}{{ v[0] }} <small>{{ v[1] }}</small>{% endmacro %}
 
+{# A randomised MAC: what goes wrong with it, and how to give the network the device's real one. #}
+{% macro private_mac_note(after) -%}
+<div class="warn-text howto">{{ icon("alert", "icon-sm") }}<div><span>Private MAC address. Phones, tablets and laptops make one up per Wi-Fi network and may change it later, and then a reservation stops matching. For a virtual machine or container it is fine.</span>
+<details><summary>Use the device's real MAC</summary>
+<ul><li><b>iPhone, iPad</b>: Settings › Wi-Fi › ⓘ next to the network › Private Wi-Fi Address › Off.</li>
+<li><b>Android</b>: Settings › Network &amp; internet › Internet › ⚙ next to the network › Privacy › Use device MAC. On Samsung: Settings › Connections › Wi-Fi › ⚙ next to the network › MAC address type › Phone MAC.</li>
+<li><b>Windows, macOS</b>: the network's settings have a similar switch (Random hardware addresses, Private Wi-Fi address).</li></ul>
+<p>{{ after }}</p></details></div></div>
+{%- endmacro %}
+
 {% macro traffic_note(lead="Measured at the router") -%}
 <p class="note">{{ icon("info", "icon-sm") }}<span>{{ lead }}: only traffic to and from the internet is counted. Traffic between your own subnets, or between two devices in one subnet, is not.</span></p>
+{%- endmacro %}
+
+{# The uptime state of a host with checks (a row of uptime_state, or None before its first result). #}
+{% macro uptime_dot(st) -%}
+{%- if st is none or st.up is none %}{% set cls, text = "", "Uptime check: no result yet" if st is none else "Uptime check: " ~ st.error %}
+{%- elif st.up %}{% set cls, text = "dot-ok", "Up" ~ (", " ~ st.latency|round(1) ~ " ms" if st.latency is not none else "") %}
+{%- else %}{% set cls, text = "dot-error", "Down since " ~ st.since|when ~ ": " ~ st.error %}{% endif -%}
+<i class="dot {{ cls }} dot-inline" role="img" aria-label="{{ text }}" title="{{ text }}"></i>
 {%- endmacro %}
 
 {# A rate chart from web.traffic.chart_view. data-points feeds the hover readout in app.js. #}
@@ -82,4 +111,36 @@
   <div class="chart-plot"><i class="chart-grid" style="top:0"></i><i class="chart-grid" style="top:50%"></i><i class="chart-grid is-base" style="top:100%"></i>
     <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path class="area-down" d="{{ v.down }} L100 100 L0 100 Z"/><path class="line-up" d="{{ v.up }}"/><path class="line-down" d="{{ v.down }}"/></svg></div>
   <div class="chart-x" aria-hidden="true">{% for t in v.x %}<span>{{ t }}</span>{% endfor %}</div></figure>
+{%- endmacro %}
+
+{% macro token_table(tokens, owner=False, back="") -%}
+<div class="table-wrap"><table class="table table-cards"><thead><tr><th>Token</th><th>Scopes</th><th>Expires</th><th>Last used</th><th></th></tr></thead><tbody>
+{% for t in tokens %}<tr><td data-m="title">{% if owner %}<span class="muted">{{ t.username }} /</span> {% endif %}<b>{{ t.name }}</b> <span class="mono subtle">{{ t.prefix }}…</span></td>
+  <td data-m="meta">{% for s in t.scopes %}<span class="badge badge-soft badge-{{ 'neutral' if s == 'read' else 'accent' }}">{{ s }}</span> {% endfor %}</td>
+  <td data-m="end">{% if t.expired %}<span class="badge badge-soft badge-danger">Expired</span>{% elif t.expires_at %}<span class="muted">until</span> {{ t.expires_at|day }}{% else %}Never{% endif %}</td>
+  <td class="muted">{{ t.last_used|ago if t.last_used else "Not used yet" }}</td>
+  <td class="col-num" data-m="end2"><form method="post" action="{{ url_for('account.token_revoke', token_id=t.id) }}">{{ csrf() }}{% if back %}<input type="hidden" name="back" value="{{ back }}">{% endif %}<button class="btn btn-sm btn-danger" type="submit" data-confirm="Revoke {{ t.name }}? Anything using it stops working.">Revoke</button></form></td></tr>
+{% endfor %}
+</tbody></table></div>
+{%- endmacro %}
+
+{% macro legacy_token_banner() -%}
+<div class="banner banner-warn">{{ icon('alert') }}<div class="banner-body"><b>The shared traffic API token is deprecated.</b> It comes from <span class="mono">IPM_API_TOKEN</span> or <span class="mono">api_token_file</span> and still opens the traffic API for reading. Make a personal token with the read scope, move your scripts to it, then remove the shared one and restart the service.</div></div>
+{%- endmacro %}
+
+{# A Wi-Fi client's signal in dBm, with a dot for good, fair or weak (see ip_manager.wifi). #}
+{% macro signal(dbm) -%}
+{%- set lv = wifi_level(dbm) -%}
+{%- if lv %}<span class="online"><i class="dot dot-{{ {'good': 'ok', 'fair': 'pending', 'weak': 'error'}[lv] }}" role="img" aria-label="{{ lv|capitalize }} signal" title="{{ lv|capitalize }} signal"></i><span class="num">{{ dbm }} dBm</span></span>
+{%- else %}<span class="subtle">—</span>{% endif -%}
+{%- endmacro %}
+
+{# The router's access points with how many devices each has, from ip_manager.wifi.groups. #}
+{% macro wifi_groups(groups) -%}
+<div class="panel">
+{%- for g in groups %}
+  <div class="conn"><div><div class="conn-title">{{ g.ssid or "Hidden network" }}{% if g.band %} <span class="badge-soft badge badge-neutral">{{ g.band }}</span>{% endif %}</div>
+    <div class="inbox-meta">{% if g.channel %}<span>Channel {{ g.channel }}</span>{% endif %}<span class="mono">{{ g.radio ~ " · " if g.radio }}{{ g.ifname }}</span>{% if g.weak %}<span>{{ g.weak }} with a weak signal</span>{% endif %}</div></div>
+    <div><b class="num">{{ g.count }}</b> <span class="muted">device{{ "s" if g.count != 1 }}</span></div></div>
+{%- endfor %}</div>
 {%- endmacro %}

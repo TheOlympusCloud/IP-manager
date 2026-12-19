@@ -1,4 +1,4 @@
-"""Sign-in, first-run setup, sign-out and the user's own password."""
+"""Sign-in, first-run setup, sign-out, and the user's own password and API tokens."""
 
 from __future__ import annotations
 
@@ -6,9 +6,9 @@ import re
 import secrets
 from urllib.parse import urlsplit
 
-from flask import Blueprint, flash, g, redirect, render_template, request, session, url_for
+from flask import Blueprint, abort, flash, g, redirect, render_template, request, session, url_for
 
-from .. import auth
+from .. import audit, auth, tokens
 from .common import con, ensure_setup_code, ext, setup_code_path
 
 bp = Blueprint("account", __name__)
@@ -68,6 +68,7 @@ def setup():
             try:
                 pw = request.form.get("password", "")
                 users.check_new_password(pw, request.form.get("password2", ""))
+                audit.ACTOR.set("setup")
                 user = users.add(request.form.get("username", ""), pw, "admin")
                 path.unlink(missing_ok=True)
                 auth.login_user(user)
@@ -98,4 +99,46 @@ def page():
                 return redirect(url_for("account.page"))
             except auth.UserError as e:
                 flash(str(e), "error")
-    return render_template("account.html")
+    return _render()
+
+
+def _render(new_token: str = "", form=None, error: str = "", status: int = 200):
+    """``new_token`` is shown once, on the page that answers the form that made it."""
+    page = render_template(
+        "account.html",
+        tokens=tokens.Tokens(con()).of(g.user["id"]),
+        scopes=tokens.SCOPES,
+        expiry=tokens.EXPIRY,
+        new_token=new_token,
+        form=form or {"scopes": ["read"], "days": "90"},
+        error=error,
+        legacy=bool(ext()["api_token"]) and g.user["role"] == "admin",
+    )
+    return page, status
+
+
+@bp.post("/account/tokens")
+def token_new():
+    form = request.form
+    try:
+        _, secret = tokens.Tokens(con()).create(
+            g.user, form.get("name", ""), form.getlist("scopes"), form.get("days", type=int, default=-1)
+        )
+    except tokens.TokenError as e:
+        values = {"name": form.get("name", ""), "scopes": form.getlist("scopes"), "days": form.get("days")}
+        return _render(form=values, error=str(e), status=422)
+    return _render(new_token=secret)
+
+
+@bp.post("/account/tokens/<int:token_id>/revoke")
+def token_revoke(token_id: int):
+    """Your own token; an admin can revoke anyone's, from Settings."""
+    store = tokens.Tokens(con())
+    token = store.get(token_id)
+    if token is None or (token["user_id"] != g.user["id"] and g.user["role"] != "admin"):
+        abort(404)
+    store.revoke(token_id)
+    flash(f"Revoked {token['name']}. Anything using it gets 401 from now on.")
+    if request.form.get("back") == "settings":
+        return redirect(url_for("settings.page") + "#api")
+    return redirect(url_for("account.page") + "#tokens")
