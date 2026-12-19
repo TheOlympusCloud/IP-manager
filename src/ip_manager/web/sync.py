@@ -45,7 +45,7 @@ def page():
         run=run,
         run_steps=json.loads(run["steps"]) if run else [],
         last_ok=sy.last_run(("applied", "no_changes")),
-        router=sy.router_name() if target == "dns" else s.get("router.name") or s.get("router.host"),
+        router=sy.router_name(),
         connected=connected,
         config_path=sy.adapter.config_path if preview and sy.adapter else "",
     )

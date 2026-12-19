@@ -571,9 +571,9 @@ class DnsSyncer(Syncer):
     def desired(self) -> list[Entry]:
         """The router's entries as DNS records: a reservation is an A record of its full name."""
         domain = self.settings.get("domain")
-        subnets = {s["id"]: s for s in self.inventory.subnets()}
-        entries = desired_entries(self.inventory.hosts(), domain, subnets)
-        return sorted(Entry("dns", f"{e.name}.{domain}", e.ip) if e.kind == "reservation" else e for e in entries)
+        return sorted(
+            Entry("dns", f"{e.name}.{domain}", e.ip) if e.kind == "reservation" else e for e in super().desired()
+        )
 
     def refresh_prefixes(self) -> None:
         """A DNS server has no IPv6 prefixes: AAAA records use the prefixes last read from the router."""

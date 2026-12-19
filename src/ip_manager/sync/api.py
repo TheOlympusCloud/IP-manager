@@ -77,7 +77,7 @@ class RestAPI:
             data, headers["Content-Type"] = json.dumps(body).encode(), "application/json"
         # check_url allows only http(s) addresses
         req = urllib.request.Request(self.base + path, data=data, headers=headers, method=method)  # noqa: S310
-        what = f"{method} {path.split('?')[0]}"
+        what = _what(method, path)
         try:
             with self.opener.open(req, timeout=self.timeout) as r:
                 return r.read()
@@ -97,8 +97,14 @@ class RestAPI:
         try:
             return json.loads(raw) if raw.strip() else None
         except ValueError as e:
-            what = f"{method} {path.split('?')[0]}"
-            raise AdapterError(f"{what}: {self.name} did not answer with JSON. Is {self.base} its API address?") from e
+            raise AdapterError(
+                f"{_what(method, path)}: {self.name} did not answer with JSON. Is {self.base} its API address?"
+            ) from e
+
+
+def _what(method: str, path: str) -> str:
+    """A call as messages name it: the method and the path without its query."""
+    return f"{method} {path.split('?')[0]}"
 
 
 def _detail(raw: bytes) -> str:

@@ -20,7 +20,7 @@
 {%- endmacro %}
 
 {% macro raw_diff(lines, path) -%}
-<div class="diff"><div class="diff-file"><span class="mono">{{ path }}</span><span class="muted">+{{ lines|selectattr(0, "equalto", "add")|list|length }} −{{ lines|selectattr(0, "equalto", "del")|list|length }} · only sections managed by IP Manager</span></div><div class="diff-body">
+<div class="diff"><div class="diff-file"><span class="mono">{{ path }}</span><span class="muted">+{{ lines|selectattr(0, "equalto", "add")|list|length }} −{{ lines|selectattr(0, "equalto", "del")|list|length }} · only what IP Manager manages</span></div><div class="diff-body">
 {%- for kind, text in lines %}<span class="diff-line {{ kind if kind != 'hunk' else 'ctx' }}">{{ text }}</span>{% endfor -%}
 </div></div>
 {%- endmacro %}
