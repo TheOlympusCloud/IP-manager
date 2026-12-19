@@ -14,7 +14,7 @@ it does not ask the router for its address.
 | Field | What the device gets | Written as |
 |---|---|---|
 | Lease time | How long its lease lasts before it renews it. A number with `s`, `m`, `h`, `d` or `w`, or `infinite`; at least `2m`. Empty: the pool's lease time | `leasetime` on its reservation |
-| Gateway | The router address it sends traffic out through (DHCP option 3). Must be in the subnet | `3,<address>` |
+| Gateway | The router address it sends traffic out through (DHCP option 3). Must be in the subnet, or for a block (a subnet without a gateway inside another) in the network around it | `3,<address>` |
 | DNS servers | Up to 4 DNS servers, comma separated (DHCP option 6) | `6,<address>,<address>` |
 | Boot file | The file a network boot (PXE) loads, such as `pxelinux.0` or `ipxe.efi` | a boot section |
 | Boot server | The TFTP server that has the boot file (the "next server"). Empty: the router itself | a boot section |

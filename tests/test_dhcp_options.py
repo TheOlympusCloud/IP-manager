@@ -120,6 +120,22 @@ def test_subnet_defaults_are_checked_against_the_subnet():
     assert v["dhcp_lease"] == "7d"
 
 
+def test_a_block_and_its_hosts_take_the_gateway_of_the_network_around_it():
+    low = {"name": "Low", "cidr": "10.0.10.0/26"}  # a block of Servers: no gateway, so on Servers' link
+    assert val.validate_subnet({**low, "dhcp_gateway": "10.0.10.254"}, [SERVERS])[1] == []
+    routed = {**low, "gateway": "10.0.10.62", "dhcp_gateway": "10.0.10.254"}  # a network of its own
+    assert [x.message for x in val.validate_subnet(routed, [SERVERS])[1]] == [
+        "The gateway must be an address in 10.0.10.0/26, where the device is."
+    ]
+    form = {"hostname": "pxe", "subnet_id": 2, "ip": "10.0.10.30", "type": "reservation", "mac": "9c:6b:00:00:00:30"}
+    subnets = {1: {**SERVERS, **NONE}, 2: {**low, "id": 2, **NONE, "gateway": ""}}
+    # the block's edges are ordinary addresses of the network, so a router there is fine
+    assert val.validate_host({**form, "dhcp_gateway": "10.0.10.63"}, subnets, [])[1] == []
+    assert [x.message for x in val.validate_host({**form, "dhcp_gateway": "10.0.10.255"}, subnets, [])[1]] == [
+        "The gateway must be an address in 10.0.10.0/24, where the device is."
+    ]
+
+
 def test_clearing_a_subnets_boot_file_a_host_relies_on_is_refused(inv, servers):
     form = {"hostname": "pxe", "subnet_id": servers["id"], "ip": "10.0.10.30", "type": "reservation"}
     sid = servers["id"]

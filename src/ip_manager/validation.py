@@ -311,6 +311,12 @@ def inside(subnet: Mapping, subnets: Iterable[Mapping]) -> list[Mapping]:
     return [s for s in subnets if network(s) != net and network(s).subnet_of(net)]
 
 
+def link(subnet: Mapping, subnets: Iterable[Mapping]) -> Mapping:
+    """The network ``subnet``'s devices are on: itself when it has a gateway, else the smallest subnet around it
+    that has one (a block shares its network's link and broadcast), else itself."""
+    return next((s for s in [subnet, *around(subnet, subnets)] if s.get("gateway")), subnet)
+
+
 def ipv6_moves(leaving: Iterable[Mapping], subnets: list[Mapping], hosts: Iterable[Mapping]) -> list[str]:
     """Why hosts of ``leaving``, which move to their network in ``subnets`` (``subnet_of``), can't keep their IPv6
     interface ID there: IPv6 is off in it, or another host there has the same one."""
@@ -499,7 +505,7 @@ def validate_subnet(
 
     own = [h for h in hosts if subnet_id and h["subnet_id"] == subnet_id]
     p += _validate_ipv6(v, others, own)
-    dhcp, dhcp_problems = validate_dhcp(form, net)
+    dhcp, dhcp_problems = validate_dhcp(form, network(link(v, others)) if net is not None else None)
     v.update(dhcp)
     p += dhcp_problems
     if not v["dhcp_boot"]:  # a host with only a boot server would lose it without a word
@@ -706,7 +712,7 @@ def validate_host(form: Mapping, subnets: Mapping[int, Mapping], others: list[Ma
         p += _validate_host_ipv6(v, subnet, others)
 
     # Only a reservation gets its address, and so its options, from the router's DHCP.
-    dhcp, dhcp_problems = validate_dhcp(form, network(subnet) if subnet else None, subnet)
+    dhcp, dhcp_problems = validate_dhcp(form, network(link(subnet, subnets.values())) if subnet else None, subnet)
     v.update(dhcp if v["type"] == "reservation" else dict.fromkeys(DHCP_FIELDS, ""))
     p += dhcp_problems if v["type"] == "reservation" else []
 
