@@ -154,6 +154,20 @@ def test_no_fallback_from_another_subnet_or_when_turned_off(con, settings, route
     assert local == []
 
 
+def test_a_host_in_a_block_is_woken_on_the_broadcast_of_its_network(con, settings, inv, servers, local):
+    settings.set("wol.enabled", True)
+    settings.set("router.host", "")
+    low, _ = inv.save_subnet({"name": "Low", "cidr": "10.0.10.0/26"})  # no gateway: a block of Servers
+    pc, problems = inv.save_host({"hostname": "pc", "subnet_id": low["id"], "ip": "10.0.10.20", "mac": MAC})
+    assert pc, problems
+    assert wol.wake(Syncer(con, settings), pc).startswith("Sent by this server to 10.0.10.255.")  # not Low's .63
+    assert local == [(wol.magic_packet(MAC), ("10.0.10.255", 9))]
+    lab, _ = inv.save_subnet({"name": "Lab", "cidr": "10.0.10.128/26", "gateway": "10.0.10.129"})
+    pi, _ = inv.save_host({"hostname": "pi", "subnet_id": lab["id"], "ip": "10.0.10.140", "mac": "9c:6b:00:1f:a2:4f"})
+    with pytest.raises(wol.WakeError, match=r"not in Lab \(10.0.10.128/26\)"):  # a network of its own
+        wol.wake(Syncer(con, settings), pi)
+
+
 def test_a_host_without_a_mac_cannot_be_woken(con, settings, router, inv, servers, nas):
     host, _ = inv.save_host({"hostname": "printer", "subnet_id": servers["id"], "ip": "10.0.10.20"})
     with pytest.raises(wol.WakeError, match="has no MAC address"):

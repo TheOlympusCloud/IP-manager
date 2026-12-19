@@ -18,8 +18,9 @@ on every one of them, so it sends it:
 2. The router runs `etherwake -i <device> <MAC>`.
 
 When the router cannot send it (no router set, `etherwake` not installed, the router unreachable) and
-this server has an address in the host's subnet, the server broadcasts the packet there itself, to the
-subnet's broadcast address on UDP port 9. Turn this off with **Send it from this server when the router
+this server has an address in the host's network, the server broadcasts the packet there itself, to the
+network's broadcast address on UDP port 9. The network is the host's subnet, or for a host in a block
+(a subnet without a gateway inside another), the subnet around it with a gateway. Turn this off with **Send it from this server when the router
 cannot** (`wol.local: false`).
 
 The message after each wake says how the packet went out, and why the router did not send it when this

@@ -12,6 +12,7 @@ import socket
 from collections.abc import Mapping
 
 from . import audit
+from . import validation as val
 from .sync import AdapterError, Syncer
 
 PORT = 9  # the discard port, the usual one: the network card only looks at the packet's content
@@ -70,7 +71,7 @@ def _send(sy: Syncer, host: Mapping) -> str:
         failed = f"The router did not send it: {str(e).rstrip('.')}."
     if not sy.settings.get("wol.local"):
         raise WakeError(f"{failed} Sending it from this server is off.")
-    subnet = sy.inventory.subnet(host["subnet_id"])
+    subnet = val.link(sy.inventory.subnet(host["subnet_id"]), sy.inventory.subnets())
     net = ipaddress.IPv4Network(subnet["cidr"])
     src = local_address(host["ip"])
     if not src or ipaddress.IPv4Address(src) not in net:
