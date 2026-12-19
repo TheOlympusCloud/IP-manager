@@ -7,8 +7,9 @@ import pytest
 from conftest import make_config
 
 from ip_manager import db
+from ip_manager.http_client import check_url, default_url
 from ip_manager.sync import AdapterError
-from ip_manager.sync.api import RestAPI, check_url, default_url
+from ip_manager.sync.api import Refused, RestAPI
 
 AUTH = "Basic " + base64.b64encode(b"ipm:pa:ss").decode()
 
@@ -71,7 +72,7 @@ def test_requests_send_json_with_basic_auth(base):
 
 def test_errors_say_what_the_router_said(base):
     api = RestAPI(base, "ipm", "pa:ss")
-    with pytest.raises(AdapterError, match="PUT /ip/dhcp-server/lease: 400 Bad Request: failure: already have"):
+    with pytest.raises(Refused, match="PUT /ip/dhcp-server/lease: 400 Bad Request: failure: already have"):
         api.request("PUT", "/ip/dhcp-server/lease", {"address": "10.0.0.5"})
     with pytest.raises(AdapterError, match="GET /user: not allowed. Give the login the rights"):
         api.request("GET", "/user")
@@ -81,23 +82,25 @@ def test_errors_say_what_the_router_said(base):
         api.request("GET", "/moved")  # a redirect would send the password elsewhere
     with pytest.raises(AdapterError, match="refused the login"):
         RestAPI(base, "ipm", "wrong").request("GET", "/ip/dns/static")
-    with pytest.raises(AdapterError, match="Connection refused|refused"):
+    with pytest.raises(AdapterError, match="Connection refused|refused") as e:
         RestAPI("http://127.0.0.1:9/rest", "ipm", "x", timeout=2).request("GET", "/system/resource")
+    assert not isinstance(e.value, Refused), "no answer is not a refusal: the router may have done it"
 
 
 def test_addresses_and_secrets(tmp_path, monkeypatch):
-    assert check_url("https://192.168.88.1") is None and check_url("http://[fd00::1]:8080/") is None
+    assert check_url("https://192.168.88.1", "API", "x") is None
+    assert check_url("http://[fd00::1]:8080/", "API", "x") is None
     for bad in ("192.168.88.1", "ftp://x", "https://user:pw@x", "https://x/?a=1"):
-        assert check_url(bad), bad
+        assert check_url(bad, "API", "x") == "The API address must start with https:// (or http://), for example x."
     with pytest.raises(AdapterError, match="must start with https://"):
         RestAPI("router/rest", "u", "p")
-    assert default_url("fd00::1") == "https://[fd00::1]"
+    assert default_url("fd00::1") == "https://[fd00::1]" and default_url("fd00::1", "/ubus") == "https://[fd00::1]/ubus"
     config = make_config(tmp_path)
     con = db.connect(config.database)
     s = db.Settings(con, config)
     s.set("router.host", "192.0.2.1")
     monkeypatch.delenv("IPM_ROUTER_API_SECRET", raising=False)
-    with pytest.raises(AdapterError, match="router-api-secret"):
+    with pytest.raises(AdapterError, match="No password or secret for the router's API: put it in .*router-api-secret"):
         RestAPI.from_settings(s, "/rest")
     (tmp_path / "router-api-secret").write_text("from-file\n")
     api = RestAPI.from_settings(s, "/rest")

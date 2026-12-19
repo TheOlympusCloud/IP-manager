@@ -97,9 +97,10 @@ class MikroTikAdapter(ApiAdapter):
                 continue
             name = f["comment"].removeprefix(MARK + ":")
             a = {"name": f"{name}.{self.domain}", "type": "A", "address": f["address"], "comment": MARK}
-            whole = a in dns and "disabled" not in f  # a reservation without its A record shows as changed
-            if a in dns:
+            found = a in dns
+            if found:
                 dns.remove(a)
+            whole = found and "disabled" not in f  # a reservation without its A record shows as changed
             out.append(Entry("reservation", name, f["address"] if whole else "", normalize_mac(f["mac-address"]) or ""))
         for f in dns:
             if "disabled" in f:

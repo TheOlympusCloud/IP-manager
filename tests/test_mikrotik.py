@@ -116,6 +116,10 @@ def test_a_missing_or_disabled_record_shows_as_a_change_and_is_restored(ros, mt)
     assert NAS not in mt.read().entries
     apply(mt, [CAM, NAS])
     assert [r["disabled"] for r in ros.tables[DNS]] == ["false", "false"]
+    ros.tables[LEASES][0]["disabled"] = "true"
+    assert CAM not in mt.read().entries
+    apply(mt, [CAM, NAS])
+    assert [r["disabled"] for r in ros.tables[LEASES]] == ["false"]
 
 
 def test_a_failed_write_says_the_router_changed_and_the_next_apply_finishes(ros, mt):
@@ -126,6 +130,17 @@ def test_a_failed_write_says_the_router_changed_and_the_next_apply_finishes(ros,
     ros.fail_on = None
     apply(mt, [CAM, NAS])
     assert mt.read().entries == sorted([CAM, NAS])
+
+
+def test_a_refused_first_call_changed_nothing_but_a_timeout_may_have(ros, mt):
+    ros.fail_on = ("PUT", DNS)
+    with pytest.raises(AdapterError, match="failed after 0 of 1 records: .*fake\\.$") as e:
+        apply(mt, [NAS])
+    assert not e.value.changed and ros.tables[DNS] == []
+    ros.fail_with = AdapterError  # what RestAPI raises when the router does not answer
+    with pytest.raises(AdapterError, match="Apply again to finish, or restore the backup") as e:
+        apply(mt, [NAS])
+    assert e.value.changed
 
 
 def test_the_router_is_read_back_after_an_apply(ros, mt):

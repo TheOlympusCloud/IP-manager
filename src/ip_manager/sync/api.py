@@ -11,13 +11,10 @@ from __future__ import annotations
 
 import base64
 import json
-import os
 import ssl
 import urllib.error
-import urllib.parse
 import urllib.request
 from collections.abc import Mapping
-from pathlib import Path
 from typing import Any
 
 from .. import http_client
@@ -26,60 +23,46 @@ from . import AdapterError, Entry, RouterAdapter, RouterState
 
 Record = tuple[str, dict[str, str]]  # (where the router keeps it, its fields as the API takes them)
 MARK = "ipm"  # in the comment or description of every record IP Manager writes
-SECRET_ENV = "IPM_ROUTER_API_SECRET"  # noqa: S105  the variable's name, not a secret
+EXAMPLE = "https://192.168.88.1"
 
 
-def check_url(url: str) -> str | None:
-    """Why ``url`` cannot be the router's API address, or None."""
-    p = urllib.parse.urlsplit(url)
-    if p.scheme not in ("https", "http") or not p.hostname or p.username or p.password or p.query:
-        return "The API address must start with https:// (or http://), for example https://192.168.88.1."
-    return None
+class Refused(AdapterError):
+    """The router answered and turned the request down, so the request changed nothing."""
 
 
-def default_url(host: str) -> str:
-    return f"https://[{host}]" if ":" in host else f"https://{host}"
-
-
-def secret(s: Settings, env: Mapping[str, str] | None = None) -> str:
-    """The API password or secret: IPM_ROUTER_API_SECRET, else the file in router.api_secret_file."""
-    env = os.environ if env is None else env
-    if env.get(SECRET_ENV):
-        return env[SECRET_ENV]
-    path = Path(s.get("router.api_secret_file") or Path(s.get("data_dir")) / "router-api-secret")
+def secret(s: Settings, key: str, default_name: str, env_name: str, what: str, env=None) -> str:
+    """A router login's password, as ``Config.secret`` reads it. Raises AdapterError when there is none."""
     try:
-        return path.read_text().strip()
+        value, path = s.config.secret(key, default_name, env_name, env)
     except OSError as e:
-        raise AdapterError(
-            f"No secret for the router's API: put it in {path} (readable by the service only) or set {SECRET_ENV}."
-        ) from e
+        raise AdapterError(f"Cannot read {e.filename}: {e.strerror}") from e
+    if not value:
+        raise AdapterError(f"No {what}: put it in {path} (readable by the service only) or set {env_name}.")
+    return value
 
 
 class RestAPI:
     """JSON over HTTP(S) with basic auth. ``base`` is the address plus the API's path (/rest, /api)."""
 
-    def __init__(self, base: str, user: str, password: str, verify=True, ca_file="", timeout=10):
-        problem = check_url(base)
+    def __init__(self, base: str, user: str, password: str, verify: bool = True, ca_file: str = "", timeout: int = 10):
+        problem = http_client.check_url(base, "API", EXAMPLE)
         if problem:
             raise AdapterError(problem)
         self.base, self.timeout = base.rstrip("/"), timeout
         self.auth = "Basic " + base64.b64encode(f"{user}:{password}".encode()).decode()
         try:
-            ctx = ssl.create_default_context(cafile=ca_file or None)
+            self.opener = http_client.opener(http_client.tls_context(verify, ca_file))
         except (OSError, ssl.SSLError) as e:
             raise AdapterError(f"Cannot read the CA file {ca_file}: {e}") from e
-        if not verify:
-            ctx.check_hostname = False
-            ctx.verify_mode = ssl.CERT_NONE
-        self.opener = http_client.opener(ctx)  # a redirect would send the password elsewhere: fail instead
 
     @classmethod
     def from_settings(cls, s: Settings, path: str, env: Mapping[str, str] | None = None) -> RestAPI:
-        url = s.get("router.api_url") or default_url(s.get("router.host"))
+        url = s.get("router.api_url") or http_client.default_url(s.get("router.host"))
+        what = "password or secret for the router's API"
         return cls(
             url.rstrip("/") + path,
             s.get("router.api_user"),
-            secret(s, env),
+            secret(s, "router.api_secret_file", "router-api-secret", "IPM_ROUTER_API_SECRET", what, env),
             s.get("router.api_verify_tls"),
             s.get("router.api_ca_file"),
             int(s.get("router.timeout")),
@@ -99,10 +82,10 @@ class RestAPI:
                 raw = r.read()
         except urllib.error.HTTPError as e:
             if e.code == 401:
-                raise AdapterError(f"{what}: the router refused the login. Check the API user and secret.") from e
+                raise Refused(f"{what}: the router refused the login. Check the API user and secret.") from e
             if e.code == 403:
-                raise AdapterError(f"{what}: not allowed. Give the login the rights in docs/adapters.md.") from e
-            raise AdapterError(f"{what}: {e.code} {e.reason}{_detail(e.read())}") from e
+                raise Refused(f"{what}: not allowed. Give the login the rights in docs/adapters.md.") from e
+            raise Refused(f"{what}: {e.code} {e.reason}{_detail(e.read())}") from e
         except OSError as e:  # URLError, timeouts, TLS failures
             raise AdapterError(f"{what}: {getattr(e, 'reason', None) or e}") from e
         try:
@@ -186,11 +169,10 @@ class ApiAdapter(RouterAdapter):
                 self._add(r)
                 done += 1
         except AdapterError as e:
-            raise AdapterError(
-                f"Writing the changes failed after {done} of {len(deletes) + len(adds)} records: {e}. "
-                "Apply again to finish, or restore the backup.",
-                changed=True,
-            ) from e
+            changed = done > 0 or not isinstance(e, Refused)  # a call that timed out may still have been done
+            hint = " Apply again to finish, or restore the backup." if changed else ""
+            n = len(deletes) + len(adds)
+            raise AdapterError(f"Writing the changes failed after {done} of {n} records: {e}.{hint}", changed) from e
         steps = [f"Deleted {len(deletes)} and added {len(adds)} records"]
         try:
             steps += self._commit()

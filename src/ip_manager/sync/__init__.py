@@ -193,7 +193,7 @@ def _opnsense(settings: Settings) -> RouterAdapter:
 
     dhcp = settings.get("router.opnsense_dhcp")
     if dhcp not in BACKENDS:
-        raise AdapterError(f"Unknown OPNsense DHCP server {dhcp!r}: use dnsmasq or kea")
+        raise AdapterError(f"Unknown OPNsense DHCP server {dhcp!r}: use {' or '.join(BACKENDS)}")
     return OPNsenseAdapter(RestAPI.from_settings(settings, "/api"), settings.get("domain"), dhcp)
 
 

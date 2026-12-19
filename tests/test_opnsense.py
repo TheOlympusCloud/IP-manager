@@ -89,7 +89,7 @@ def test_kea_needs_a_subnet_for_the_reservation(opn):
     a = adapter(opn, "kea")
     with pytest.raises(AdapterError, match="No Kea subnet holds 10.0.10.11") as e:
         apply(a, [CAM])
-    assert e.value.changed
+    assert not e.value.changed and opn.writes() == [], "nothing was sent"
 
 
 def test_dry_run_sends_nothing(opn):
@@ -102,8 +102,9 @@ def test_dry_run_sends_nothing(opn):
 def test_a_refused_entry_names_the_reason(opn):
     a = adapter(opn, "dnsmasq")
     opn.refuse = "Please specify a valid IP address."
-    with pytest.raises(AdapterError, match="refused the host nas: .*valid IP address"):
+    with pytest.raises(AdapterError, match="refused the host nas: .*valid IP address") as e:
         apply(a, [NAS])
+    assert not e.value.changed
 
 
 def test_foreign_entries_and_clashes(opn):

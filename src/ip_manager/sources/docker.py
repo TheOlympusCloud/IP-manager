@@ -18,6 +18,7 @@ import urllib.parse
 from collections.abc import Mapping
 from typing import Any
 
+from .. import http_client
 from ..db import Settings
 from . import Device, Report, Source, SourceError, secret
 
@@ -61,12 +62,9 @@ class DockerAPI:
             self._connect = lambda: _UnixConnection(p.path, timeout)
         elif p.scheme == "https":
             try:
-                ctx = ssl.create_default_context(cafile=ca_file or None)
+                ctx = http_client.tls_context(verify, ca_file)
             except (OSError, ssl.SSLError) as e:
                 raise SourceError(f"docker: cannot read the CA file {ca_file}: {e}") from e
-            if not verify:
-                ctx.check_hostname = False
-                ctx.verify_mode = ssl.CERT_NONE
             self._connect = lambda: http.client.HTTPSConnection(p.hostname, p.port, timeout=timeout, context=ctx)
         else:
             self._connect = lambda: http.client.HTTPConnection(p.hostname, p.port, timeout=timeout)

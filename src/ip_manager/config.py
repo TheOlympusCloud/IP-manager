@@ -259,6 +259,20 @@ class Config:
         """A path setting that defaults to a file inside data_dir."""
         return Path(self.get(key) or Path(self.get("data_dir")) / default_name)
 
+    def secret(self, key: str, default_name: str, env_name: str, env: dict[str, str] | None = None) -> tuple[str, Path]:
+        """A secret from the environment variable ``env_name``, else from the file the setting ``key``
+        names (default <data_dir>/<default_name>); "" when neither has one. Also returns the file's path.
+        Raises OSError when the file is there but cannot be read."""
+        env = os.environ if env is None else env
+        path = self.data_path(key, default_name)
+        value = env.get(env_name, "").strip()
+        if not value:
+            try:
+                value = path.read_text().strip()
+            except FileNotFoundError:
+                pass
+        return value, path
+
     @property
     def database(self) -> Path:
         return self.data_path("database", "ip-manager.db")

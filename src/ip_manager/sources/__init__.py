@@ -49,18 +49,12 @@ TOKEN = re.compile(r"[A-Za-z0-9._~+/=-]{8,512}")  # what an API key may hold; no
 def secret(
     settings: Settings, key: str, default_name: str, env_name: str, env: Mapping[str, str] | None = None
 ) -> tuple[str, Path]:
-    """A secret from the environment variable ``env_name``, else from the file the setting ``key``
-    names (default <data_dir>/<default_name>); "" when neither has one. Also returns the file's path."""
+    """An API key or token, as ``Config.secret`` reads it, that can go in a header."""
     env = os.environ if env is None else env
-    path = settings.config.data_path(key, default_name)
-    value = env.get(env_name, "").strip()
-    if not value:
-        try:
-            value = path.read_text().strip()
-        except FileNotFoundError:
-            pass
-        except OSError as e:
-            raise SourceError(f"Cannot read {path}: {e.strerror}") from e
+    try:
+        value, path = settings.config.secret(key, default_name, env_name, env)
+    except OSError as e:
+        raise SourceError(f"Cannot read {e.filename}: {e.strerror}") from e
     if value and not TOKEN.fullmatch(value):
         raise SourceError(f"The secret in {env_name if env.get(env_name) else path} has unexpected characters.")
     return value, path

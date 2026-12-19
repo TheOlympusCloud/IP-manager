@@ -14,6 +14,7 @@ import itertools
 import uuid
 
 from ip_manager.sync import AdapterError
+from ip_manager.sync.api import Refused
 
 LEASES, DNS, ARP = "/ip/dhcp-server/lease", "/ip/dns/static", "/ip/arp"
 
@@ -25,6 +26,7 @@ class FakeRouterOS:
         self.hide_type_a = hide_type_a  # RouterOS before 7.16 left out type=A
         self.calls: list[tuple[str, str]] = []
         self.fail_on: tuple[str, str] | None = None  # (method, path) that fails
+        self.fail_with: type[AdapterError] = Refused  # how: the router says no, or AdapterError for a timeout
         self.drop_writes = False  # answer a PUT as if it worked, keep nothing
         self._ids = itertools.count(1)
 
@@ -41,7 +43,7 @@ class FakeRouterOS:
     def request(self, method: str, path: str, body=None):
         self.calls.append((method, path))
         if self.fail_on == (method, path):
-            raise AdapterError(f"{method} {path}: 400 Bad Request: failure: fake")
+            raise self.fail_with(f"{method} {path}: 400 Bad Request: failure: fake")
         if method == "GET" and path == "/system/resource":
             return copy.deepcopy(self.resource)
         if method == "GET" and path in self.tables:
@@ -62,20 +64,18 @@ class FakeRouterOS:
                 if r[".id"] == rid:
                     self.tables[table].remove(r)
                     return None
-            raise AdapterError(f"DELETE {path}: 404 Not Found")
+            raise Refused(f"DELETE {path}: 404 Not Found")
         raise AdapterError(f"{method} {path}: 400 Bad Request: no such command")
 
     def _check(self, path: str, body: dict) -> None:
         if not all(isinstance(v, str) for v in body.values()):
-            raise AdapterError(f"PUT {path}: 400 Bad Request: values must be strings")
+            raise Refused(f"PUT {path}: 400 Bad Request: values must be strings")
         if path == LEASES:
             for r in self.tables[LEASES]:
                 if r.get("dynamic") == "false" and r.get("mac-address", "").upper() == body["mac-address"].upper():
-                    raise AdapterError(
-                        f"PUT {path}: 400 Bad Request: failure: already have static lease for this client"
-                    )
+                    raise Refused(f"PUT {path}: 400 Bad Request: failure: already have static lease for this client")
         if path == DNS and body.get("type") == "CNAME" and not body.get("cname"):
-            raise AdapterError(f"PUT {path}: 400 Bad Request: missing cname")
+            raise Refused(f"PUT {path}: 400 Bad Request: missing cname")
 
 
 # OPNsense: (search path, add path, delete path prefix, the key fields are posted under), by table
@@ -157,6 +157,5 @@ class FakeOPNsense:
             for f in self.tables["dnsmasq"].values():
                 if f.get("hwaddr") and f.get("ip", "").split(",")[0] == fields["ip"].split(",")[0]:
                     return {"result": "failed", "validations": {"host.ip": "IP address already in use"}}
-        if table == "dnsmasq" and fields.get("hwaddr"):
-            fields = {**fields, "hwaddr": fields["hwaddr"].upper()}  # stored as typed; check case does not matter
+            fields = {**fields, "hwaddr": fields["hwaddr"].upper()}  # stored upper-case: the adapter must not mind
         return {"result": "saved", "uuid": self.add(table, **fields)}

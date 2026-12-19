@@ -44,13 +44,9 @@ class ProxmoxAPI:
         self.auth = f"PVEAPIToken={token_id}={secret}"
         self.timeout = timeout
         try:
-            ctx = ssl.create_default_context(cafile=ca_file or None)
+            self.opener = http_client.opener(http_client.tls_context(verify, ca_file))
         except (OSError, ssl.SSLError) as e:
             raise SourceError(f"proxmox: cannot read the CA file {ca_file}: {e}") from e
-        if not verify:
-            ctx.check_hostname = False
-            ctx.verify_mode = ssl.CERT_NONE
-        self.opener = http_client.opener(ctx)
 
     def get(self, path: str) -> Any:
         """GET /api2/json<path> and return its ``data``. Raises SourceError."""

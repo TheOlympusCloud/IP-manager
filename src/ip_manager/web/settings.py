@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 
 from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
 
-from .. import auth, backup, db, export, labels, notify, sources, tokens, uptime
+from .. import auth, backup, db, export, http_client, labels, notify, sources, tokens, uptime
 from .. import telemetry as tm
 from .. import validation as val
 from ..config import FIELDS, coerce
@@ -23,6 +23,7 @@ from ..sources.tailscale import check_tailnet
 from ..sync import ADAPTERS, AdapterError
 from ..sync import api as router_api
 from ..sync.openwrt import WAN_NAME
+from ..sync.opnsense import BACKENDS
 from ..sync.ssh import check_target
 from ..sync.ubus import check_url, default_url
 from .common import by_field, changed, con, config, ext, settings, syncer
@@ -59,7 +60,6 @@ SOURCE_KEYS = [
     *SOURCE_INTERVALS,
 ]
 TRANSPORTS = [("ssh", "SSH, as root with a key"), ("ubus", "ubus, with a limited rpcd login")]
-OPNSENSE_DHCP = [("dnsmasq", "Dnsmasq DNS & DHCP"), ("kea", "Kea DHCP, with names in Unbound")]
 DOMAIN_RE = re.compile(r"(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*")
 
 
@@ -125,10 +125,9 @@ def render(channel_form: dict | None = None, problems=(), status: int = 200):
         ubus_default=default_url(s.get("router.host") or "192.168.1.1"),
         ubus_url=s.get("router.ubus_url") or default_url(s.get("router.host")),
         ubus_password_path=s.get("router.ubus_password_file") or str(Path(s.get("data_dir")) / "ubus-password"),
-        opnsense_dhcp=OPNSENSE_DHCP,
-        opnsense_dhcp_label=dict(OPNSENSE_DHCP).get(s.get("router.opnsense_dhcp"), s.get("router.opnsense_dhcp")),
-        api_default=router_api.default_url(s.get("router.host") or "192.168.1.1"),
-        api_url=s.get("router.api_url") or router_api.default_url(s.get("router.host")),
+        opnsense_dhcp=BACKENDS,
+        api_default=http_client.default_url(s.get("router.host") or "192.168.1.1"),
+        api_url=s.get("router.api_url") or http_client.default_url(s.get("router.host")),
         api_secret_path=config().data_path("router.api_secret_file", "router-api-secret"),
         config_source=config().source,
         intervals=_intervals(s.get("telemetry.interval")),
@@ -240,12 +239,12 @@ def router():
             problem = problem or check_url(value("router.ubus_url"))
     if "router.api_user" in form:  # the same for the API fields
         keys += ["router.api_url", "router.api_user", "router.api_verify_tls", "router.opnsense_dhcp"]
-        if value("router.opnsense_dhcp") not in dict(OPNSENSE_DHCP):
+        if value("router.opnsense_dhcp") not in BACKENDS:
             problem = "DHCP server: choose dnsmasq or Kea."
         elif value("router.adapter") != "openwrt" and not value("router.api_user"):
             problem = "API user or key: enter the login made for IP Manager on the router."
         elif value("router.api_url"):
-            problem = problem or router_api.check_url(value("router.api_url"))
+            problem = problem or http_client.check_url(value("router.api_url"), "API", router_api.EXAMPLE)
     if problem:
         flash(problem, "error")
     else:

@@ -7,17 +7,15 @@ instead of root over SSH. See docs/adapters.md for the router side.
 from __future__ import annotations
 
 import json
-import os
 import ssl
 import urllib.error
-import urllib.parse
 import urllib.request
 from collections.abc import Mapping
-from pathlib import Path
 
 from .. import http_client
 from ..db import Settings
 from . import AdapterError
+from .api import secret
 
 # ubus status codes (libubus), and uhttpd's JSON-RPC errors, that callers tell apart.
 NOT_FOUND = 4
@@ -45,16 +43,16 @@ class UbusError(AdapterError):
         self.code = code
 
 
+EXAMPLE = "https://192.168.1.1/ubus"
+
+
 def check_url(url: str) -> str | None:
     """Why ``url`` cannot be the ubus address, or None."""
-    p = urllib.parse.urlsplit(url)
-    if p.scheme not in ("https", "http") or not p.hostname or p.username or p.password:
-        return "The ubus address must start with https:// (or http://), for example https://192.168.1.1/ubus."
-    return None
+    return http_client.check_url(url, "ubus", EXAMPLE)
 
 
 def default_url(host: str) -> str:
-    return f"https://[{host}]/ubus" if ":" in host else f"https://{host}/ubus"
+    return http_client.default_url(host, "/ubus")
 
 
 class UbusTransport:
@@ -64,33 +62,19 @@ class UbusTransport:
             raise AdapterError(problem)
         self.url, self.user, self.password, self.timeout = url, user, password, timeout
         try:
-            ctx = ssl.create_default_context(cafile=ca_file or None)
+            self.opener = http_client.opener(http_client.tls_context(verify, ca_file))
         except (OSError, ssl.SSLError) as e:
             raise AdapterError(f"ubus: cannot read the CA file {ca_file}: {e}") from e
-        if not verify:
-            ctx.check_hostname = False
-            ctx.verify_mode = ssl.CERT_NONE
-        self.opener = http_client.opener(ctx)  # a redirect would send the password elsewhere: fail instead
         self.session = ""
         self._id = 0
 
     @classmethod
     def from_settings(cls, s: Settings, env: Mapping[str, str] | None = None) -> UbusTransport:
-        env = os.environ if env is None else env
-        password = env.get("IPM_ROUTER_UBUS_PASSWORD", "")
-        if not password:
-            path = Path(s.get("router.ubus_password_file") or Path(s.get("data_dir")) / "ubus-password")
-            try:
-                password = path.read_text().strip()
-            except OSError as e:
-                raise AdapterError(
-                    f"No password for the router's ubus login: put it in {path} (readable by the service only) "
-                    "or set IPM_ROUTER_UBUS_PASSWORD."
-                ) from e
+        what = "password for the router's ubus login"
         return cls(
             s.get("router.ubus_url") or default_url(s.get("router.host")),
             s.get("router.ubus_user"),
-            password,
+            secret(s, "router.ubus_password_file", "ubus-password", "IPM_ROUTER_UBUS_PASSWORD", what, env),
             s.get("router.ubus_verify_tls"),
             s.get("router.ubus_ca_file"),
             int(s.get("router.timeout")),

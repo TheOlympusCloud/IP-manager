@@ -19,10 +19,11 @@ import re
 
 from ..validation import normalize_mac
 from . import AdapterError, Entry, Lease, Leases
-from .api import MARK, ApiAdapter, Record, split
+from .api import MARK, ApiAdapter, Record, Refused, split
 from .openwrt import _ipv4
 
-BACKENDS = ("dnsmasq", "kea")
+# The DHCP servers it can write to, with their names on the Settings page
+BACKENDS = {"dnsmasq": "Dnsmasq DNS & DHCP", "kea": "Kea DHCP, with names in Unbound"}
 # Where each kind of record lives: (API path, item name, the key its fields are posted under)
 TABLES = {
     "dnsmasq": ("/dnsmasq/settings", "host", "host"),
@@ -130,8 +131,6 @@ class OPNsenseAdapter(ApiAdapter):
             counts.append(f"{n} {item}{'' if n == 1 else 's'}")
         return f"OPNsense with {self.dhcp}: {' and '.join(counts)}"
 
-    # Records
-
     def records(self, entries: list[Entry]) -> list[Record]:
         return self._dnsmasq(entries) if self.dhcp == "dnsmasq" else self._kea(entries)
 
@@ -200,8 +199,6 @@ class OPNsenseAdapter(ApiAdapter):
                 out.append(Entry("dns" if f["rr"] == "A" else "dns6", fqdn, f["server"]))
         return out
 
-    # Router calls
-
     def _records(self):
         mine, foreign, raw = [], [], {}
         for table in self._tables():
@@ -235,7 +232,7 @@ class OPNsenseAdapter(ApiAdapter):
         for net, uuid in self._subnets:
             if address in net:
                 return uuid
-        raise AdapterError(f"No Kea subnet holds {ip}. Add one under Services › Kea DHCP › Kea DHCPv4 › Subnets.")
+        raise Refused(f"No Kea subnet holds {ip}. Add one under Services › Kea DHCP › Kea DHCPv4 › Subnets.")
 
     def _add(self, record: Record) -> None:
         table, fields = record
@@ -246,12 +243,12 @@ class OPNsenseAdapter(ApiAdapter):
         if not isinstance(got, dict) or got.get("result") != "saved":
             why = got.get("validations") or got if isinstance(got, dict) else got
             name = fields.get("host") or fields.get("hostname")
-            raise AdapterError(f"OPNsense refused the {item.replace('_', ' ')} {name}: {why}")
+            raise Refused(f"OPNsense refused the {item.replace('_', ' ')} {name}: {why}")
 
     def _delete(self, rid: str) -> None:
         got = self.api.request("POST", rid, {})
         if not isinstance(got, dict) or got.get("result") not in ("deleted", "not found"):
-            raise AdapterError(f"OPNsense did not delete {rid}: {got}")
+            raise Refused(f"OPNsense did not delete {rid}: {got}")
 
     def _commit(self) -> list[str]:
         steps = []
