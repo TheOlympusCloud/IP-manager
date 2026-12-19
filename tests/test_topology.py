@@ -118,6 +118,18 @@ def test_layout_gives_every_leaf_its_own_row_and_centres_parents():
     assert all(re.fullmatch(r"M[-\d. ]+C[-\d. ]+", d) for _, d in m.edges)
 
 
+def test_a_subnet_inside_another_sits_under_it():
+    low = {"id": 3, "name": "Low", "cidr": "10.0.10.0/26", "vlan": None}
+    lab = {"id": 4, "name": "Lab", "cidr": "10.0.10.0/28", "vlan": None}
+    hosts = [host(1, "nas", "10.0.10.30"), host(2, "pi", "10.0.10.5", 4), host(3, "pc", "10.0.10.20", 3)]
+    m = build(subnets=[SERVERS, low, lab, IOT], hosts=hosts, clients={}, runs_on={})
+    servers, iot = m.root.children
+    assert titles(m.root.children) == ["Servers", "IoT"] and titles(servers.children) == ["Low", "nas"]
+    low_node = servers.children[0]
+    assert titles(low_node.children) == ["Lab", "pc"] and titles(low_node.children[0].children) == ["pi"]
+    assert len(m.edges) == len(m.nodes) - 1  # still one tree
+
+
 def test_an_empty_network_is_only_the_router():
     m = build(subnets=[], hosts=[], clients={}, runs_on={})
     assert m.nodes == [m.root] and m.edges == [] and m.height == topology.H

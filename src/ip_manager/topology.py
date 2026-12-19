@@ -14,6 +14,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 from . import uptime
+from . import validation as val
 from .wifi import groups
 
 W, H = 200, 38  # node size, px
@@ -92,7 +93,9 @@ def build(
             h["source_ref"] in runs_on,
         )
     subnet_of = {s["id"]: Node("subnet", s["name"], _subnet_sub(s), s["id"]) for s in subnets}
-    root.children = list(subnet_of.values())
+    for s in subnets:  # a subnet inside another sits under the smallest one around it
+        up = val.around(s, subnets)
+        (subnet_of[up[0]["id"]] if up else root).children.append(subnet_of[s["id"]])
     # A Proxmox node is the host with its name. Guests go under it only when it is in their subnet and is
     # not a guest itself (nested virtualisation), so the tree cannot loop; otherwise a line joins them.
     by_name = {h["hostname"]: h for h in hosts}

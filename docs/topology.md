@@ -4,7 +4,7 @@ The **Map** page (the Map button on the Overview and on Subnets, or `/map`) draw
 from left to right:
 
 - the router, named and addressed as under Settings › Router;
-- its subnets, with their VLAN and CIDR;
+- its subnets, with their VLAN and CIDR, a subnet inside another under the smallest one around it;
 - the hosts in each subnet, by IP address;
 - the Proxmox guests under their node, when the node is a host in the same subnet;
 - the router's Wi-Fi access points, one per network and band, with a dashed line to each host on them;
