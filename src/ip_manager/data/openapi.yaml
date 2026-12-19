@@ -401,6 +401,8 @@ paths:
       tags: [Sync]
       summary: Changes since the last apply, without contacting the router
       x-scope: read
+      parameters:
+        - {$ref: "#/components/parameters/target"}
       responses:
         "200":
           description: The changes
@@ -415,6 +417,8 @@ paths:
       tags: [Sync]
       summary: Compare the inventory with the router
       x-scope: sync
+      parameters:
+        - {$ref: "#/components/parameters/target"}
       responses:
         "200":
           description: What an apply would change
@@ -431,6 +435,8 @@ paths:
       tags: [Sync]
       summary: Check the change on the router without applying it
       x-scope: sync
+      parameters:
+        - {$ref: "#/components/parameters/target"}
       requestBody:
         content:
           application/json:
@@ -448,6 +454,8 @@ paths:
       summary: Apply the inventory to the router
       description: The router config is backed up first, and dnsmasq reloads only when something changed.
       x-scope: sync
+      parameters:
+        - {$ref: "#/components/parameters/target"}
       requestBody:
         content:
           application/json:
@@ -522,6 +530,11 @@ components:
       name: range
       in: query
       schema: {type: string, enum: [1h, 24h, 7d, 30d, 1y], default: 24h}
+    target:
+      name: target
+      in: query
+      description: The router, or the DNS server (Pi-hole, AdGuard Home) that holds the DNS names; see docs/dns-servers.md
+      schema: {type: string, enum: [router, dns], default: router}
   responses:
     BadRequest:
       description: Not a JSON object, or a field that does not exist
@@ -783,7 +796,8 @@ components:
           type: object
           properties:
             id: {type: integer}
-            router: {type: string}
+            target: {type: string, enum: [router, dns]}
+            router: {type: string, description: The router's or DNS server's name}
             kind: {type: string, enum: [apply, dry_run]}
             result: {type: string, enum: [applied, no_changes, dry_run, failed]}
             actor: {type: string}

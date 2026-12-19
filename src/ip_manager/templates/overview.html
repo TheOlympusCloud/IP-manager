@@ -20,7 +20,8 @@
 {% if rows %}
 <div class="facts">
   <a class="fact" href="{{ url_for('sync.page') }}">
-    <div class="fact-label"><i class="dot dot-{{ pill.kind }}"></i>Router sync</div>
+    {% set kind = "off" if not router else "error" if last and last.result == "failed" else "pending" if pending else "ok" %}
+    <div class="fact-label"><i class="dot dot-{{ kind }}"></i>Router sync</div>
     <div class="fact-value">{% if not router %}No router{% elif last and last.result == "failed" %}Apply failed{% elif pending %}{{ pending }} change{{ "s" if pending != 1 }} to apply{% else %}In sync{% endif %}</div>
     <div class="fact-note">{% if not router %}Connect one in Settings{% elif last and last.result == "failed" %}Tried {{ last.started_at|ago }}{% elif last_ok %}Last applied {{ last_ok.started_at|ago }}{% else %}Never applied{% endif %}</div></a>
   <a class="fact" href="{{ url_for('inbox.page') }}">

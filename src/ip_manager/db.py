@@ -226,6 +226,8 @@ MIGRATIONS = [
     ALTER TABLE hosts ADD COLUMN dhcp_server TEXT NOT NULL DEFAULT '';
     ALTER TABLE hosts ADD COLUMN dhcp_options TEXT NOT NULL DEFAULT '';
     """,
+    # Which sync a run was: the router's, or the DNS server's (Pi-hole, AdGuard Home; see docs/dns-servers.md).
+    "ALTER TABLE sync_runs ADD COLUMN target TEXT NOT NULL DEFAULT 'router' CHECK (target IN ('router', 'dns'));",
 ]
 
 

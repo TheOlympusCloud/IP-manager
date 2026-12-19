@@ -8,12 +8,16 @@ Sources register in ``SOURCES``; see docs/import-sources.md.
 
 from __future__ import annotations
 
+import ipaddress
 import os
 import re
+import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 
+from .. import validation as val
 from ..db import Settings
 from ..sync import AdapterError, Lease, RouterAdapter, Station, make_adapter
 
@@ -37,6 +41,7 @@ class Report:
     wifi: list[Station] | None = None  # the router's Wi-Fi clients now, when read
     wifi_error: str = ""  # why reading them failed
     runs_on: dict[str, str] | None = None  # the machine each device runs on, by ref: a Proxmox guest's node
+    seen_ips: dict[str, str] = field(default_factory=dict)  # IPv4 address: when it was last heard from (ISO)
 
 
 class SourceError(Exception):
@@ -129,6 +134,54 @@ class WireGuardPeers(Source):
         )
 
 
+class DnsQueryLog(Source):
+    """The DNS server's query log: when each client last asked for a name, for "last seen", and the
+    clients that no host and no other source has, with the name the server knows them by."""
+
+    def __init__(self, adapter, since: float, settings: Settings, label: str):
+        self.adapter, self.since, self.settings, self.label = adapter, since, settings, label
+
+    def scan(self) -> Report:
+        try:
+            got = self.adapter.queries(self.since)
+        except AdapterError as e:
+            raise SourceError(str(e)) from e
+        latest: dict[str, tuple[float, str]] = {}
+        for q in got:
+            if ":" not in q.ip:  # hosts have one IPv4 address; an IPv6 client is not matched to them
+                at, name = latest.get(q.ip, (0.0, ""))
+                latest[q.ip] = (max(at, q.at), name or q.name)
+        con = self.settings.con
+        known = {
+            r[0]
+            for r in con.execute(
+                "SELECT ip FROM hosts UNION SELECT ip FROM discoveries WHERE source != 'dnslog' AND ip != ''"
+            )
+        }
+        nets = [val.network(s) for s in con.execute("SELECT cidr FROM subnets")]
+        devices = []
+        for ip, (_, name) in latest.items():
+            try:
+                addr = ipaddress.IPv4Address(ip)
+            except ValueError:
+                continue
+            if ip in known or not any(addr in n for n in nets):
+                continue
+            short = "" if name == ip else name.split(".")[0]  # Pi-hole names a client its rDNS name, or none
+            devices.append(Device(ip, ip=ip, name=short, label=f"Asks {self.label} for names"))
+        seen = {ip: datetime.fromtimestamp(at, UTC).isoformat(timespec="seconds") for ip, (at, _) in latest.items()}
+        return Report(devices, seen_ips=seen)
+
+
+def _dnslog(settings: Settings, adapter: RouterAdapter | None) -> Source:
+    from ..sync.dns import make_dns_adapter, server_name
+
+    # Back as far as the interval (or the offline time, when scanned on demand), plus a minute of overlap.
+    minutes = settings.get("dns.interval") or settings.get("offline_after")
+    since = time.time() - 60 * (minutes + 1)
+    return DnsQueryLog(make_dns_adapter(settings), since, settings, server_name(settings))
+
+
 def _proxmox(settings: Settings, adapter: RouterAdapter | None) -> Source:
     from .proxmox import ProxmoxSource
 
@@ -175,4 +228,11 @@ SOURCES: dict[str, Kind] = {
         tracks_removal=True,
     ),
     "discovery": Kind("mDNS and SSDP", lambda s: bool(s.get("discovery.enabled")), _discovery, "discovery.interval"),
+    "dnslog": Kind(
+        "DNS query log",
+        lambda s: bool(s.get("dns.querylog") and s.get("dns.url")),
+        _dnslog,
+        "dns.interval",
+        reports_seen=True,
+    ),
 }

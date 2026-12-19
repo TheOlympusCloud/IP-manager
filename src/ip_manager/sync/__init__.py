@@ -310,14 +310,21 @@ def diff(current: list[Entry], desired: list[Entry]) -> list[Change]:
     return out
 
 
-def conflicts(foreign: list[tuple[str, Entry]], desired: list[Entry]) -> list[tuple[str, Entry, Entry]]:
+def conflicts(
+    foreign: list[tuple[str, Entry]], desired: list[Entry], full_names: bool = False
+) -> list[tuple[str, Entry, Entry]]:
     """Foreign router entries that claim a hostname or alias a managed entry needs, or a foreign
     reservation that hands out a managed IP or matches a managed MAC. A foreign DNS
-    record that only shares an IP is an alias, not a clash."""
+    record that only shares an IP is an alias, not a clash. A router answers a hostname under any
+    domain, so names clash by their first label; with ``full_names`` (a DNS server) only whole names do."""
+
+    def key(name: str) -> str:
+        return name.lower() if full_names else name.split(".")[0].lower()
+
     out = []
     for rid, f in foreign:
         for d in desired:
-            same_name = f.name.split(".")[0].lower() == d.name.split(".")[0].lower()
+            same_name = key(f.name) == key(d.name)
             if same_name or (f.kind == "reservation" and ((f.ip and f.ip == d.ip) or (f.mac and f.mac == d.mac))):
                 out.append((rid, f, d))
                 break
@@ -357,6 +364,15 @@ class Preview:
 
 
 class Syncer:
+    """Syncs the inventory to the router. ``DnsSyncer`` does the same for a DNS server; their runs share
+    the history table, told apart by ``target``."""
+
+    target = "router"
+    place = "the router"  # in messages
+    missing = "No router is connected. Add one in Settings."
+    backup_name = "dhcp"
+    full_names = False  # see conflicts
+
     def __init__(self, con, settings: Settings, adapter: RouterAdapter | None = None):
         from ..inventory import Inventory
 
@@ -391,8 +407,8 @@ class Syncer:
     def last_run(self, kinds: tuple[str, ...] = ("applied", "no_changes", "failed")) -> dict | None:
         marks = ",".join("?" * len(kinds))
         row = self.con.execute(
-            f"SELECT * FROM sync_runs WHERE result IN ({marks}) ORDER BY id DESC LIMIT 1",  # noqa: S608
-            kinds,
+            f"SELECT * FROM sync_runs WHERE target = ? AND result IN ({marks}) ORDER BY id DESC LIMIT 1",  # noqa: S608
+            (self.target, *kinds),
         ).fetchone()
         return dict(row) if row else None
 
@@ -408,7 +424,7 @@ class Syncer:
         self.refresh_prefixes()
         state = self.adapter.read()
         desired = self.desired()
-        clash = conflicts(state.foreign, desired)
+        clash = conflicts(state.foreign, desired, self.full_names)
         return Preview(
             diff(state.entries, desired),
             clash,
@@ -421,7 +437,7 @@ class Syncer:
         if not self.settings.get("domain"):
             raise AdapterError("Set the home domain in Settings first.")
         if self.adapter is None:
-            raise AdapterError("No router is connected. Add one in Settings.")
+            raise AdapterError(self.missing)
 
     def run(self, actor: str, dry_run: bool, adopt: bool = False, expect: str | None = None) -> int:
         """Dry-run or apply, record it in the history and return the run id."""
@@ -447,32 +463,32 @@ class Syncer:
             state = self.adapter.read()
             changes = diff(state.entries, desired)
             raw = raw_diff(self.adapter, state.entries, desired)
-            clash = conflicts(state.foreign, desired)
+            clash = conflicts(state.foreign, desired, self.full_names)
             if expect and expect != fingerprint(desired, clash):
                 raise AdapterError(
-                    "The inventory or the router changed since you opened this page. Review the changes again."
+                    f"The inventory or {self.place} changed since you opened this page. Review the changes again."
                 )
             if clash and not adopt:
                 names = ", ".join(sorted({f.name for _, f, _ in clash}))
                 raise AdapterError(
-                    f"The router has entries IP Manager does not manage that clash with the inventory: {names}. "
-                    "Remove them on the router, or apply with “replace clashing entries”."
+                    f"{self.place[0].upper()}{self.place[1:]} has entries IP Manager does not manage that clash with "
+                    f"the inventory: {names}. Remove them on {self.place}, or apply with “replace clashing entries”."
                 )
             remove = [rid for rid, _, _ in clash]
             changes += [Change("remove", f, None) for _, f, _ in clash]
             if not changes:
                 result = "dry_run" if dry_run else "no_changes"
-                steps.append("Nothing to change; the router was left as it is")
+                steps.append(f"Nothing to change; {self.place} was left as it is")
             else:
                 if not dry_run:
                     backup = self._save_backup(state.backup)
-                    steps.append(f"Backed up the router config to {backup}")
+                    steps.append(f"Backed up {self.place} config to {backup}")
                 steps += self.adapter.apply(state, desired, remove, dry_run)
                 result = "dry_run" if dry_run else "applied"
         except AdapterError as e:
             result, error = "failed", str(e)
             if not e.changed:
-                error += " · nothing was changed on the router"
+                error += f" · nothing was changed on {self.place}"
         run_id = self._record(started, t0, actor, dry_run, result, changes, raw, steps, desired, backup, error)
         if not dry_run:
             router = self.router_name()
@@ -496,7 +512,7 @@ class Syncer:
 
     def _save_backup(self, text: str) -> str:
         path = Path(self.settings.get("data_dir")).resolve() / "backups"
-        path /= f"dhcp-{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}.conf"
+        path /= f"{self.backup_name}-{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}.conf"
         write_private(path, text)
         return str(path)
 
@@ -508,9 +524,10 @@ class Syncer:
         router = self.router_name()
         with self.con:
             return self.con.execute(
-                "INSERT INTO sync_runs (router, kind, result, actor, started_at, duration, changes, summary, diff,"
-                " steps, entries, backup, error) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO sync_runs (target, router, kind, result, actor, started_at, duration, changes, summary,"
+                " diff, steps, entries, backup, error) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
+                    self.target,
                     router,
                     "dry_run" if dry_run else "apply",
                     result,
@@ -526,3 +543,37 @@ class Syncer:
                     error,
                 ),
             ).lastrowid
+
+
+class DnsSyncer(Syncer):
+    """Syncs the inventory's DNS names to a DNS server (Pi-hole, AdGuard Home), for networks where the
+    router hands out the addresses and another server answers the names. See docs/dns-servers.md."""
+
+    target = "dns"
+    place = "the DNS server"
+    missing = "No DNS server is set up. Add one in Settings."
+    backup_name = "dns"
+    full_names = True
+
+    @property
+    def adapter(self) -> RouterAdapter | None:
+        if self._adapter is None:
+            from .dns import make_dns_adapter
+
+            self._adapter = make_dns_adapter(self.settings)
+        return self._adapter
+
+    def router_name(self) -> str:
+        from .dns import server_name
+
+        return server_name(self.settings)
+
+    def desired(self) -> list[Entry]:
+        """The router's entries as DNS records: a reservation is an A record of its full name."""
+        domain = self.settings.get("domain")
+        subnets = {s["id"]: s for s in self.inventory.subnets()}
+        entries = desired_entries(self.inventory.hosts(), domain, subnets)
+        return sorted(Entry("dns", f"{e.name}.{domain}", e.ip) if e.kind == "reservation" else e for e in entries)
+
+    def refresh_prefixes(self) -> None:
+        """A DNS server has no IPv6 prefixes: AAAA records use the prefixes last read from the router."""

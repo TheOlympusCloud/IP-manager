@@ -1,4 +1,5 @@
-"""What the adapters for routers with an HTTP API share (MikroTik RouterOS, OPNsense).
+"""What the adapters for routers and DNS servers with an HTTP API share (MikroTik RouterOS, OPNsense,
+Pi-hole, AdGuard Home).
 
 ``RestAPI`` sends JSON with HTTP basic auth. ``ApiAdapter`` turns entries into records, the rows the
 router's API adds and deletes one call at a time. These routers have no staged changes to try and
@@ -39,12 +40,17 @@ class Refused(AdapterError):
 class RestAPI:
     """JSON over HTTP(S) with basic auth. ``base`` is the address plus the API's path (/rest, /api)."""
 
+    name = "the router"  # who answers, in error messages
+    login_hint = "Check the API user and secret."
+    rights_hint = "Give the login the rights in docs/adapters.md."
+
     def __init__(self, base: str, user: str, password: str, verify: bool = True, ca_file: str = "", timeout: int = 10):
         problem = http_client.check_url(base, "API", EXAMPLE)
         if problem:
             raise AdapterError(problem)
         self.base, self.timeout = base.rstrip("/"), timeout
         self.auth = "Basic " + base64.b64encode(f"{user}:{password}".encode()).decode()
+        self.headers = {"Authorization": self.auth}
         try:
             self.opener = http_client.opener(http_client.tls_context(verify, ca_file))
         except (OSError, ssl.SSLError) as e:
@@ -63,9 +69,9 @@ class RestAPI:
             int(s.get("router.timeout")),
         )
 
-    def request(self, method: str, path: str, body: Any = None) -> Any:
-        """Send ``body`` as JSON to ``path`` and return the decoded answer (None when empty). Raises AdapterError."""
-        headers = {"Authorization": self.auth, "Accept": "application/json"}
+    def send(self, method: str, path: str, body: Any = None) -> bytes:
+        """Send ``body`` as JSON to ``path`` and return the answer as it came. Raises AdapterError."""
+        headers = {**self.headers, "Accept": "application/json"}
         data = None
         if body is not None:
             data, headers["Content-Type"] = json.dumps(body).encode(), "application/json"
@@ -74,29 +80,39 @@ class RestAPI:
         what = f"{method} {path.split('?')[0]}"
         try:
             with self.opener.open(req, timeout=self.timeout) as r:
-                raw = r.read()
+                return r.read()
         except urllib.error.HTTPError as e:
             if e.code == 401:
-                raise Refused(f"{what}: the router refused the login. Check the API user and secret.", 401) from e
+                raise Refused(f"{what}: {self.name} refused the login. {self.login_hint}", 401) from e
             if e.code == 403:
-                raise Refused(f"{what}: not allowed. Give the login the rights in docs/adapters.md.", 403) from e
+                raise Refused(f"{what}: not allowed. {self.rights_hint}", 403) from e
             message = f"{what}: {e.code} {e.reason}{_detail(e.read())}"
             raise (Refused(message, e.code) if 400 <= e.code < 500 else AdapterError(message)) from e
         except OSError as e:  # URLError, timeouts, TLS failures
             raise AdapterError(f"{what}: {getattr(e, 'reason', None) or e}") from e
+
+    def request(self, method: str, path: str, body: Any = None) -> Any:
+        """``send``, and return the decoded JSON answer (None when empty). Raises AdapterError."""
+        raw = self.send(method, path, body)
         try:
             return json.loads(raw) if raw.strip() else None
         except ValueError as e:
-            raise AdapterError(f"{what}: the router did not answer with JSON. Is {self.base} its API address?") from e
+            what = f"{method} {path.split('?')[0]}"
+            raise AdapterError(f"{what}: {self.name} did not answer with JSON. Is {self.base} its API address?") from e
 
 
 def _detail(raw: bytes) -> str:
-    """What the router said about a refused request: RouterOS's detail or message, OPNsense's message."""
+    """What the server said about a refused request: RouterOS's detail or message, OPNsense's message,
+    Pi-hole's error message, or AdGuard Home's line of plain text."""
     try:
         doc = json.loads(raw)
     except ValueError:
-        return ""
-    msg = (doc.get("detail") or doc.get("message")) if isinstance(doc, dict) else ""
+        text = raw.decode(errors="replace").strip()
+        return f": {text[:300]}" if text and not text.startswith("<") else ""  # not an HTML error page
+    msg = ""
+    if isinstance(doc, dict):
+        error = doc.get("error")
+        msg = doc.get("detail") or doc.get("message") or (error.get("message") if isinstance(error, dict) else "")
     return f": {str(msg)[:300]}" if msg else ""
 
 
@@ -110,6 +126,8 @@ class ApiAdapter(RouterAdapter):
     """A router whose API adds and deletes one record per call. ``records`` turns entries into records
     and ``entries`` turns them back; ``_records`` reads the router: the records IP Manager wrote (each
     with its router id) in the same form, the foreign entries and the raw copy for the backup."""
+
+    place = "the router"  # in the steps and errors of an apply
 
     def __init__(self, api, domain: str):
         self.api, self.domain = api, domain
@@ -175,6 +193,6 @@ class ApiAdapter(RouterAdapter):
         except AdapterError as e:
             raise AdapterError(f"The records were written but applying them failed: {e}", changed=True) from e
         if self.read().entries != sorted(desired):
-            raise AdapterError("After the apply, the router's entries do not match the inventory", changed=True)
-        steps.append("Checked the router matches the inventory")
+            raise AdapterError(f"After the apply, {self.place}'s entries do not match the inventory", changed=True)
+        steps.append(f"Checked {self.place} matches the inventory")
         return steps

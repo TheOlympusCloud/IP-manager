@@ -9,7 +9,7 @@
 <main class="page">
 <div class="page-head"><div><h1>Settings</h1><p>Everything here can also be set in the config file{% if config_source %} (<span class="mono">{{ config_source }}</span>){% endif %} or the environment. Values set there are locked here.</p></div></div>
 <div class="settings">
-<nav class="settings-nav" aria-label="Settings sections"><a href="#general" aria-current="true">General</a><a href="#routers">Router</a><a href="#wol">Wake-on-LAN</a><a href="#labels">Labels</a><a href="#import">Import sources</a><a href="#telemetry">Telemetry</a><a href="#uptime">Uptime checks</a><a href="#notifications">Notifications</a><a href="#git">Git export</a><a href="#backup">Backup</a><a href="#audit">Audit log</a><a href="#api">API tokens</a><a href="#users">Users &amp; sign-in</a></nav>
+<nav class="settings-nav" aria-label="Settings sections"><a href="#general" aria-current="true">General</a><a href="#routers">Router</a><a href="#dns">DNS server</a><a href="#wol">Wake-on-LAN</a><a href="#labels">Labels</a><a href="#import">Import sources</a><a href="#telemetry">Telemetry</a><a href="#uptime">Uptime checks</a><a href="#notifications">Notifications</a><a href="#git">Git export</a><a href="#backup">Backup</a><a href="#audit">Audit log</a><a href="#api">API tokens</a><a href="#users">Users &amp; sign-in</a></nav>
 <div>
 
 <section class="settings-section" id="general"><header><h2>General</h2><p>The home domain is appended to every hostname to build its DNS name. Use the same domain as the router's local domain.</p></header>
@@ -57,6 +57,35 @@
     <div class="field" data-for-adapter="opnsense mikrotik"><span class="label">API password or secret <span class="locked">{{ icon('lock', 'icon-sm') }}file or environment only</span></span><input class="input mono" value="{{ api_secret_path }}" readonly aria-label="API secret file"><span class="hint">Or <span class="mono">IPM_ROUTER_API_SECRET</span> in the service environment.</span></div>
     <div class="field" data-for-adapter="opnsense mikrotik"><div class="row"><input class="switch" type="checkbox" id="r12" name="router.api_verify_tls" value="1"{% if s.get('router.api_verify_tls') %} checked{% endif %}{{ dis('router.api_verify_tls') }}><label for="r12" class="label">Check the router's TLS certificate{{ lock('router.api_verify_tls') }}</label></div>
       <span class="hint">A router's own self-signed certificate does not pass. Give it a certificate for its name and its CA in <span class="mono">router.api_ca_file</span>, or turn this off on a LAN you trust.</span></div>
+  </div>
+  {% if can_edit %}<div><button class="btn btn-primary" type="submit">Save</button></div>{% endif %}
+  </form>
+</section>
+
+<section class="settings-section" id="dns"><header><h2>DNS server</h2><p>Optional. When Pi-hole or AdGuard Home answers your network's DNS while the router hands out the addresses, IP Manager writes every host's DNS name there too, from the Sync page. It changes only the records it wrote; see the DNS servers docs.</p></header>
+  {% if s.get('dns.url') %}
+  <div class="panel"><div class="conn"><div>
+    <div class="conn-title">{{ dns_name }}
+      {% if dns_status %}<span class="badge-soft badge badge-{{ 'ok' if dns_status.ok else 'danger' }}">{{ "Connected" if dns_status.ok else "Unreachable" }}</span>{% else %}<span class="badge-soft badge badge-neutral">Not tested</span>{% endif %}</div>
+    <div class="inbox-meta"><span>{{ dns_adapters[s.get('dns.adapter')][0] if s.get('dns.adapter') in dns_adapters else s.get('dns.adapter') }}</span><span class="mono">{{ s.get('dns.url') }}</span>{% if s.get('dns.adapter') == 'adguard' %}<span>User <span class="mono">{{ s.get('dns.user') }}</span></span>{% endif %}{% if dns_status %}<span>{% if dns_status.ok %}{{ dns_status.message }} · {% endif %}checked {{ dns_status.at|ago }}</span>{% endif %}</div>
+    {% if dns_status and not dns_status.ok %}<div class="error-text" style="margin-top:6px">{{ icon('alert', 'icon-sm') }}<span class="mono">{{ dns_status.message }}</span></div>{% endif %}
+  </div>
+  {% if can_edit %}<form method="post" action="{{ url_for('settings.dns_test') }}">{{ csrf() }}<button class="btn btn-sm" type="submit">{{ "Test again" if dns_status else "Test" }}</button></form>{% endif %}
+  </div></div>
+  {% endif %}
+  <form method="post" action="{{ url_for('settings.dns') }}" class="stack">{{ csrf() }}
+  <div class="form-grid">
+    <div class="field"><label for="n0">Type{{ lock('dns.adapter') }}</label><select class="select" id="n0" name="dns.adapter" data-dns-adapter{{ dis('dns.adapter') }}>{% for k, (label, _) in dns_adapters.items() %}<option value="{{ k }}"{% if s.get('dns.adapter') == k %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+      {% if s.locked('dns.adapter') %}<input type="hidden" name="dns.adapter" value="{{ s.get('dns.adapter') }}">{% endif %}</div>
+    <div class="field"><label for="n1">Name{{ lock('dns.name') }} <span class="opt">optional</span></label><input class="input" id="n1" name="dns.name" value="{{ s.get('dns.name') }}" placeholder="{{ dns_name }}"{{ ro('dns.name') }}></div>
+    <div class="field"><label for="n2">Address{{ lock('dns.url') }}</label><input class="input mono" id="n2" name="dns.url" value="{{ s.get('dns.url') }}" placeholder="{{ dns_example }}"{{ ro('dns.url') }}><span class="hint">Its web interface's address. Empty means none: the DNS names go to the router only.</span></div>
+    <div class="field" data-for-dns="adguard"><label for="n3">User{{ lock('dns.user') }}</label><input class="input mono" id="n3" name="dns.user" value="{{ s.get('dns.user') }}" autocomplete="off"{{ ro('dns.user') }}><span class="hint">A user from AdGuard Home's config file.</span></div>
+    <div class="field"><span class="label">Password <span class="locked">{{ icon('lock', 'icon-sm') }}file or environment only</span></span><input class="input mono" value="{{ dns_secret_path }}" readonly aria-label="DNS server password file"><span class="hint">Or <span class="mono">IPM_DNS_SECRET</span> in the service environment.<span data-for-dns="pihole"> Pi-hole: an app password needs <span class="mono">webserver.api.app_sudo</span> on.</span></span></div>
+    <div class="field"><div class="row"><input class="switch" type="checkbox" id="n4" name="dns.verify_tls" value="1"{% if s.get('dns.verify_tls') %} checked{% endif %}{{ dis('dns.verify_tls') }}><label for="n4" class="label">Check the TLS certificate{{ lock('dns.verify_tls') }}</label></div>
+      <span class="hint">For https:// addresses. A private CA goes in <span class="mono">dns.ca_file</span>.</span></div>
+    <div class="field"><div class="row"><input class="switch" type="checkbox" id="n5" name="dns.querylog" value="1"{% if s.get('dns.querylog') %} checked{% endif %}{{ dis('dns.querylog') }}><label for="n5" class="label">Read the query log{{ lock('dns.querylog') }}</label></div>
+      <span class="hint">For “last seen”, and names for devices only the DNS server knows. Only clients that ask it directly count, not those that go through the router.</span></div>
+    <div class="field"><label for="n6">Scan the query log every{{ lock('dns.interval') }}</label><div class="input-group"><input class="input num" id="n6" name="dns.interval" value="{{ s.get('dns.interval') }}" inputmode="numeric"{{ ro('dns.interval') }}><span class="addon">minutes</span></div><span class="hint">0 scans only when you press Scan now.</span></div>
   </div>
   {% if can_edit %}<div><button class="btn btn-primary" type="submit">Save</button></div>{% endif %}
   </form>
@@ -121,6 +150,10 @@
       <div class="inbox-meta"><span>Names and models devices announce on this server's network segment.</span>{% if 'discovery' in set_up %}{% if listener and listener.ok %}<span>Listening</span>{% endif %}<span>{{ every(s.get('discovery.interval')) }}</span>{% endif %}</div>
       {% if 'discovery' in set_up and listener and not listener.ok %}<div class="error-text" style="margin-top:6px">{{ icon('alert', 'icon-sm') }}<span class="mono">{{ listener.error }}</span></div>{% else %}{{ scan_error('discovery') }}{% endif %}</div>
       {{ scan_now('discovery') }}</div>
+    <div class="conn"><div><div class="conn-title">DNS query log {{ scan_state('dnslog', 'Off' if s.get('dns.url') else 'Needs a DNS server') }}</div>
+      <div class="inbox-meta"><span>Clients that asked {{ dns_name }} for a name: drives “last seen”, and lists those no other source knows. Set up under <a href="#dns">DNS server</a>.</span>{% if 'dnslog' in set_up %}<span>{{ every(s.get('dns.interval')) }}</span>{% endif %}</div>
+      {{ scan_error('dnslog') }}</div>
+      {{ scan_now('dnslog') }}</div>
   </div>
   <form method="post" action="{{ url_for('settings.import_sources') }}" class="stack">{{ csrf() }}
   <div class="form-grid">

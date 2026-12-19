@@ -69,6 +69,20 @@ FIELDS: dict[str, Field] = {
     "router.api_verify_tls": Field(True, bool, ui=True, help="Check the router API's TLS certificate (https)"),
     "router.api_ca_file": Field("", str, help="CA or certificate to check the router API's TLS certificate with"),
     "router.opnsense_dhcp": Field("dnsmasq", str, ui=True, help="OPNsense DHCP server: dnsmasq, or kea with Unbound"),
+    "dns.url": Field(
+        "", str, ui=True, help="Pi-hole or AdGuard Home address for the DNS names, e.g. http://10.0.10.53; empty: none"
+    ),
+    "dns.adapter": Field("pihole", str, ui=True, help="DNS server type: pihole (v6) or adguard"),
+    "dns.name": Field("", str, ui=True, help="Label for the DNS server; default its type"),
+    "dns.user": Field("", str, ui=True, help="AdGuard Home user; Pi-hole has none"),
+    "dns.secret_file": Field(
+        "", str, help="File with the Pi-hole (app) password or the AdGuard Home password; default <data_dir>/dns-secret"
+    ),
+    "dns.verify_tls": Field(True, bool, ui=True, help="Check the DNS server's TLS certificate (https)"),
+    "dns.ca_file": Field("", str, help="CA or certificate to check the DNS server's TLS certificate with"),
+    "dns.timeout": Field(10, int, help="DNS server API request timeout in seconds"),
+    "dns.querylog": Field(False, bool, ui=True, help="Read the DNS server's query log for last seen and client names"),
+    "dns.interval": Field(5, int, ui=True, help="Minutes between query log scans; 0 scans only on demand"),
     "offline_after": Field(15, int, ui=True, help="Minutes without contact before a host shows as offline"),
     "leases.enabled": Field(True, bool, ui=True, help="Read the router's DHCP leases and neighbour table"),
     "leases.interval": Field(5, int, ui=True, help="Minutes between router lease scans; 0 scans only on demand"),

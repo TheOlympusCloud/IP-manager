@@ -167,6 +167,16 @@
     showRouter();
   }
 
+  // DNS server settings: only the fields of the chosen type
+  var dnsType = $("[data-dns-adapter]");
+  if (dnsType) {
+    var showDns = function () {
+      $$("[data-for-dns]").forEach(function (el) { el.hidden = el.dataset.forDns !== dnsType.value; });
+    };
+    dnsType.addEventListener("change", showDns);
+    showDns();
+  }
+
   // Labels: the selected hosts' labels, Print, and a PNG of a page at 300 dpi drawn from its SVG
   $$("[data-labels]").forEach(function (b) {
     b.addEventListener("click", function () {

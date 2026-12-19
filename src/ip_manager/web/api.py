@@ -417,17 +417,25 @@ def _change(c) -> dict:
     return {"op": c.op, "old": asdict(c.old) if c.old else None, "new": asdict(c.new) if c.new else None}
 
 
+def _sync_target() -> str:
+    """``?target=``: the router (the default) or the DNS server."""
+    target = request.args.get("target") or "router"
+    if target not in ("router", "dns"):
+        abort(400, "target: router or dns.")
+    return target
+
+
 @bp.get("/sync/pending")
 def sync_pending():
     """Changes since the last apply, without contacting the router."""
-    return jsonify(changes=[_change(c) for c in syncer().pending()])
+    return jsonify(changes=[_change(c) for c in syncer(_sync_target()).pending()])
 
 
 @bp.get("/sync/preview")
 @scope("sync")
 def sync_preview():
     try:
-        p = syncer().preview()
+        p = syncer(_sync_target()).preview()
     except AdapterError as e:
         return fail(409, str(e))
     return jsonify(
@@ -442,7 +450,7 @@ def sync_preview():
 def _sync(dry_run: bool):
     body = _body(SYNC_FIELDS)
     try:
-        run_id = syncer().run(
+        run_id = syncer(_sync_target()).run(
             ACTOR.get(),
             dry_run=dry_run,
             adopt=body.get("replace_clashing", False),
@@ -451,7 +459,7 @@ def _sync(dry_run: bool):
     except AdapterError as e:  # another sync is running
         return fail(409, str(e))
     run = dict(con().execute("SELECT * FROM sync_runs WHERE id = ?", (run_id,)).fetchone())
-    out = {k: run[k] for k in ("id", "router", "kind", "result", "actor", "started_at", "duration", "error")}
+    out = {k: run[k] for k in ("id", "target", "router", "kind", "result", "actor", "started_at", "duration", "error")}
     out["changes"] = json.loads(run["summary"])
     out["steps"] = json.loads(run["steps"])
     return jsonify(run=out), 409 if run["result"] == "failed" else 200

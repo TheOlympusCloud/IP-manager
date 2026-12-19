@@ -12,13 +12,13 @@ from flask import current_app, g
 from .. import db, export, inbox
 from ..config import Config, write_private
 from ..inventory import Inventory
-from ..sync import Syncer
+from ..sync import DnsSyncer, Syncer
 
 log = logging.getLogger(__name__)
 
 
 def ext() -> dict:
-    """What create_app stored for this app: config, adapter, background, throttle."""
+    """What create_app stored for this app: config, adapter, dns_adapter, background, throttle."""
     return current_app.extensions["ipm"]
 
 
@@ -40,7 +40,10 @@ def inv() -> Inventory:
     return Inventory(con())
 
 
-def syncer() -> Syncer:
+def syncer(target: str = "router") -> Syncer:
+    """The sync of the router, or of the DNS server with ``target="dns"``."""
+    if target == "dns":
+        return DnsSyncer(con(), settings(), ext()["dns_adapter"])
     return Syncer(con(), settings(), ext()["adapter"])
 
 

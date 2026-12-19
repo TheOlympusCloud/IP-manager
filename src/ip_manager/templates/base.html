@@ -22,7 +22,7 @@
   </nav>
   <div class="topbar-end">
     {% if pill.kind != "off" %}
-    <a class="status-pill" href="{{ url_for('sync.page') }}"><i class="dot dot-{{ pill.kind }}"></i><span>{{ pill.label }}{% if pill.long %}<span class="long">{{ pill.long }}</span>{% endif %}</span></a>
+    <a class="status-pill" href="{{ url_for('sync.page', target=pill.target if pill.target == 'dns' else None) }}"><i class="dot dot-{{ pill.kind }}"></i><span>{{ pill.label }}{% if pill.long %}<span class="long">{{ pill.long }}</span>{% endif %}</span></a>
     {% endif %}
     <a class="btn btn-ghost btn-icon" href="{{ url_for('settings.page') }}" aria-label="Settings"{% if active == 'settings' %} aria-current="page"{% endif %}>{{ icon('settings') }}</a>
     <details class="account">

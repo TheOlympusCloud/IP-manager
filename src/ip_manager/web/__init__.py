@@ -94,10 +94,14 @@ class TrustedProxies:
 
 
 def create_app(
-    config: Config | None = None, adapter=None, background: bool = True, blueprints: list[Blueprint] = ()
+    config: Config | None = None,
+    adapter=None,
+    background: bool = True,
+    blueprints: list[Blueprint] = (),
+    dns_adapter=None,
 ) -> Flask:
-    """``adapter`` replaces the router adapter from the settings (tests use a fake router).
-    ``background=False`` runs the git export inside the request."""
+    """``adapter`` and ``dns_adapter`` replace the router and DNS server adapters from the settings (tests
+    use fakes). ``background=False`` runs the git export inside the request."""
     config = config or Config.load()
     app = Flask(__name__.split(".")[0])
     app.config.update(
@@ -113,6 +117,7 @@ def create_app(
     app.extensions["ipm"] = {
         "config": config,
         "adapter": adapter,
+        "dns_adapter": dns_adapter,
         "background": background,
         "throttle": auth.Throttle(),
         "api_throttle": auth.Throttle(),  # bad API tokens, kept apart so a broken script cannot block sign-ins
@@ -256,16 +261,20 @@ def _globals() -> dict:
 
 
 def _sync_pill(s) -> dict:
-    """The router sync state shown in the top bar on every page. Does not contact the router."""
-    if not s.get("router.host"):
+    """The sync state of the router and the DNS server, shown in the top bar on every page; ``target``
+    is the one to open. Contacts neither."""
+    syncers = [syncer(t) for t, key in (("router", "router.host"), ("dns", "dns.url")) if s.get(key)]
+    if not syncers:
         return {"kind": "off", "label": "No router"}
-    sy = syncer()
-    last = sy.last_run()
-    if last and last["result"] == "failed":
-        return {"kind": "error", "label": "Sync failed"}
-    n = len(sy.pending())
+    for sy in syncers:
+        last = sy.last_run()
+        if last and last["result"] == "failed":
+            return {"kind": "error", "label": "Sync failed", "target": sy.target}
+    pending = {sy.target: len(sy.pending()) for sy in syncers}
+    n = sum(pending.values())
     if n:
-        return {"kind": "pending", "label": f"{n} change{'s' if n != 1 else ''}", "long": " to apply"}
+        target = next(t for t, k in pending.items() if k)
+        return {"kind": "pending", "label": f"{n} change{'s' if n != 1 else ''}", "long": " to apply", "target": target}
     return {"kind": "ok", "label": "In sync"}
 
 

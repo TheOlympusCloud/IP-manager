@@ -113,6 +113,7 @@ def secret_files(config: Config) -> dict[str, Path]:
         "router.api_secret": config.data_path("router.api_secret_file", "router-api-secret"),
         "docker.token": config.data_path("docker.token_file", "docker-token"),
         "tailscale.api_key": config.data_path("tailscale.api_key_file", "tailscale-api-key"),
+        "dns.secret": config.data_path("dns.secret_file", "dns-secret"),
     }
     files["router.key.pub"] = files["router.key"].with_name(files["router.key"].name + ".pub")
     if config.get("api_token_file"):

@@ -7,7 +7,7 @@
 - drops pending devices the source no longer reports;
 - flags hosts that a removal-tracking source (Proxmox) stopped reporting,
   without ever deleting or changing them;
-- sets "last seen" on hosts the router heard from.
+- sets "last seen" on hosts the router heard from, or that asked the DNS server for a name.
 
 A device is known when a host has its source reference or its MAC address. ``scan`` also
 sends the notifications for new devices and for hosts that went offline or came back.
@@ -188,6 +188,10 @@ class Inbox:
                 if ip:  # "" for a Wi-Fi client, known by its MAC only
                     self.con.execute("UPDATE hosts SET last_seen = ? WHERE mac IS NULL AND ip = ?", (ts, ip))
                 self.con.execute("UPDATE discoveries SET last_seen = ? WHERE mac = ?", (ts, mac))
+            for ip, at in report.seen_ips.items():  # never back in time: the router may have heard it later
+                self.con.execute(
+                    "UPDATE hosts SET last_seen = ? WHERE ip = ? AND (last_seen IS NULL OR last_seen < ?)", (at, ip, at)
+                )
         return new
 
     def grouped(self, status: str) -> list[dict]:

@@ -42,7 +42,7 @@
 {% macro type_badge(t) %}{{ badge("static" if t == "static" else "reserved") }}{% endmacro %}
 
 {#- A host's or inbox device's source: its icon and label. -#}
-{%- set SOURCES = {"manual": ("user", "Manual"), "import": ("upload", "Import"), "proxmox": ("cube", "Proxmox"), "lease": ("router", "Router lease"), "docker": ("cube", "Docker"), "tailscale": ("lock", "Tailscale"), "wireguard": ("lock", "WireGuard"), "discovery": ("search", "mDNS/SSDP")} -%}
+{%- set SOURCES = {"manual": ("user", "Manual"), "import": ("upload", "Import"), "proxmox": ("cube", "Proxmox"), "lease": ("router", "Router lease"), "docker": ("cube", "Docker"), "tailscale": ("lock", "Tailscale"), "wireguard": ("lock", "WireGuard"), "discovery": ("search", "mDNS/SSDP"), "dnslog": ("search", "DNS query log")} -%}
 
 {% macro source(k) -%}
 {%- set s = SOURCES.get(k, ("user", k)) -%}

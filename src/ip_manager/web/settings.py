@@ -1,5 +1,5 @@
-"""The Settings page: general, router, import sources, telemetry, uptime checks, notifications, git export,
-backup, audit log, API tokens, users; and the notification history."""
+"""The Settings page: general, router, DNS server, import sources, telemetry, uptime checks, notifications,
+git export, backup, audit log, API tokens, users; and the notification history."""
 
 from __future__ import annotations
 
@@ -22,6 +22,7 @@ from ..sources.proxmox import check_settings
 from ..sources.tailscale import check_tailnet
 from ..sync import ADAPTERS, AdapterError
 from ..sync import api as router_api
+from ..sync.dns import DNS_ADAPTERS, server_name
 from ..sync.openwrt import WAN_NAME
 from ..sync.opnsense import BACKENDS
 from ..sync.ssh import check_target
@@ -60,6 +61,8 @@ SOURCE_KEYS = [
     *SOURCE_INTERVALS,
 ]
 TRANSPORTS = [("ssh", "SSH, as root with a key"), ("ubus", "ubus, with a limited rpcd login")]
+DNS_KEYS = ["dns.adapter", "dns.name", "dns.url", "dns.user", "dns.verify_tls", "dns.querylog", "dns.interval"]
+DNS_EXAMPLE = "http://10.0.10.53"
 DOMAIN_RE = re.compile(r"(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*")
 
 
@@ -129,6 +132,11 @@ def render(channel_form: dict | None = None, problems=(), status: int = 200):
         api_default=http_client.default_url(s.get("router.host") or "192.168.1.1"),
         api_url=s.get("router.api_url") or http_client.default_url(s.get("router.host")),
         api_secret_path=config().data_path("router.api_secret_file", "router-api-secret"),
+        dns_adapters=DNS_ADAPTERS,
+        dns_name=server_name(s),
+        dns_status=s.state("dns.last_test"),
+        dns_example=DNS_EXAMPLE,
+        dns_secret_path=config().data_path("dns.secret_file", "dns-secret"),
         config_source=config().source,
         intervals=_intervals(s.get("telemetry.interval")),
         telemetry_status=s.state("telemetry.status"),
@@ -263,6 +271,40 @@ def router_test():
         result = {"ok": False, "message": str(e), "at": db.now()}
     settings().set_state("router.last_test", result)
     return _back("routers")
+
+
+@bp.post("/settings/dns")
+def dns():
+    form, s = request.form, settings()
+
+    def value(key):  # a locked field is not editable, so check the value that will be used
+        return s.get(key) if s.locked(key) else form.get(key, "").strip()
+
+    url, kind = value("dns.url"), value("dns.adapter")
+    problem = None if kind in DNS_ADAPTERS else "Unknown DNS server type."
+    if url and not problem:
+        problem = http_client.check_url(url, "DNS server", DNS_EXAMPLE)
+        if not problem and kind == "adguard" and not value("dns.user"):
+            problem = "AdGuard Home user: enter the user IP Manager signs in as."
+    problem = problem or _whole_numbers(form, {"dns.interval": "Scan the query log every"}, 0)
+    if problem:
+        flash(problem, "error")
+    else:
+        _flash_saved(_save(DNS_KEYS, form))
+    return _back("dns")
+
+
+@bp.post("/settings/dns/test")
+def dns_test():
+    try:
+        adapter = syncer("dns").adapter
+        if adapter is None:
+            raise AdapterError("No DNS server address is set.")
+        result = {"ok": True, "message": adapter.test(), "at": db.now()}
+    except AdapterError as e:
+        result = {"ok": False, "message": str(e), "at": db.now()}
+    settings().set_state("dns.last_test", result)
+    return _back("dns")
 
 
 @bp.post("/settings/wol")

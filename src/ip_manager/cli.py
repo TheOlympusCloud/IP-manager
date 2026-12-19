@@ -13,7 +13,7 @@ from . import __version__, audit, auth, backup, db, devices, export, inbox, netb
 from .config import Config, write_private
 from .inventory import Inventory
 from .sources import SourceError, discovery
-from .sync import AdapterError, Syncer
+from .sync import AdapterError, DnsSyncer, Syncer
 
 
 def _password(args) -> str:
@@ -118,6 +118,7 @@ def _main(argv: list[str] | None) -> int:
     p = sub.add_parser("sync", help="compare with the router, dry-run or apply")
     p.add_argument("action", choices=["preview", "dry-run", "apply"])
     p.add_argument("--replace-clashing", action="store_true", help="delete unmanaged router entries that clash")
+    p.add_argument("--dns", action="store_true", help="the DNS server (Pi-hole, AdGuard Home) instead of the router")
 
     p = sub.add_parser("scan", help="look for new devices now (every import source that is set up)")
     p.add_argument("--source", choices=sorted(sources.SOURCES), help="only this source")
@@ -211,7 +212,7 @@ def _main(argv: list[str] | None) -> int:
         return 0
 
     if args.cmd == "sync":
-        sy = Syncer(con, settings)
+        sy = (DnsSyncer if args.dns else Syncer)(con, settings)
         try:
             if args.action == "preview":
                 pv = sy.preview()
