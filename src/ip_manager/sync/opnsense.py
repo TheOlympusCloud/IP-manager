@@ -248,7 +248,7 @@ class OPNsenseAdapter(ApiAdapter):
     def _delete(self, rid: str) -> None:
         got = self.api.request("POST", rid, {})
         if not isinstance(got, dict) or got.get("result") not in ("deleted", "not found"):
-            raise Refused(f"OPNsense did not delete {rid}: {got}")
+            raise AdapterError(f"Unexpected answer from OPNsense to deleting {rid}: {got}")
 
     def _commit(self) -> list[str]:
         steps = []

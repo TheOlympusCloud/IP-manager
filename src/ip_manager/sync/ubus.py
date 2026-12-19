@@ -14,8 +14,7 @@ from collections.abc import Mapping
 
 from .. import http_client
 from ..db import Settings
-from . import AdapterError
-from .api import secret
+from . import AdapterError, secret
 
 # ubus status codes (libubus), and uhttpd's JSON-RPC errors, that callers tell apart.
 NOT_FOUND = 4

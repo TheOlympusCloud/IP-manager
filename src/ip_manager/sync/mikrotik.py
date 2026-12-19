@@ -15,7 +15,7 @@ import re
 
 from ..validation import normalize_mac
 from . import AdapterError, Entry, Lease, Leases
-from .api import MARK, ApiAdapter, Record
+from .api import MARK, ApiAdapter, Record, Refused
 from .openwrt import RECENT, _ipv4
 
 LEASES = "/ip/dhcp-server/lease"
@@ -138,7 +138,11 @@ class MikroTikAdapter(ApiAdapter):
         self.api.request("PUT", *record)
 
     def _delete(self, rid: str) -> None:
-        self.api.request("DELETE", rid)
+        try:
+            self.api.request("DELETE", rid)
+        except Refused as e:
+            if e.status != 404:  # 404: someone deleted it since the read, which is what was wanted
+                raise
 
     def leases(self) -> Leases:
         got = []

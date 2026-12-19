@@ -124,7 +124,7 @@ def render(channel_form: dict | None = None, problems=(), status: int = 200):
         transports=TRANSPORTS,
         ubus_default=default_url(s.get("router.host") or "192.168.1.1"),
         ubus_url=s.get("router.ubus_url") or default_url(s.get("router.host")),
-        ubus_password_path=s.get("router.ubus_password_file") or str(Path(s.get("data_dir")) / "ubus-password"),
+        ubus_password_path=config().data_path("router.ubus_password_file", "ubus-password"),
         opnsense_dhcp=BACKENDS,
         api_default=http_client.default_url(s.get("router.host") or "192.168.1.1"),
         api_url=s.get("router.api_url") or http_client.default_url(s.get("router.host")),

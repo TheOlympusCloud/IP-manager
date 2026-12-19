@@ -99,6 +99,16 @@ def test_dry_run_sends_nothing(opn):
     assert steps[0].startswith("Would delete 0 and add 2 records. OPNsense cannot stage changes")
 
 
+def test_an_unreadable_delete_answer_may_have_changed_the_firewall(opn):
+    a = adapter(opn, "dnsmasq")
+    apply(a, [NAS])
+    real = opn.request
+    opn.request = lambda method, path, body=None: None if "/del_" in path else real(method, path, body)
+    with pytest.raises(AdapterError, match="Unexpected answer from OPNsense to deleting") as e:
+        apply(a, [Entry("dns", "nas.home.arpa", "10.0.10.12")])
+    assert e.value.changed
+
+
 def test_a_refused_entry_names_the_reason(opn):
     a = adapter(opn, "dnsmasq")
     opn.refuse = "Please specify a valid IP address."
@@ -207,6 +217,18 @@ def test_make_adapter_checks_the_dhcp_server(tmp_path, monkeypatch):
     s.set("router.api_url", "http://192.0.2.1:8080/")
     assert make_adapter(s).api.base == "http://192.0.2.1:8080/rest"
     con.close()
+
+
+def test_the_host_page_says_dhcp_options_are_not_sent(client, settings, inv, servers):
+    host, p = inv.save_host(
+        {"hostname": "pxe", "subnet_id": servers["id"], "ip": "10.0.10.30", "type": "reservation",
+         "mac": "aa:bb:cc:00:00:30", "dhcp_lease": "12h"}
+    )  # fmt: skip
+    assert host, p
+    note = "kept here only: router is not given these"
+    assert note not in client.get(f"/hosts/{host['id']}").get_data(as_text=True), "OpenWrt writes them"
+    settings.set("router.adapter", "opnsense")
+    assert note in client.get(f"/hosts/{host['id']}").get_data(as_text=True)
 
 
 def test_settings_save_the_api_router(client, con, config, tmp_path):

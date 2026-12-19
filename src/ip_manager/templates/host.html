@@ -27,7 +27,7 @@
 
 {% if dhcp %}
 <section class="section" style="margin-top:var(--space-8)" id="dhcp">
-  <div class="section-head"><h2>DHCP options</h2></div>
+  <div class="section-head"><h2>DHCP options</h2>{% if dhcp_unwritten %}<span class="subtle" style="font-size:var(--text-sm)">kept here only: {{ router_name }} is not given these</span>{% endif %}</div>
   <div class="panel panel-pad"><dl class="kv-inline">
     {%- for label, value, inherited in dhcp %}<div><dt>{{ label }}</dt><dd><span class="mono">{{ value }}</span>{% if inherited %} <span class="subtle">· from {{ host.subnet_name }}</span>{% endif %}</dd></div>{% endfor -%}
   </dl></div>

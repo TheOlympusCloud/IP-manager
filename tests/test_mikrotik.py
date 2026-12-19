@@ -229,3 +229,11 @@ def test_a_second_copy_of_a_record_is_deleted(ros, mt):
     apply(mt, [NAS, CAM])
     assert [r[".id"] for r in ros.tables[DNS]].count(copy[".id"]) == 0
     assert sorted(r["name"] for r in ros.tables[DNS]) == ["cam.home.arpa", "nas.home.arpa"]
+
+
+def test_a_record_deleted_by_hand_since_the_read_is_not_an_error(ros, mt):
+    apply(mt, [NAS])
+    state = mt.read()
+    ros.tables[DNS].clear()
+    mt.apply(state, [Entry("dns", "nas.home.arpa", "10.0.10.12")], [], dry_run=False)
+    assert [r["address"] for r in ros.tables[DNS]] == ["10.0.10.12"]

@@ -19,7 +19,7 @@ from typing import Any
 
 from .. import http_client
 from ..db import Settings
-from . import AdapterError, Entry, RouterAdapter, RouterState
+from . import AdapterError, Entry, RouterAdapter, RouterState, secret
 
 Record = tuple[str, dict[str, str]]  # (where the router keeps it, its fields as the API takes them)
 MARK = "ipm"  # in the comment or description of every record IP Manager writes
@@ -27,18 +27,13 @@ EXAMPLE = "https://192.168.88.1"
 
 
 class Refused(AdapterError):
-    """The router answered and turned the request down, so the request changed nothing."""
+    """The router turned the request down (an HTTP 4xx answer, or an API's own "failed"), so the
+    request changed nothing. A 5xx or no answer at all is a plain AdapterError: the router may have
+    carried the request out before failing."""
 
-
-def secret(s: Settings, key: str, default_name: str, env_name: str, what: str, env=None) -> str:
-    """A router login's password, as ``Config.secret`` reads it. Raises AdapterError when there is none."""
-    try:
-        value, path = s.config.secret(key, default_name, env_name, env)
-    except OSError as e:
-        raise AdapterError(f"Cannot read {e.filename}: {e.strerror}") from e
-    if not value:
-        raise AdapterError(f"No {what}: put it in {path} (readable by the service only) or set {env_name}.")
-    return value
+    def __init__(self, message: str, status: int = 0):
+        super().__init__(message)
+        self.status = status
 
 
 class RestAPI:
@@ -82,10 +77,11 @@ class RestAPI:
                 raw = r.read()
         except urllib.error.HTTPError as e:
             if e.code == 401:
-                raise Refused(f"{what}: the router refused the login. Check the API user and secret.") from e
+                raise Refused(f"{what}: the router refused the login. Check the API user and secret.", 401) from e
             if e.code == 403:
-                raise Refused(f"{what}: not allowed. Give the login the rights in docs/adapters.md.") from e
-            raise Refused(f"{what}: {e.code} {e.reason}{_detail(e.read())}") from e
+                raise Refused(f"{what}: not allowed. Give the login the rights in docs/adapters.md.", 403) from e
+            message = f"{what}: {e.code} {e.reason}{_detail(e.read())}"
+            raise (Refused(message, e.code) if 400 <= e.code < 500 else AdapterError(message)) from e
         except OSError as e:  # URLError, timeouts, TLS failures
             raise AdapterError(f"{what}: {getattr(e, 'reason', None) or e}") from e
         try:

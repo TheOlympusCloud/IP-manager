@@ -64,18 +64,20 @@ class FakeRouterOS:
                 if r[".id"] == rid:
                     self.tables[table].remove(r)
                     return None
-            raise Refused(f"DELETE {path}: 404 Not Found")
+            raise Refused(f"DELETE {path}: 404 Not Found", 404)
         raise AdapterError(f"{method} {path}: 400 Bad Request: no such command")
 
     def _check(self, path: str, body: dict) -> None:
         if not all(isinstance(v, str) for v in body.values()):
-            raise Refused(f"PUT {path}: 400 Bad Request: values must be strings")
+            raise Refused(f"PUT {path}: 400 Bad Request: values must be strings", 400)
         if path == LEASES:
             for r in self.tables[LEASES]:
                 if r.get("dynamic") == "false" and r.get("mac-address", "").upper() == body["mac-address"].upper():
-                    raise Refused(f"PUT {path}: 400 Bad Request: failure: already have static lease for this client")
+                    raise Refused(
+                        f"PUT {path}: 400 Bad Request: failure: already have static lease for this client", 400
+                    )
         if path == DNS and body.get("type") == "CNAME" and not body.get("cname"):
-            raise Refused(f"PUT {path}: 400 Bad Request: missing cname")
+            raise Refused(f"PUT {path}: 400 Bad Request: missing cname", 400)
 
 
 # OPNsense: (search path, add path, delete path prefix, the key fields are posted under), by table

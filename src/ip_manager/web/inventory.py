@@ -14,7 +14,7 @@ from .. import telemetry as tm
 from .. import validation as val
 from ..inbox import Inbox
 from ..sources import discovery
-from ..sync import dhcp_rows
+from ..sync import ADAPTERS, dhcp_rows
 from .common import by_field, changed, con, config, inv, mark_online, settings, syncer
 from .traffic import RANGE_LABELS, chart_view, day_totals, range_arg
 from .traffic import enabled as telemetry_on
@@ -254,6 +254,8 @@ def host_detail(host_id: int):
         router_name=settings().get("router.name"),
         announced=discovery.announced(con(), host["ip"]),
         dhcp=dhcp_rows(host, i.subnet(host["subnet_id"])) if host["type"] == "reservation" else [],
+        dhcp_unwritten=bool(settings().get("router.host"))
+        and bool(ADAPTERS.get(settings().get("router.adapter"), ("", None, ()))[2]),
         wol=settings().get("wol.enabled"),
     )
 

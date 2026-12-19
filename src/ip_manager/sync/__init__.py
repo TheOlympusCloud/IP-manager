@@ -164,6 +164,17 @@ class RouterAdapter:
         raise Unsupported(f"{self.label} cannot send Wake-on-LAN packets")
 
 
+def secret(s: Settings, key: str, default_name: str, env_name: str, what: str, env=None) -> str:
+    """A router login's password, as ``Config.secret`` reads it. Raises AdapterError when there is none."""
+    try:
+        value, path = s.config.secret(key, default_name, env_name, env)
+    except OSError as e:
+        raise AdapterError(f"Cannot read {e.filename}: {e.strerror}") from e
+    if not value:
+        raise AdapterError(f"No {what}: put it in {path} (readable by the service only) or set {env_name}.")
+    return value
+
+
 def _openwrt(settings: Settings) -> RouterAdapter:
     from .openwrt import OpenWrtAdapter, OpenWrtUbusAdapter
 
