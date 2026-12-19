@@ -40,6 +40,8 @@ the same apply, and the record IP Manager writes in its place is IP Manager's fr
   TTL (`www.lan,web.lan,300`) is always yours. Replacing it deletes the whole item.
 - In AdGuard Home, a rewrite you turn off is yours from then on: IP Manager reports a clash instead of
   turning it back on. Rewrites whose answer is `A` or `AAAA` (keep the upstream answer) are left alone.
+  AdGuard Home deletes every rewrite with the same name and answer at once, so when IP Manager deletes
+  one of its own, a turned-off copy you kept with the same content goes too.
 - A record of IP Manager's that you delete on the server is written again at the next apply.
 - Point IP Manager at another server, or change the type, and it starts a new list: what it wrote to
   the old one stays there.
@@ -56,8 +58,13 @@ An apply:
 2. Stops if nothing differs.
 3. Saves the server's records as JSON to `<data_dir>/backups/dns-<time>.conf` on the app side.
 4. Deletes the records of IP Manager's that changed or went away, and the clashing ones when asked,
-   then adds the new ones: one API call per record. Both servers use a record as soon as it is added.
-5. Reads again and checks the records now equal the inventory.
+   then adds the new ones: one API call per record. AdGuard Home uses each record as soon as it is
+   added, and so does Pi-hole for its local DNS records.
+5. Pi-hole only: if a CNAME record changed, restarts Pi-hole's DNS server once and waits until it
+   answers again. Pi-hole reads CNAME records only when it restarts, so they are written without one.
+   DNS stops for a moment on the whole network while it restarts. An apply that stops after writing a
+   CNAME record still restarts it once, so the record works.
+6. Reads again and checks the records now equal the inventory.
 
 Neither server can stage a change, so a **dry run** works out the calls and sends none of them. It is
 not all or nothing: if a call fails, the apply stops there, and the history says whether the server
@@ -71,7 +78,9 @@ rewrites.
    Web interface / API, *Configure app password*). An app password also works with two-factor
    authentication on, which the web password does not, but by default it may only read. To let it
    change the local DNS records, turn on **webserver.api.app_sudo** under Settings › All settings ›
-   Webserver and API. Without it, an apply fails with "not allowed" and changes nothing.
+   Webserver and API. Without it, an apply fails with "not allowed" and changes nothing. A change to
+   the CNAME records also needs **webserver.api.allow_destructive**, which is on by default: it lets the
+   API restart the DNS server. Without it, they are written and take effect at Pi-hole's next restart.
 2. **The app side.** Put the password in `/var/lib/ip-manager/dns-secret` (mode 0600, owned by
    `ip-manager`) or in `IPM_DNS_SECRET` in `/etc/ip-manager/env`.
 3. In **Settings › DNS server**: Type *Pi-hole v6*, and the address of its web interface without
@@ -91,7 +100,7 @@ closes it with `DELETE /api/auth`: Pi-hole keeps only a few at a time (`webserve
 |---|---|
 | Test | `GET /info/version`, `GET /config/dns` |
 | Read | `GET /config/dns` |
-| Apply | `PUT` and `DELETE` on `/config/dns/hosts/<item>` and `/config/dns/cnameRecords/<item>`, the item URL-encoded |
+| Apply | `PUT` and `DELETE` on `/config/dns/hosts/<item>` and `/config/dns/cnameRecords/<item>?restart=false`, the item URL-encoded; after a CNAME change, `POST /action/restartdns`, then `GET /config/dns` each second until it answers again (and `POST /auth` if the restart lost the session) |
 | Query log | `GET /queries?from=<time>&length=5000` |
 
 ## AdGuard Home
