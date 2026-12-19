@@ -103,7 +103,7 @@ Lists (`tags`, `aliases`) are JSON arrays; a comma-separated string works too. T
 | `POST /inbox/<id>/ignore` | write | Ignore it; it stays out of the inbox if it shows up again |
 | `POST /inbox/<id>/restore` | write | Put an ignored device back |
 | `GET /status` | read | What the Overview shows at a glance: `down` (hosts whose uptime check does not answer), `inbox` (devices waiting), and `sync`: `router` (one is set), `pending` (changes since the last apply) and `last`, the last run that applied, found nothing to apply or failed (`kind`, `result`, `started_at`, `error`), or `null` |
-| `GET /sync/pending` | read | Changes since the last apply, without contacting the router |
+| `GET /sync/pending` | read | Changes since the last apply, without contacting the router. Every `/sync` call takes `?target=dns` for the [DNS server](dns-servers.md) instead of the router |
 | `GET /sync/preview` | sync | Compare with the router: `changes`, `clashing` router entries, the config `diff` and a `fingerprint` |
 | `POST /sync/dry-run` | sync | Check the change on the router without applying it |
 | `POST /sync/apply` | sync | Apply. Optional: `fingerprint` from the preview, `replace_clashing` |
@@ -172,14 +172,15 @@ apply until they are removed on the router, or `"replace_clashing": true` is sen
 Both `dry-run` and `apply` answer with the run, as kept in the Sync page's history:
 
 ```json
-{"run": {"id": 12, "router": "router", "kind": "apply", "result": "applied", "actor": "alice (token cron)",
+{"run": {"id": 12, "target": "router", "router": "router", "kind": "apply", "result": "applied", "actor": "alice (token cron)",
          "started_at": "2026-12-18T09:00:01+00:00", "duration": 1.4, "error": "",
          "changes": [{"op": "add", "old": null, "new": {"kind": "reservation", "name": "jellyfin",
                       "ip": "10.0.10.42", "mac": "aa:bb:cc:00:00:42", "target": ""}}],
          "steps": ["Backed up the router config to /var/lib/ip-manager/backups/dhcp-20261218-100001-812.conf", "…"]}}
 ```
 
-`result` is `applied`, `no_changes`, `dry_run` or `failed`. A failed run answers `409`, with the
+`target` is `router`, or `dns` for a run on the [DNS server](dns-servers.md) (Pi-hole, AdGuard Home):
+add `?target=dns` to each `/sync` call above. `result` is `applied`, `no_changes`, `dry_run` or `failed`. A failed run answers `409`, with the
 reason in `error`: the router could not be reached, a clash, or a stale fingerprint. `409` also
 answers when another sync is running.
 

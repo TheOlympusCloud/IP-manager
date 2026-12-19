@@ -42,6 +42,16 @@ IP Manager reads its settings from four places. The first one that has a value w
 | `router.api_ca_file` | `IPM_ROUTER_API_CA_FILE` | system CAs | no | CA certificate to check the router API's certificate with |
 | `router.opnsense_dhcp` | `IPM_ROUTER_OPNSENSE_DHCP` | `dnsmasq` | yes | OPNsense's DHCP server: `dnsmasq`, or `kea` with the DNS names in Unbound, see [adapters](adapters.md#opnsense-opnsense) |
 | `router.timeout` | `IPM_ROUTER_TIMEOUT` | `10` | no | SSH connect timeout, or ubus or router API request timeout, seconds |
+| `dns.url` | `IPM_DNS_URL` | none | yes | Pi-hole or AdGuard Home web address, for the DNS names next to the router. Empty means none, see [DNS servers](dns-servers.md) |
+| `dns.adapter` | `IPM_DNS_ADAPTER` | `pihole` | yes | `pihole` (v6) or `adguard` |
+| `dns.name` | `IPM_DNS_NAME` | its type | yes | Label for the DNS server in the UI and the history |
+| `dns.user` | `IPM_DNS_USER` | none | yes | AdGuard Home: the user IP Manager signs in as. Pi-hole has none |
+| `dns.secret_file` | `IPM_DNS_SECRET_FILE` | `<data_dir>/dns-secret` | no | File with the Pi-hole password or app password, or the AdGuard Home user's password, mode 0600; or the password itself in `IPM_DNS_SECRET` |
+| `dns.verify_tls` | `IPM_DNS_VERIFY_TLS` | `true` | yes | Check the DNS server's TLS certificate (`https://` addresses) |
+| `dns.ca_file` | `IPM_DNS_CA_FILE` | system CAs | no | CA certificate to check the DNS server's certificate with |
+| `dns.timeout` | `IPM_DNS_TIMEOUT` | `10` | no | DNS server API request timeout, seconds |
+| `dns.querylog` | `IPM_DNS_QUERYLOG` | `false` | yes | Read the DNS server's query log for "last seen" and client names, see [DNS servers](dns-servers.md#query-log) |
+| `dns.interval` | `IPM_DNS_INTERVAL` | `5` | yes | Minutes between query log scans; 0 scans only on demand |
 | `offline_after` | `IPM_OFFLINE_AFTER` | `15` | yes | Minutes without contact before a host shows as offline |
 | `leases.enabled` | `IPM_LEASES_ENABLED` | `true` | yes | Read the router's DHCP leases and neighbour table (needs a router) |
 | `leases.interval` | `IPM_LEASES_INTERVAL` | `5` | yes | Minutes between router lease scans; `0` scans only on demand |
@@ -123,6 +133,9 @@ No secret is ever stored in the config file, the database or the Settings page.
 - **Router API secret** (only for OPNsense and MikroTik): `IPM_ROUTER_API_SECRET`, or the file in
   `router.api_secret_file` (default `<data_dir>/router-api-secret`, mode 0600, owned by the service
   user): the MikroTik user's password or the OPNsense API key's secret. See [adapters](adapters.md#which-routers).
+- **DNS server password** (only for Pi-hole or AdGuard Home): `IPM_DNS_SECRET`, or the file in
+  `dns.secret_file` (default `<data_dir>/dns-secret`, mode 0600, owned by the service user): the
+  Pi-hole password or app password, or the AdGuard Home user's password. See [DNS servers](dns-servers.md).
 - **Proxmox API token secret**: `IPM_PROXMOX_TOKEN_SECRET`, or the file in `proxmox.token_secret_file`
   (default `<data_dir>/proxmox-token`, mode 0600, owned by the service user). See
   [import sources](import-sources.md#proxmox-setup).

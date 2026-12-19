@@ -33,6 +33,9 @@ subnets and hosts, and writes them to the router's DHCP and DNS.
   limited to what IP Manager needs. You see a diff before applying, and on OpenWrt a dry run checks the
   change on the router without applying it. The router's DHCP and DNS entries are backed up before
   every apply, and the router reloads only when something changed. Every run is kept in a history.
+- **DNS on Pi-hole or AdGuard Home** (optional): when they answer the network's DNS while the router
+  hands out the addresses, the DNS names go there too, with the same diff, dry run and history. Only
+  the records IP Manager wrote are ever changed. Their query log can drive "last seen" and name devices.
 - **Finds devices by itself**: unknown MACs in the router's DHCP leases and the VMs and containers on
   Proxmox land in an inbox, each with a suggested name, address and type. Approve, merge into an
   existing host or ignore them; nothing is added or deleted without you. Hosts show when the router
@@ -141,7 +144,7 @@ ipam.example.org {
 | `ip-manager user reset NAME` | Set a new password and sign the user out everywhere |
 | `ip-manager user list` / `user delete NAME` | List or delete users |
 | `ip-manager import-netbox --prefixes p.csv --ranges r.csv --addresses a.csv [--dry-run]` | Import from NetBox |
-| `ip-manager sync preview\|dry-run\|apply [--replace-clashing]` | Sync from a script or a timer |
+| `ip-manager sync preview\|dry-run\|apply [--replace-clashing] [--dns]` | Sync from a script or a timer; `--dns` syncs the [DNS server](docs/dns-servers.md) |
 | `ip-manager scan [--source proxmox\|lease]` | Look for new devices now (the service also scans on a schedule) |
 | `ip-manager export` | Print the YAML export |
 | `ip-manager backup [--output FILE]` | Write a backup now, as the schedule does ([details](docs/backup.md)) |
@@ -172,8 +175,11 @@ an older script or LuCI made the reservations.
 - [Router adapters](docs/adapters.md): which routers are supported and what each can do, what the
   OpenWrt, OPNsense and MikroTik adapters change and how to set them up, why pfSense is not supported,
   and how to write an adapter for another router.
+- [DNS servers](docs/dns-servers.md): writing the DNS names to Pi-hole or AdGuard Home next to the
+  router, which records are IP Manager's, setting each up, and their query logs.
 - [Import sources and the inbox](docs/import-sources.md): router leases, Proxmox, Docker, Tailscale,
-  WireGuard peers, mDNS/SSDP and how far they reach, "last seen", and how to write a source.
+  WireGuard peers, mDNS/SSDP, the DNS query log and how far they reach, "last seen", and how to write a
+  source.
 - [Telemetry](docs/telemetry.md): traffic per host, the router setup in LuCI, how the numbers are
   made, and the API.
 - [IPv6](docs/ipv6.md): choosing between a ULA, tracked or static prefix, host addresses, what is
@@ -225,8 +231,8 @@ selection. The design tokens and components are plain CSS in `static/tokens.css`
 |---|---|
 | `src/ip_manager/validation.py` | Every rule for subnets and hosts, and the next-free search |
 | `src/ip_manager/inventory.py` | Database reads and validated writes |
-| `src/ip_manager/sync/` | Router-agnostic sync core and the adapters |
-| `src/ip_manager/sources/`, `inbox.py` | Import sources (router leases, Proxmox, Docker, Tailscale, WireGuard, the mDNS/SSDP listener), and the inbox and scan schedule they feed |
+| `src/ip_manager/sync/` | Router-agnostic sync core, the router adapters, and the Pi-hole and AdGuard Home ones (`dns.py`) |
+| `src/ip_manager/sources/`, `inbox.py` | Import sources (router leases, Proxmox, Docker, Tailscale, WireGuard, the mDNS/SSDP listener, the DNS query log), and the inbox and scan schedule they feed |
 | `src/ip_manager/telemetry.py` | Traffic readings, their storage at three resolutions, and the totals and charts read from them |
 | `src/ip_manager/uptime.py` | Uptime checks: ping and TCP probes, the state with its flap threshold, results per minute and hour |
 | `src/ip_manager/notify/` | Notification channels (ntfy, Gotify, webhook, email), the rules and the history |

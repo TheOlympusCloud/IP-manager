@@ -40,6 +40,7 @@ When you ask for them, these files go into `secrets.enc`, those that exist:
 | `router.api_secret` | `<data_dir>/router-api-secret` | The MikroTik user's password or the OPNsense API key's secret |
 | `docker.token` | `<data_dir>/docker-token` | Portainer access token, for Docker through Portainer |
 | `tailscale.api_key` | `<data_dir>/tailscale-api-key` | Tailscale API access token |
+| `dns.secret` | `<data_dir>/dns-secret` | The Pi-hole or AdGuard Home password |
 | `api_token` | `api_token_file`, if set | Shared traffic API token (deprecated) |
 | `notify/<name>` | `<data_dir>/notify/<name>` | Each notification channel's secret |
 

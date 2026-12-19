@@ -11,6 +11,7 @@ but router leases are off until you set them up:
 | **Tailscale** | The devices of your tailnet, with their tailnet addresses | DNS names at home for them; a flag when one leaves the tailnet |
 | **WireGuard peers** | The peers set up on the router, with their tunnel addresses | DNS names for them; a flag when one is removed |
 | **mDNS and SSDP** | Devices with a static address that announce themselves | Names and models ("Living Room TV", a printer's model) for inbox items and hosts |
+| **DNS query log** | Devices that ask Pi-hole or AdGuard Home for names, with the name it knows them by | "Last seen" for every host that asks it |
 
 Each source has a **Test** button in Settings › Import sources: it reads the source and says how many
 devices it lists, without changing the inbox.
@@ -50,13 +51,13 @@ Rules behind it:
 
 ## Scans
 
-Each source scans on its own interval: router leases every 5 minutes; Proxmox, Docker, Tailscale and
-mDNS/SSDP every 15 minutes; WireGuard peers every hour, by default (Settings › Import sources, or
+Each source scans on its own interval: router leases and the DNS query log every 5 minutes; Proxmox,
+Docker, Tailscale and mDNS/SSDP every 15 minutes; WireGuard peers every hour, by default (Settings › Import sources, or
 `<source>.interval`, such as `leases.interval`). 0 means only on demand. **Scan now** on the Inbox
 page scans every source; the buttons in Settings scan one.
 
 From the command line, for cron or a systemd timer:
-`ip-manager scan [--source lease|proxmox|docker|tailscale|wireguard|discovery]`. It prints what each
+`ip-manager scan [--source lease|proxmox|docker|tailscale|wireguard|discovery|dnslog]`. It prints what each
 source found and exits with 1 if one failed.
 
 ## Router leases (`lease`)
@@ -248,6 +249,14 @@ The listener joins the groups on the interface of the default route only, so a s
 interface on the IP Manager host does not help. Both ports are opened with `SO_REUSEADDR`, so the listener runs next to `avahi-daemon` or `minissdpd`
 on the same host. If it cannot open them, Settings shows why. The CLI's `scan --source discovery` reads
 what the running server heard; it has no listener of its own.
+
+## DNS query log (`dnslog`)
+
+Needs a [DNS server](dns-servers.md) and **Read the query log** on, under Settings › DNS server. Each
+scan reads the queries since the last one: a host whose IPv4 address asked for a name gets the time of
+its last query as "last seen", and a client in one of your subnets that no host and no other source
+has becomes an inbox item, with the name the DNS server knows it by. Only clients that ask the DNS
+server themselves show up. See [DNS servers](dns-servers.md#query-log).
 
 ## Writing a source
 

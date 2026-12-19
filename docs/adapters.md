@@ -14,6 +14,9 @@ The sync core (`ip_manager/sync/__init__.py`) asks the adapter for the router's 
 computes the difference, shows it, and asks the adapter to apply it. Everything router-specific lives
 in the adapter.
 
+When Pi-hole or AdGuard Home answers DNS for the network, IP Manager can also write the DNS names
+there, next to the router: see [DNS servers](dns-servers.md).
+
 ## Which routers
 
 Choose the router under **Settings › Router › Type** (`router.adapter`).

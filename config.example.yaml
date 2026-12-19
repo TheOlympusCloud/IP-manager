@@ -61,6 +61,21 @@ session_hours: 12
 #   api_ca_file: /etc/ip-manager/router-ca.pem
 #   timeout: 10
 
+# --- DNS server [ui] -----------------------------------------------------------
+# Pi-hole or AdGuard Home that answers DNS while the router hands out the addresses; see docs/dns-servers.md.
+# dns:
+#   url: http://10.0.10.53   # its web interface; empty = none
+#   adapter: pihole          # or adguard
+#   name: pihole
+#   user: ip-manager         # AdGuard Home only
+#   verify_tls: true
+#   querylog: false          # read its query log for "last seen" and client names
+#   interval: 5              # minutes between query log scans; 0 = only on demand
+#   # Not editable on the Settings page:
+#   secret_file: /var/lib/ip-manager/dns-secret   # or IPM_DNS_SECRET
+#   ca_file: /etc/ip-manager/dns-ca.pem
+#   timeout: 10
+
 # --- Import sources [ui] -------------------------------------------------------
 # New devices land in the inbox; see docs/import-sources.md.
 # A host is online while the router has heard from it within this many minutes.
