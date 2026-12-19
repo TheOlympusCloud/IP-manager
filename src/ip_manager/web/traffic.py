@@ -27,6 +27,14 @@ def enabled() -> bool:
     return tm.enabled(settings())
 
 
+def day_totals(hosts: list[dict], subnets: list[dict]) -> dict[int, int] | None:
+    """Bytes down plus up per host id over the last 24 hours; None while telemetry is off."""
+    if not enabled():
+        return None
+    totals = tm.summary(con(), hosts, subnets, "24h", time.time())["hosts"]
+    return {host_id: rx + tx for host_id, (rx, tx) in totals.items()}
+
+
 def fmt_bytes(n: float) -> str:
     """Decimal units, as network tools count: 1.6 GB."""
     for size, unit in ((1e12, "TB"), (1e9, "GB"), (1e6, "MB"), (1e3, "kB")):

@@ -59,7 +59,7 @@ def page():
         sizes=labels.SIZES,
         fields=labels.PARTS,
         shown=shown,
-        pages=[(p, Markup(labels.svg(p, sz))) for p in pages],  # noqa: S704 - built from escaped text only
+        pages=[(p, Markup(labels.svg(p, sz))) for p in pages],  # noqa: S704
         query=query,
     )
 

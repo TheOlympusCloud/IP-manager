@@ -52,7 +52,6 @@ _BOLD = (
     "611 389 556 333 611 556 778 556 556 500 389 280 389 584"
 )
 WIDTHS = {False: [int(x) for x in _REGULAR.split()], True: [int(x) for x in _BOLD.split()]}
-FONTS = {True: "Helvetica-Bold", False: "Helvetica"}
 LEADING = 1.25  # line height, as a multiple of the font size
 NAME = 1.4  # the name's size, as a multiple of the other lines'
 MAX_SIZE, MIN_SIZE = 3.6, 1.6  # font size of the smaller lines, mm (about 10 pt and 4.5 pt)
@@ -152,8 +151,8 @@ def pages(size: Size, labels: list[tuple[str, list[tuple[str, bool]], str | None
 
 
 def svg(page: Page, size: Size) -> str:
-    """The page in millimetres, black on white. On a sheet, each label's outline has the class label-cell,
-    to hide when printing."""
+    """The page in millimetres, black on white, with every text escaped. On a sheet, each label's outline
+    has the class label-cell, to hide when printing."""
     out = [
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {page.w:g} {page.h:g}" width="{page.w:g}mm"'
         f' height="{page.h:g}mm" font-family="Helvetica, Arial, \'Liberation Sans\', sans-serif">',

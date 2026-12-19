@@ -16,7 +16,7 @@ from ..inbox import Inbox
 from ..sources import discovery
 from ..sync import dhcp_rows
 from .common import by_field, changed, con, config, inv, mark_online, settings, syncer
-from .traffic import RANGE_LABELS, chart_view, range_arg
+from .traffic import RANGE_LABELS, chart_view, day_totals, range_arg
 from .traffic import enabled as telemetry_on
 
 bp = Blueprint("inventory", __name__)
@@ -192,12 +192,9 @@ def filtered_hosts():
 def _render_hosts(drawer=None, form=None, problems=(), host=None):
     hosts, q, f = filtered_hosts()
     i = inv()
-    traffic = None  # host id: bytes down plus up in the last 24 hours, while telemetry is on
-    if telemetry_on():
-        totals = tm.summary(con(), i.hosts(), i.subnets(), "24h", time.time())["hosts"]
-        traffic = {host_id: rx + tx for host_id, (rx, tx) in totals.items()}
-        if request.args.get("sort") == "traffic":
-            hosts.sort(key=lambda h: traffic.get(h["id"], 0), reverse=True)
+    traffic = day_totals(i.hosts(), i.subnets())
+    if traffic is not None and request.args.get("sort") == "traffic":
+        hosts.sort(key=lambda h: traffic.get(h["id"], 0), reverse=True)
     page = render_template(
         "hosts.html",
         hosts=hosts,
