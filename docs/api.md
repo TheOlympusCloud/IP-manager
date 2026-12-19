@@ -60,7 +60,7 @@ curl -H "Authorization: Bearer $TOKEN" $IPM/hosts
 | `401` | No token, or a wrong, expired or revoked one |
 | `403` | The token lacks the scope, or its user is read only |
 | `404` | No such subnet, host, alias or inbox device |
-| `409` | A subnet that still has hosts, or a sync that did not go through (see [Sync](#sync)) |
+| `409` | A subnet whose hosts have nowhere to go, or a sync that did not go through (see [Sync](#sync)) |
 | `422` | Not saved: `problems` says why, one entry per field, the same messages as the pages |
 | `429` | Too many wrong tokens from this address |
 
@@ -87,9 +87,9 @@ Lists (`tags`, `aliases`) are JSON arrays; a comma-separated string works too. T
 | `POST /subnets` | write | Add one: `name`, `cidr`, `vlan`, `gateway`, `dhcp_start`, `dhcp_end`, `notes`, its [IPv6](ipv6.md): `ipv6_mode` (`""`, `static`, `ula` or `tracked`), `ipv6_prefix` (the /64, for static and ULA) or `ipv6_iface` (the router interface, for tracked), and the [DHCP option](dhcp-options.md) defaults of its reservations, with the same `dhcp_` fields as a host |
 | `GET /subnets/<id>` | read | One subnet |
 | `PATCH /subnets/<id>` | write | Change the fields sent |
-| `DELETE /subnets/<id>` | write | Delete an empty subnet (`409` while it has hosts) |
-| `GET /subnets/<id>/next-free` | read | The first free address outside the DHCP pool: `{"ip": "10.0.10.12"}`, or `null` |
-| `GET /hosts` | read | Every host; filter with `?hostname=`, `?ip=`, `?mac=`, `?subnet_id=`, `?tag=` |
+| `DELETE /subnets/<id>` | write | Delete a subnet. Its hosts move to the subnet around it; `409` when one has nowhere to go |
+| `GET /subnets/<id>/next-free` | read | The first free address outside the DHCP pools, also those of the subnets around and inside it: `{"ip": "10.0.10.12"}`, or `null` |
+| `GET /hosts` | read | Every host; filter with `?hostname=`, `?ip=`, `?mac=`, `?subnet_id=` (the hosts saved in that subnet, not those of the subnets inside it), `?tag=` |
 | `POST /hosts` | write | Add one: `hostname`, `subnet_id`, `ip`, `ipv6` (an [IPv6](ipv6.md) interface ID such as `::10`, or a full address in the subnet's prefix), `mac`, `type` (`static` or `reservation`), `tags`, `aliases`, `notes`, its [uptime check](uptime.md): `check_ping` (true or false), `check_ports` (a list of TCP ports), and for a reservation its [DHCP options](dhcp-options.md): `dhcp_lease`, `dhcp_gateway`, `dhcp_dns` (a list), `dhcp_boot`, `dhcp_server`, `dhcp_options` (a list such as `["42,10.0.10.1"]`) |
 | `GET /hosts/<id>` | read | One host, with `ipv6_address` (its full IPv6 address, or `null` while unknown), `online`, `last_seen` and `up`: its [uptime check](uptime.md) answers (`true`) or not (`false`); `null` without a check, before its first result or while checks are off. `GET /hosts` has them too |
 | `PATCH /hosts/<id>` | write | Change the fields sent; `tags` and `aliases` replace the whole list |

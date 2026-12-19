@@ -50,7 +50,8 @@ each option is checked the way dnsmasq reads it before it is saved:
 
 ## Subnet defaults
 
-A subnet's DHCP options apply to the reservations in it. A host's own value wins field by field: a host
+A subnet's DHCP options apply to the reservations in it, and only to those: a host in a block inside a
+network gets the block's defaults, not the network's. A host's own value wins field by field: a host
 with its own lease time still gets the subnet's DNS servers. Other options merge by option, so a host's
 `42,…` replaces the subnet's `42,…` and keeps the rest. A host's `3` with no value removes the subnet's
 gateway for that host only.
