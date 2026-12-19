@@ -21,15 +21,16 @@ def test_full_import(con):
     rep = netbox.run(con, **files())
     inv = Inventory(con)
     subnets = {s["name"]: s for s in inv.subnets()}
-    assert set(subnets) == {"Servers", "Cameras"}
+    assert set(subnets) == {"Servers", "Cameras", "Overlapping"}  # 10.0.10.0/25 sits inside Servers
     assert subnets["Servers"]["vlan"] == 10 and subnets["Cameras"]["vlan"] == 40
+    # the range's /24 mask puts the pool on Servers, not on the /25 inside it
     assert (subnets["Servers"]["dhcp_start"], subnets["Servers"]["dhcp_end"]) == (
         "10.0.10.200",
         "10.0.10.249",
     )
     assert rep["prefixes"].skipped == [
         "row 4: status Deprecated",
-        "row 5 (10.0.10.0/25): Overlaps Servers (10.0.10.0/24).",
+        "row 6 (10.0.40.0/24): There is already a subnet with this CIDR: Cameras.",
     ]
     assert rep["ranges"].skipped == ["row 4 (192.168.5.10-192.168.5.20): no subnet contains it"]
 
@@ -38,6 +39,7 @@ def test_full_import(con):
     assert hosts["nas"]["type"] == "static" and hosts["nas"]["tags"] == "storage,backup"
     assert hosts["nas"]["notes"] == "Synology in the rack" and hosts["nas"]["source"] == "import"
     assert hosts["jellyfin"]["type"] == "reservation" and hosts["jellyfin"]["mac"] == "bc:24:11:00:00:01"
+    assert hosts["nas"]["subnet_id"] == subnets["Servers"]["id"]  # its /24 mask names Servers, not the /25 inside
     skipped = rep["addresses"].skipped
     assert any("in-pool" in s and "DHCP pool" in s for s in skipped)
     assert any("no DNS name" in s for s in skipped)

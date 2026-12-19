@@ -46,10 +46,11 @@ def _tracks_removal(source: str) -> bool:
 
 
 def subnet_of(ip: str, subnets: list[dict], ipv6: str = "") -> dict | None:
-    """The subnet that holds the IPv4 address ``ip``, or else the one whose IPv6 prefix holds ``ipv6``."""
+    """Where a device goes: the network of its IPv4 address ``ip`` (``val.subnet_of``), or, when it has none, the
+    subnet whose IPv6 prefix holds ``ipv6``."""
     try:
-        addr = ipaddress.IPv4Address(ip)
-        return next((s for s in subnets if addr in val.network(s)), None)
+        ipaddress.IPv4Address(ip)
+        return val.subnet_of(ip, subnets)
     except ValueError:
         pass
     try:
@@ -94,14 +95,14 @@ def suggest(d: Mapping, subnets: list[dict], hosts: list[dict]) -> dict:
     ip, moved = "", False
     if subnet:
         used = {h["ip"] for h in hosts}
-        system = val.system_addresses(subnet)
+        system, pools = val.reserved(subnet, subnets)
         if (
             not d["ip"]  # found only by its IPv6 address
             or d["ip"] in used
-            or val.in_pool(subnet, d["ip"])
             or int(ipaddress.IPv4Address(d["ip"])) in system
+            or any(val.in_pool(s, d["ip"]) for s in pools)
         ):
-            ip, moved = val.next_free(subnet, used) or "", True
+            ip, moved = val.next_free(subnet, used, subnets) or "", True
         else:
             ip = d["ip"]
     form = {
@@ -225,8 +226,9 @@ class Inbox:
             a = r["announced"] = announced.get(r["ip"])
             if a and not r["name"]:
                 r["name"] = a["name"] or a["host"]
-            r["subnet"] = subnet_of(r["ip"], subnets, r["ipv6"])
-            r["in_pool"] = bool(r["subnet"] and r["ip"] and val.in_pool(r["subnet"], r["ip"]))
+            holders = val.containing(r["ip"], subnets)
+            r["subnet"] = holders[0] if holders else subnet_of(r["ip"], subnets, r["ipv6"])
+            r["in_pool"] = any(val.in_pool(s, r["ip"]) for s in holders)
             r["vendor"] = devices.vendor(r["mac"], oui)
             hint = " ".join(x for x in (r["name"], a and a["model"]) if x)
             r["kind"] = devices.guess(hint, r["vendor"], r["source"], r["ref"])

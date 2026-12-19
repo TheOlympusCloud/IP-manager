@@ -33,9 +33,9 @@ from typing import NamedTuple
 from . import audit, db, notify
 from .config import Config
 from .db import Settings
-from .inbox import subnet_of
 from .inventory import Inventory
 from .sync import AdapterError, RouterAdapter, Traffic, Unsupported, make_adapter
+from .validation import subnet_of
 
 log = logging.getLogger(__name__)
 STEPS = {60: "telemetry.minute_days", 3600: "telemetry.hourly_days", 86400: "telemetry.daily_days"}

@@ -208,8 +208,9 @@ def test_subnets(web, con, admin):
     assert r.status_code == 201
     subnet = r.get_json()["subnet"]
     assert r.headers["Location"].endswith(f"/api/v1/subnets/{subnet['id']}") and subnet["vlan"] == 10
-    r = web.post("/api/v1/subnets", json={"name": "Lab", "cidr": "10.0.10.128/25"}, headers=h)
-    assert r.status_code == 422 and r.get_json()["problems"][0]["message"] == "Overlaps Servers (10.0.10.0/24)."
+    r = web.post("/api/v1/subnets", json={"name": "Lab", "cidr": "10.0.10.0/24"}, headers=h)
+    assert r.status_code == 422
+    assert r.get_json()["problems"][0]["message"] == "There is already a subnet with this CIDR: Servers."
     r = web.patch(f"/api/v1/subnets/{subnet['id']}", json={"vlan": None, "notes": "rack"}, headers=h)
     assert r.get_json()["subnet"]["vlan"] is None and r.get_json()["subnet"]["cidr"] == "10.0.10.0/24"
     assert web.get(f"/api/v1/subnets/{subnet['id']}/next-free", headers=h).get_json() == {"ip": "10.0.10.2"}

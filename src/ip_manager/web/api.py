@@ -251,7 +251,7 @@ def subnet_delete(subnet_id: int):
 @bp.get("/subnets/<int:subnet_id>/next-free")
 def next_free(subnet_id: int):
     subnet = inv().subnet(subnet_id) or abort(404, "No such subnet.")
-    return jsonify(ip=val.next_free(subnet, [h["ip"] for h in inv().hosts()]))
+    return jsonify(ip=val.next_free(subnet, [h["ip"] for h in inv().hosts()], inv().subnets()))
 
 
 @bp.get("/hosts")

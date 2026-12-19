@@ -50,7 +50,7 @@ class Inventory:
 
     def save_subnet(self, form: Mapping, subnet_id: int | None = None) -> tuple[dict | None, list[val.Problem]]:
         others = [s for s in self.subnets() if s["id"] != subnet_id]
-        values, problems = val.validate_subnet(form, others, self.hosts(subnet_id) if subnet_id else [])
+        values, problems = val.validate_subnet(form, others, self.hosts(), subnet_id)
         if val.errors(problems):
             return None, problems
         old = self.subnet(subnet_id) if subnet_id else None
@@ -85,15 +85,29 @@ class Inventory:
                     f" {DHCP_VALUES}, :ts, :ts)",
                     {**values, "ts": ts},
                 ).lastrowid
+            self._rehome(self.subnets())
         return subnet_id
 
+    def _rehome(self, subnets: list[dict]) -> None:
+        """Move each host whose subnet is gone from ``subnets`` or no longer holds its address."""
+        by_id = {s["id"]: s for s in subnets}
+        for h in self.con.execute("SELECT id, ip, subnet_id FROM hosts").fetchall():
+            own = by_id.get(h["subnet_id"])
+            if own and ipaddress.IPv4Address(h["ip"]) in val.network(own):
+                continue
+            home = val.subnet_of(h["ip"], subnets)
+            if home:
+                self.con.execute("UPDATE hosts SET subnet_id = ? WHERE id = ?", (home["id"], h["id"]))
+
     def delete_subnet(self, subnet_id: int) -> str | None:
-        """Returns an error message if the subnet still has hosts."""
-        n = self.con.execute("SELECT COUNT(*) FROM hosts WHERE subnet_id = ?", (subnet_id,)).fetchone()[0]
+        """Returns an error message if the subnet has hosts that no subnet around it can take."""
+        others = [s for s in self.subnets() if s["id"] != subnet_id]
+        n = sum(not val.subnet_of(h["ip"], others) for h in self.hosts(subnet_id))
         if n:
             return f"Move or delete its {n} host(s) first."
         old = self.subnet(subnet_id)
         with self.con:
+            self._rehome(others)
             self.con.execute("DELETE FROM subnets WHERE id = ?", (subnet_id,))
         if old:
             audit.change(self.con, "subnet", "subnet", old["name"], old, None)
@@ -189,18 +203,21 @@ class Inventory:
             "ipv6": sum(bool(h.get("ipv6")) for h in hosts),
         }
 
-    def cells(self, subnet: Mapping, hosts: list[Mapping], block: int = 0) -> list[dict]:
-        """One /24 block of the address map: state of each address, in order."""
+    def cells(self, subnet: Mapping, hosts: list[Mapping], subnets: list[Mapping], block: int = 0) -> list[dict]:
+        """One /24 block of the address map: state of each address, in order.
+
+        System addresses and pools are the ones a host of this subnet can't take (``val.reserved``).
+        """
         net = val.network(subnet)
         first = int(net.network_address) + block * 256
         count = min(256, net.num_addresses - block * 256)
         by_ip = {int(ipaddress.IPv4Address(h["ip"])): h for h in hosts}
-        system = val.system_addresses(subnet)
-        p = val.pool(subnet)
+        system, pooled = val.reserved(subnet, subnets)
+        pools = [val.pool(s) for s in pooled]
         out = []
         for n in range(first, first + count):
             host = by_ip.get(n)
-            pool_ = bool(p and p[0] <= n <= p[1])
+            pool_ = any(a <= n <= b for a, b in pools)
             state = (
                 "system" if n in system else ("static" if host["type"] == "static" else "reserved") if host else "free"
             )
@@ -211,7 +228,7 @@ class Inventory:
                     "state": state,
                     "in_pool": pool_,
                     "host": host,
-                    "label": system.get(n, ""),
+                    "label": system[n][0] if n in system else "",
                 }
             )
         return out

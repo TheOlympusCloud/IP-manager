@@ -22,8 +22,15 @@ from .traffic import enabled as telemetry_on
 bp = Blueprint("inventory", __name__)
 
 
+def _in(subnet, hosts):
+    """Hosts anywhere in the subnet's range, including those of the subnets inside it."""
+    net = val.network(subnet)
+    return [h for h in hosts if ipaddress.IPv4Address(h["ip"]) in net]
+
+
 def _rows(i, subnets, hosts):
-    return [(s, i.usage(s, [h for h in hosts if h["subnet_id"] == s["id"]])) for s in subnets]
+    """Each subnet with its usage and ``depth``: how many subnets it sits inside (0 for a top-level one)."""
+    return [({**s, "depth": len(val.around(s, subnets))}, i.usage(s, _in(s, hosts))) for s in subnets]
 
 
 @bp.get("/")
@@ -60,8 +67,8 @@ def overview():
         last_ok=sy.last_run(("applied", "no_changes")),
         pending=len(sy.pending()),
         router=settings().get("router.host"),
-        total=sum(u["size"] for _, u in rows),
-        used=sum(u["used"] for _, u in rows),
+        total=sum(u["size"] for s, u in rows if not s["depth"]),
+        used=sum(u["used"] for s, u in rows if not s["depth"]),
         traffic=traffic,
         wifi={"snap": snap, "count": len(on_wifi), "groups": wifi.groups(on_wifi)} if snap else None,
         uptime={
@@ -102,12 +109,15 @@ def subnet_new():
 def _render_subnet(subnet_id, drawer=None, form=None, problems=()):
     i = inv()
     subnet = i.subnet(subnet_id) or abort(404)
-    hosts = i.hosts(subnet_id)
+    subnets = i.subnets()
+    hosts = _in(subnet, i.hosts())
     net = val.network(subnet)
+    inside = val.inside(subnet, subnets)
+    children = [c for c in inside if not val.around(c, inside)]
     blocks = max(1, net.num_addresses // 256)
     block = min(max(request.args.get("block", 0, type=int), 0), blocks - 1)
     selected = request.args.get("ip")
-    cells = i.cells(subnet, hosts, block)
+    cells = i.cells(subnet, hosts, subnets, block)
     sel = next((c for c in cells if c["ip"] == selected), None)
     if sel is None and selected:
         try:
@@ -119,6 +129,9 @@ def _render_subnet(subnet_id, drawer=None, form=None, problems=()):
     page = render_template(
         "subnet.html",
         subnet=subnet,
+        parents=val.around(subnet, subnets)[::-1],
+        children=children,
+        home=val.subnet_of(sel["ip"], subnets) if sel else None,
         usage=i.usage(subnet, hosts),
         cells=cells,
         sel=sel,
@@ -177,7 +190,8 @@ def filtered_hosts():
 
         hosts = [h for h in hosts if match(h)]
     if f["subnet"]:
-        hosts = [h for h in hosts if str(h["subnet_id"]) == f["subnet"]]
+        subnet = inv().subnet(int(f["subnet"])) if f["subnet"].isdigit() else None
+        hosts = _in(subnet, hosts) if subnet else []
     if f["type"]:
         hosts = [h for h in hosts if h["type"] == f["type"]]
     if f["source"]:
@@ -273,7 +287,7 @@ def host_new():
     if form["subnet_id"] and not form["ip"]:
         subnet = inv().subnet(form["subnet_id"])
         if subnet:
-            form["ip"] = val.next_free(subnet, [h["ip"] for h in inv().hosts()]) or ""
+            form["ip"] = val.next_free(subnet, [h["ip"] for h in inv().hosts()], inv().subnets()) or ""
     return _render_hosts("host", form)
 
 
@@ -403,4 +417,5 @@ def api_next_free(subnet_id: int):
     subnet = inv().subnet(subnet_id) or abort(404)
     exclude = request.args.get("exclude", type=int)
     used = [h["ip"] for h in inv().hosts() if h["id"] != exclude]
-    return jsonify(ip=val.next_free(subnet, used, request.args.get("after")), pool=val.pool_label(subnet))
+    ip = val.next_free(subnet, used, inv().subnets(), request.args.get("after"))
+    return jsonify(ip=ip, pool=val.pool_label(subnet))

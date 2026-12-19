@@ -7,7 +7,8 @@ subnets and hosts, and writes them to the router's DHCP and DNS.
 
 **[Watch the tour](docs/media/ip-manager-tour.mp4)** (3:25, [English captions](docs/media/ip-manager-tour.srt))
 
-- **Subnets**: CIDR, VLAN, gateway, DHCP pool, with an address map of every /24.
+- **Subnets**: CIDR, VLAN, gateway, DHCP pool, with an address map of every /24. A subnet can sit
+  inside another, such as a /24 block for databases inside a /16 server VLAN.
 - **IPv6** (optional, per subnet): a static, ULA or tracked /64 prefix. Hosts keep only their interface
   ID (`::10`), so their addresses follow a prefix the ISP changes. Each host with one gets an AAAA
   record, a reservation also its DHCPv6 address, and the inbox reads odhcpd's DHCPv6 leases.
@@ -154,7 +155,12 @@ ipam.example.org {
 ## Using it
 
 1. **Add subnets.** Name, CIDR, VLAN, gateway and the DHCP pool. Copy the pool from the router's DHCP
-   settings, so the app keeps static IPs and reservations out of it.
+   settings, so the app keeps static IPs and reservations out of it. A subnet can sit inside another
+   one. A subnet without a gateway inside a network is a block of it: a host of the network can take
+   any address in the block except its pool. A subnet with a gateway is a network of its own, so its
+   network, broadcast and gateway stay reserved for everyone. A new host goes to its network,
+   the smallest subnet with a gateway that holds its address. A host stays in the subnet it is saved
+   in; resizing or deleting a subnet moves only the hosts that end up outside it.
 2. **Add hosts**, or import them from NetBox. Choosing a subnet fills in the next free address.
 3. **Let it find the rest.** With a router connected, devices with a DHCP lease show up in the
    **Inbox**. Add Proxmox under Settings › Import sources to get your VMs and containers there too
