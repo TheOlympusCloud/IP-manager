@@ -37,8 +37,8 @@ Choose the router under **Settings › Router › Type** (`router.adapter`).
 
 Fields an adapter cannot write are left out of what the router should have, so they never show as a
 change: a host's lease time, DHCP options and boot settings stay in the inventory and are not sent to
-OPNsense or MikroTik. Features the router cannot do say so where they are used, and nothing else
-depends on them. A subnet that tracks the router's IPv6 prefix needs OpenWrt.
+OPNsense or MikroTik, and the host's page says so. Features the router cannot do say so where they are
+used, and nothing else depends on them. A subnet that tracks the router's IPv6 prefix needs OpenWrt.
 
 pfSense is not supported, see [pfSense](#pfsense-not-supported). Neither is OPNsense's ISC DHCP, which
 has no API for its static mappings: move to dnsmasq or Kea first (both import ISC's mappings).
@@ -371,9 +371,9 @@ overwritten at the next apply.
 The API has no staged changes, so a **dry run** works out the calls and sends none of them. If a call
 fails, the apply stops there. When the first call was turned down (for example a missing privilege),
 the history says nothing was changed. Otherwise it says the firewall may have changed, since a call
-that got no answer may still have been carried out. Apply again to finish: the next apply compares
-with what is there. OPNsense keeps the configuration before each change under System › Configuration
-› History, where it can be compared and reverted.
+that got no answer or a server error (5xx) may still have been carried out. Apply again to finish:
+the next apply compares with what is there. OPNsense keeps the configuration before each change under
+System › Configuration › History, where it can be compared and reverted.
 
 ### DHCP leases
 
