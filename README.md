@@ -43,6 +43,12 @@ subnets and hosts, and writes them to the router's DHCP and DNS.
 - **Wi-Fi clients** (optional): the access point, band, network, signal, link rates and connection
   time of every device on the router's Wi-Fi, in the hosts table, on each host's page and on a Wi-Fi
   page that also shows unknown devices. Being on Wi-Fi counts for "last seen".
+- **Network map**: the router, its subnets and VLANs, the hosts in each, the Proxmox guests on their
+  nodes and the Wi-Fi access points with their clients, as a tree you can drag and zoom. Hosts are
+  coloured by state (up, down, offline) or by their traffic over 24 hours; click one to open it.
+- **Labels with QR codes** for the rack: name, DNS name, IP and MAC, for one host or many, on Brother,
+  Dymo or 2 × 1 in thermal labels or A4 and Letter sheets. Print from the browser, or download a PDF or
+  PNG; the QR code opens the host's page.
 - **Traffic per host**, read straight from the router (OpenWrt with nlbwmon) and kept in the app's own
   database: a 24 h column in the hosts table, charts per host over 1 h to 1 y, internet totals, the
   busiest hosts and totals per subnet, and a JSON API. No monitoring stack needed.
@@ -175,6 +181,9 @@ an older script or LuCI made the reservations.
   and per subnet, and what is written to the router.
 - [Wake-on-LAN](docs/wake-on-lan.md): waking hosts through the router, the package it needs, and the
   fallback from the server.
+- [Network map](docs/topology.md): what the map shows, moving around, the colours, and where its data
+  comes from.
+- [Labels](docs/labels.md): the label sizes, printing, PDF and PNG, and the address in the QR code.
 - [Uptime checks](docs/uptime.md): ping and TCP checks per host, ping without root in an LXC,
   the flap threshold, and what is kept.
 - [Notifications](docs/notifications.md): channels and their secrets, the events, the rules against

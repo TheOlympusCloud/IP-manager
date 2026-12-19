@@ -96,6 +96,7 @@ read-only API token:
   lease fills it in.
 
 Templates are skipped. A guest on a node that is down is still listed, with what was known before.
+Each scan also records the node every guest runs on, for the [network map](topology.md).
 
 **Removed guests.** Hosts approved from Proxmox, and hosts whose MAC matches a guest (for example ones
 imported from NetBox), are linked to that guest. When a scan no longer lists it, the host gets a
@@ -298,6 +299,7 @@ A source lives in this package, like the router adapters. Adding one takes three
 | `Device.mac`, `ip`, `name`, `label` | What the inbox shows; `label` is the grey badge, such as `VM 101 on pve1` |
 | `Device.dhcp` | The device takes its address from DHCP, so it is suggested as a reservation |
 | `Report.devices` | Everything the source knows about now; pending devices it no longer lists drop out |
+| `Report.runs_on` | Optional: the machine each device runs on, by `ref`, such as a guest's Proxmox node. The [map](topology.md) joins the device's host to the host with that name. Needs `tracks_removal`, which links hosts to their device |
 | `Report.seen` | `(mac, ip)` pairs heard from just now; they set "last seen" |
 | `Kind(label, enabled, make, interval, tracks_removal=False, reports_seen=False)` | `enabled(settings)` says whether the source is set up and turned on; `make(settings, router_adapter)` builds it for a scan and may raise `SourceError`. `interval` names the setting with the minutes between scans. With `tracks_removal`, hosts are linked to their device and flagged when a full report no longer lists it. With `reports_seen`, each successful scan is when [offline and back-online notifications](notifications.md#events) are checked |
 
