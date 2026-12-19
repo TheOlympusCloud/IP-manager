@@ -8,7 +8,7 @@
   <div><h1>Overview</h1>
   {% if rows %}<p>{% if domain %}<span class="mono">{{ domain }}</span> · {% endif %}{{ rows|length }} subnet{{ "s" if rows|length != 1 }} · {{ used }} of {{ "{:,}".format(total) }} addresses in use</p>
   {% else %}<p>Nothing here yet. Three steps get you to a working source of truth.</p>{% endif %}</div>
-  {% if rows and can_edit %}<div class="row"><a class="btn btn-primary" href="{{ url_for('inventory.host_new') }}">{{ icon('plus') }}Add host</a></div>{% endif %}
+  {% if rows %}<div class="row"><a class="btn" href="{{ url_for('topology.page') }}">{{ icon('map') }}Map</a>{% if can_edit %}<a class="btn btn-primary" href="{{ url_for('inventory.host_new') }}">{{ icon('plus') }}Add host</a>{% endif %}</div>{% endif %}
 </div>
 
 {% if last and last.result == "failed" %}

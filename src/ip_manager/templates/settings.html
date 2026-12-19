@@ -9,7 +9,7 @@
 <main class="page">
 <div class="page-head"><div><h1>Settings</h1><p>Everything here can also be set in the config file{% if config_source %} (<span class="mono">{{ config_source }}</span>){% endif %} or the environment. Values set there are locked here.</p></div></div>
 <div class="settings">
-<nav class="settings-nav" aria-label="Settings sections"><a href="#general" aria-current="true">General</a><a href="#routers">Router</a><a href="#wol">Wake-on-LAN</a><a href="#import">Import sources</a><a href="#telemetry">Telemetry</a><a href="#uptime">Uptime checks</a><a href="#notifications">Notifications</a><a href="#git">Git export</a><a href="#backup">Backup</a><a href="#audit">Audit log</a><a href="#api">API tokens</a><a href="#users">Users &amp; sign-in</a></nav>
+<nav class="settings-nav" aria-label="Settings sections"><a href="#general" aria-current="true">General</a><a href="#routers">Router</a><a href="#wol">Wake-on-LAN</a><a href="#labels">Labels</a><a href="#import">Import sources</a><a href="#telemetry">Telemetry</a><a href="#uptime">Uptime checks</a><a href="#notifications">Notifications</a><a href="#git">Git export</a><a href="#backup">Backup</a><a href="#audit">Audit log</a><a href="#api">API tokens</a><a href="#users">Users &amp; sign-in</a></nav>
 <div>
 
 <section class="settings-section" id="general"><header><h2>General</h2><p>The home domain is appended to every hostname to build its DNS name. Use the same domain as the router's local domain.</p></header>
@@ -61,6 +61,18 @@
     <span class="hint">Admins get a Wake button on each host with a MAC address. The API wakes hosts with a token that has the sync scope.</span></div>
   <div class="field"><div class="row"><input class="switch" type="checkbox" id="w2" name="wol.local" value="1"{% if s.get('wol.local') %} checked{% endif %}{{ dis('wol.local') }}><label for="w2" class="label">Send it from this server when the router cannot{{ lock('wol.local') }}</label></div>
     <span class="hint">Only for hosts in a subnet this server has an address in: a magic packet does not cross routers.</span></div>
+  {% if can_edit %}<div><button class="btn btn-primary" type="submit">Save</button></div>{% endif %}
+  </form>
+</section>
+
+<section class="settings-section" id="labels"><header><h2>Labels</h2><p>Printable labels for hosts, from the hosts table or a host's page: name, DNS name, IP, MAC and a QR code that opens the host here. See the labels docs.</p></header>
+  <form method="post" action="{{ url_for('settings.labels_settings') }}" class="stack">{{ csrf() }}
+  <div class="form-grid">
+    <div class="field full"><label for="l1">QR code address{{ lock('labels.url') }} <span class="opt">optional</span></label><input class="input mono" id="l1" name="labels.url" value="{{ s.get('labels.url') }}" placeholder="{{ request.url_root.rstrip('/') }}"{{ ro('labels.url') }}>
+      <span class="hint">How phones on your network reach IP Manager, for example <span class="mono">https://ipam.home.arpa</span>. Empty means the address the labels page is opened at. Labels already printed keep their old address.</span></div>
+    <div class="field full"><label for="l2">Label size{{ lock('labels.size') }}</label><select class="select" id="l2" name="labels.size"{{ dis('labels.size') }}>{% for k, sz in label_sizes.items() %}<option value="{{ k }}"{% if s.get('labels.size') == k %} selected{% endif %}>{{ sz.label }}</option>{% endfor %}</select>
+      <span class="hint">The size the labels page starts with. Any other can be picked there.</span></div>
+  </div>
   {% if can_edit %}<div><button class="btn btn-primary" type="submit">Save</button></div>{% endif %}
   </form>
 </section>

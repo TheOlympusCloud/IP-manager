@@ -36,6 +36,7 @@ class Report:
     prefixes: dict[str, str] | None = None  # the router's IPv6 /64 per interface, for tracked subnets
     wifi: list[Station] | None = None  # the router's Wi-Fi clients now, when read
     wifi_error: str = ""  # why reading them failed
+    runs_on: dict[str, str] | None = None  # the machine each device runs on, by ref: a Proxmox guest's node
 
 
 class SourceError(Exception):

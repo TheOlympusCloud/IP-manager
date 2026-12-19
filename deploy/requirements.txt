@@ -21,6 +21,8 @@ pycparser==3.12 ; implementation_name != 'PyPy' and platform_python_implementati
     # via cffi
 pyyaml==6.0.5
     # via ip-manager
+segno==1.6.6
+    # via ip-manager
 waitress==3.0.2
     # via ip-manager
 werkzeug==3.1.9

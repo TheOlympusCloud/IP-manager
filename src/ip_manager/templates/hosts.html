@@ -5,7 +5,7 @@
 {% block main %}
 <main class="page">
 <div class="page-head"><div><h1>Hosts</h1>{% if total %}<p>{{ total }} host{{ "s" if total != 1 }} across {{ subnets|length }} subnet{{ "s" if subnets|length != 1 }}</p>{% endif %}</div>
-  {% if total %}<div class="row">{% if wifi %}<a class="btn" href="{{ url_for('wifi.page') }}">{{ icon('wifi') }}Wi-Fi</a>{% endif %}<a class="btn" href="{{ url_for('inventory.hosts_export', **request.args) }}">{{ icon('download') }}Export</a>
+  {% if total %}<div class="row">{% if wifi %}<a class="btn" href="{{ url_for('wifi.page') }}">{{ icon('wifi') }}Wi-Fi</a>{% endif %}<a class="btn" href="{{ url_for('labels.page', **request.args) }}" title="Printable labels for the hosts shown">{{ icon('printer') }}Labels</a><a class="btn" href="{{ url_for('inventory.hosts_export', **request.args) }}">{{ icon('download') }}Export</a>
     {% if can_edit %}<a class="btn" href="{{ url_for('inventory.hosts_import') }}">{{ icon('upload') }}Import</a><a class="btn btn-primary" href="{{ url_for('inventory.host_new') }}">{{ icon('plus') }}Add host</a>{% endif %}</div>{% endif %}</div>
 
 {% if total %}
@@ -29,6 +29,7 @@
 <form id="bulk" method="post" action="{{ url_for('inventory.hosts_delete') }}">{{ csrf() }}
 {% if can_edit %}
 <div class="bulkbar" role="toolbar" aria-label="Bulk actions" hidden><b><span data-count>0</span> selected</b><span class="grow"></span>
+  <button class="btn btn-sm" type="button" data-labels="{{ url_for('labels.page') }}">{{ icon('printer') }}Labels</button>
   {% if wol %}<button class="btn btn-sm" type="submit" formaction="{{ url_for('inventory.hosts_wake') }}" title="Send a Wake-on-LAN magic packet to each selected host with a MAC">{{ icon('power') }}Wake</button>{% endif %}
   <button class="btn btn-sm" type="submit" data-confirm="Delete the selected hosts? Their reservations and DNS names are removed from the router at the next apply.">Delete</button></div>
 {% endif %}

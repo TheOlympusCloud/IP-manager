@@ -163,7 +163,7 @@ def subnet_delete(subnet_id: int):
     return redirect(url_for("inventory.subnets"))
 
 
-def _filtered_hosts():
+def filtered_hosts():
     hosts = mark_online(inv().hosts())
     q = request.args.get("q", "").strip().lower()
     f = {k: request.args.get(k, "") for k in ("subnet", "type", "source", "online")}
@@ -190,7 +190,7 @@ def _filtered_hosts():
 
 
 def _render_hosts(drawer=None, form=None, problems=(), host=None):
-    hosts, q, f = _filtered_hosts()
+    hosts, q, f = filtered_hosts()
     i = inv()
     traffic = None  # host id: bytes down plus up in the last 24 hours, while telemetry is on
     if telemetry_on():
@@ -342,7 +342,7 @@ def hosts_wake():
 
 @bp.get("/hosts/export.csv")
 def hosts_export():
-    hosts, _, _ = _filtered_hosts()
+    hosts, _, _ = filtered_hosts()
     dom = settings().get("domain")
     buf = io.StringIO()
     w = csv.writer(buf)

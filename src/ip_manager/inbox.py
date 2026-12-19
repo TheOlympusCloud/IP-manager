@@ -325,6 +325,8 @@ def scan(
                 new = Inbox(con).record(name, report)
                 if report.wifi is not None or report.wifi_error:
                     wifi.save(settings, report.wifi, report.wifi_error)
+                if report.runs_on is not None:
+                    settings.set_state(f"runs_on.{name}", report.runs_on)
                 result = {"ok": True, "found": len(report.devices), "new": len(new)}
                 notify_new(con, settings, kind.label, new)
                 if kind.reports_seen:

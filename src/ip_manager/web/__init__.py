@@ -37,7 +37,7 @@ from ..config import Config
 from ..inbox import Inbox
 from ..sources import discovery
 from ..wifi import duration, level
-from . import account, api, audit, backup, inbox, inventory, settings, sync, traffic, wifi
+from . import account, api, audit, backup, inbox, inventory, labels, settings, sync, topology, traffic, wifi
 from .common import con, ensure_setup_code, syncer
 from .common import settings as current_settings
 
@@ -53,6 +53,8 @@ BLUEPRINTS: list[Blueprint] = [
     backup.bp,
     api.bp,
     wifi.bp,
+    topology.bp,
+    labels.bp,
 ]
 NAV: list[tuple[str, str, str]] = [
     ("inventory.overview", "Overview", "overview"),

@@ -73,6 +73,13 @@ FIELDS: dict[str, Field] = {
         ui=True,
         help="When the router cannot send it, send the magic packet from this server if on the host's subnet",
     ),
+    "labels.url": Field(
+        "",
+        str,
+        ui=True,
+        help="Address QR codes on labels open, e.g. https://ipam.home.arpa; empty: the address the page is opened at",
+    ),
+    "labels.size": Field("62x29", str, ui=True, help="Label size the labels page starts with"),
     "docker.url": Field(
         "",
         str,

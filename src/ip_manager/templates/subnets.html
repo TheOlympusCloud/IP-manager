@@ -5,7 +5,7 @@
 {% block main %}
 <main class="page">
 <div class="page-head"><div><h1>Subnets</h1>{% if rows %}<p>{{ rows|length }} subnet{{ "s" if rows|length != 1 }} · {{ "{:,}".format(rows|sum(attribute="1.free")) }} addresses free</p>{% endif %}</div>
-  {% if rows and can_edit %}<div class="row"><a class="btn btn-primary" href="{{ url_for('inventory.subnet_new') }}">{{ icon('plus') }}Add subnet</a></div>{% endif %}</div>
+  {% if rows %}<div class="row"><a class="btn" href="{{ url_for('topology.page') }}">{{ icon('map') }}Map</a>{% if can_edit %}<a class="btn btn-primary" href="{{ url_for('inventory.subnet_new') }}">{{ icon('plus') }}Add subnet</a>{% endif %}</div>{% endif %}</div>
 {% if rows %}
 <div class="table-wrap"><div class="table-scroll"><table class="table table-cards">
 <thead><tr><th>Name</th><th>CIDR</th><th>VLAN</th><th>Gateway</th><th>DHCP pool</th><th>Usage</th><th class="col-num">Used</th><th class="col-num">Free</th></tr></thead>

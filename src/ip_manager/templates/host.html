@@ -6,8 +6,9 @@
 <main class="page page-narrow">
 <nav class="crumb" aria-label="Breadcrumb"><a href="{{ url_for('inventory.hosts') }}">Hosts</a>{{ icon('chev', 'icon-sm') }}<span>{{ host.hostname }}</span></nav>
 <div class="page-head"><div><h1>{{ host.hostname }}</h1>{% if domain %}<p class="mono">{{ host.hostname }}.{{ domain }}</p>{% endif %}</div>
-  {% if can_edit %}<div class="row">{% if wol and host.mac %}<button class="btn" type="submit" form="wake-host" title="Send a Wake-on-LAN magic packet to {{ host.mac }}">{{ icon('power') }}Wake</button>{% endif %}
-    <a class="btn" href="{{ url_for('inventory.host_edit', host_id=host.id) }}">{{ icon('edit') }}Edit</a></div>{% endif %}</div>
+  <div class="row">{% if can_edit and wol and host.mac %}<button class="btn" type="submit" form="wake-host" title="Send a Wake-on-LAN magic packet to {{ host.mac }}">{{ icon('power') }}Wake</button>{% endif %}
+    <a class="btn" href="{{ url_for('labels.page', ids=host.id) }}">{{ icon('printer') }}Label</a>
+    {% if can_edit %}<a class="btn" href="{{ url_for('inventory.host_edit', host_id=host.id) }}">{{ icon('edit') }}Edit</a>{% endif %}</div></div>
 {% if can_edit and wol and host.mac %}<form id="wake-host" method="post" action="{{ url_for('inventory.host_wake', host_id=host.id) }}">{{ csrf() }}</form>{% endif %}
 <dl class="kv-inline">
   <div><dt>IP</dt><dd class="mono">{{ host.ip }}</dd></div>

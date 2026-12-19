@@ -11,7 +11,7 @@
 <script src="{{ url_for('static', filename='theme.js') }}"></script>
 <script src="{{ url_for('static', filename='app.js') }}" defer></script>
 </head>
-<body>
+<body class="{% block body_class %}{% endblock %}">
 {% block shell %}
 {% set active = active|default('') %}
 {% macro count(ic) %}{% if ic == "inbox" and inbox_count %}<span class="count" aria-label="{{ inbox_count }} pending">{{ inbox_count }}</span>{% endif %}{% endmacro %}

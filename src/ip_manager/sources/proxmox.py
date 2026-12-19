@@ -130,8 +130,10 @@ class ProxmoxSource(Source):
     def scan(self) -> Report:
         guests = self.api.get("/cluster/resources?type=vm")
         try:
+            guests = [g for g in guests if g.get("type") in ("qemu", "lxc") and not g.get("template")]
             return Report(
-                [self._guest(g) for g in guests if g.get("type") in ("qemu", "lxc") and not g.get("template")]
+                [self._guest(g) for g in guests],
+                runs_on={f"{g['type']}/{int(g['vmid'])}": str(g["node"]) for g in guests},
             )
         except (AttributeError, KeyError, TypeError, ValueError) as e:
             raise SourceError(f"proxmox: unexpected answer from the API ({type(e).__name__}: {e})") from e

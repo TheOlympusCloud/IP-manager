@@ -9,6 +9,7 @@ dependencies = [
     "waitress>=3.0",
     "pyyaml>=6.0",
     "cryptography>=42",
+    "segno>=1.6",
 ]
 
 [project.scripts]

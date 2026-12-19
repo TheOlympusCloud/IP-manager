@@ -8,10 +8,11 @@ import os
 import re
 import sqlite3
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
 
-from .. import auth, backup, db, export, notify, sources, tokens, uptime
+from .. import auth, backup, db, export, labels, notify, sources, tokens, uptime
 from .. import telemetry as tm
 from .. import validation as val
 from ..config import FIELDS, coerce
@@ -143,6 +144,7 @@ def render(channel_form: dict | None = None, problems=(), status: int = 200):
         backup_dir=backup.backup_dir(s),
         backup_phrase=backup.passphrase(config())[1],
         backup_phrase_path=backup.passphrase_path(config()),
+        label_sizes=labels.SIZES,
     )
     return html, status
 
@@ -253,6 +255,23 @@ def router_test():
 def wol_settings():
     _flash_saved(_save(["wol.enabled", "wol.local"], request.form))
     return _back("wol")
+
+
+@bp.post("/settings/labels")
+def labels_settings():
+    url = request.form.get("labels.url", "").strip().rstrip("/")
+    p = urlsplit(url)
+    if url and not (p.scheme in ("http", "https") and p.hostname and not (p.username or p.query or p.fragment)):
+        flash("The QR code address must be like https://ipam.home.arpa, without a query.", "error")
+        return _back("labels")
+    if request.form.get("labels.size") not in labels.SIZES and not settings().locked("labels.size"):
+        flash("Choose one of the label sizes.", "error")
+        return _back("labels")
+    errs = _save(["labels.size"], request.form)
+    if not settings().locked("labels.url"):
+        settings().set("labels.url", url)
+    _flash_saved(errs)
+    return _back("labels")
 
 
 @bp.post("/settings/sources")
