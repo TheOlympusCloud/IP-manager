@@ -145,6 +145,14 @@ def test_suggestion_goes_to_the_network_not_a_block_inside_it(con, inv, servers)
     assert (s["subnet_id"], s["ip"], s["ok"]) == (servers["id"], "10.0.10.3", True)
 
 
+def test_suggestion_moves_a_lease_out_of_the_pool_of_a_block_inside_its_network(con, inv, servers):
+    inv.save_subnet({"name": "Low", "cidr": "10.0.10.0/26", "dhcp_start": "10.0.10.2", "dhcp_end": "10.0.10.9"})
+    Inbox(con).record("proxmox", Report([WIKI]))  # 10.0.10.3 goes to Servers, but Low's pool has it
+    d = pending(con)[0]
+    s = d["suggestion"]
+    assert d["in_pool"] and (s["subnet_id"], s["ip"], s["ok"]) == (servers["id"], "10.0.10.10", True)
+
+
 def test_pool_label_counts_the_pools_around_the_subnet(con, inv, servers):
     inv.save_subnet({"name": "Top", "cidr": "10.0.10.192/26"})
     Inbox(con).record("lease", Report([PHONE]))  # 10.0.10.231 is in Top, inside the Servers pool

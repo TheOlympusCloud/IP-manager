@@ -145,6 +145,17 @@ def test_clearing_a_subnets_boot_file_a_host_relies_on_is_refused(inv, servers):
     assert saved is None and "pxe set only a boot server" in p[0].message
 
 
+def test_clearing_a_boot_file_counts_only_the_subnets_own_hosts(inv, servers):
+    sid = servers["id"]
+    inv.save_subnet({**servers, "vlan": "10", "dhcp_boot": "ipxe.efi"}, sid)
+    low, p = inv.save_subnet({"name": "Low", "cidr": "10.0.10.0/26", "dhcp_boot": "lab.efi"})
+    assert low, p
+    pxe = {"hostname": "pxe", "subnet_id": sid, "ip": "10.0.10.30", "type": "reservation", "mac": "9c:6b:00:00:00:30"}
+    assert inv.save_host({**pxe, "dhcp_server": "10.0.10.5"})[0]  # in Servers, in Low's range
+    saved, p = inv.save_subnet({**low, "dhcp_boot": ""}, low["id"])
+    assert saved and saved["dhcp_boot"] == "", p
+
+
 def test_host_values_replace_the_subnet_defaults_field_by_field():
     subnet = {
         "dhcp_lease": "1d",

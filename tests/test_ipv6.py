@@ -152,6 +152,16 @@ def test_same_interface_id_is_fine_in_another_subnet(inv, v6net, tracked):
 LAB = {"name": "Lab", "cidr": "10.0.10.64/26", "gateway": "10.0.10.65", "ipv6_mode": "ula", "ipv6_prefix": ULA64}
 
 
+def test_turning_ipv6_off_counts_only_the_subnets_own_hosts(inv, v6net):
+    lab, p = inv.save_subnet(LAB)
+    assert lab, p
+    assert inv.save_host({"hostname": "nas", "subnet_id": v6net["id"], "ip": "10.0.10.10", "ipv6": "::10"})[0]
+    saved, problems = inv.save_subnet({**lab, "ipv6_mode": ""}, lab["id"])  # nas is in Servers, around Lab
+    assert saved and saved["ipv6_mode"] == "", problems
+    _, problems = inv.save_subnet({**v6net, "vlan": "10", "ipv6_mode": ""}, v6net["id"])
+    assert [p.message for p in problems] == ["1 host(s) have an IPv6 address: nas. Clear them first."]
+
+
 def test_hosts_a_subnet_change_moves_must_keep_a_free_interface_id(inv, v6net):
     lab, _ = inv.save_subnet(LAB)
     assert inv.save_host({"hostname": "nas", "subnet_id": v6net["id"], "ip": "10.0.10.10", "ipv6": "::10"})[0]
@@ -174,6 +184,19 @@ def test_hosts_a_subnet_change_moves_must_keep_a_free_interface_id(inv, v6net):
     pi = next(h for h in inv.hosts() if h["hostname"] == "pi")
     assert inv.save_host({**pi, "ipv6": ""}, pi["id"])[0]
     assert inv.delete_subnet(lab["id"]) is None and inv.host(pi["id"])["subnet_id"] == v6net["id"]
+
+
+def test_a_device_known_only_by_ipv6_in_a_nested_subnet_avoids_the_pool_around_it(con, inv, v6net):
+    top, p = inv.save_subnet({**LAB, "name": "Top", "cidr": "10.0.10.192/26", "gateway": "10.0.10.193"})
+    assert top, p
+    for n in range(194, 200):
+        assert inv.save_host({"hostname": f"h{n}", "subnet_id": top["id"], "ip": f"10.0.10.{n}"})[0]
+    phone = str(ipaddress.IPv6Network(top["ipv6_prefix"]).network_address + 0x31)
+    Inbox(con).record("lease", Report([Device(PHONE_MAC, PHONE_MAC, "", "phone", dhcp=True, ipv6=phone)]))
+    [d] = Inbox(con).pending(devices.BUNDLED)
+    assert d["subnet"]["id"] == top["id"] and not d["in_pool"]
+    s = d["suggestion"]  # Servers' pool .200-.249 lies inside Top
+    assert (s["subnet_id"], s["ip"], s["ipv6"], s["ok"]) == (top["id"], "10.0.10.250", "::31", True)
 
 
 def test_helpers():

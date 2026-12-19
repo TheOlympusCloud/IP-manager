@@ -199,6 +199,17 @@ def test_summary_matches_devices_to_hosts_by_mac_then_address(con, lab):
     assert [(x["subnet"]["name"], x["rx"], x["tx"]) for x in s["subnets"]] == [("Servers", 1450, 4105)]
 
 
+def test_subnet_totals_count_a_host_in_its_own_subnet_and_an_unknown_device_in_its_network(con, inv, lab):
+    low, _ = inv.save_subnet({"name": "Low", "cidr": "10.0.10.0/26"})  # a block of Servers, around nas and pve
+    pc, _ = inv.save_host({"hostname": "pc", "subnet_id": low["id"], "ip": "10.0.10.20", "type": "static"})
+    at = NOW - 3600
+    tm.store(con, {NAS: ("10.0.10.10", 1000, 0), "aa:bb:cc:00:00:20": ("10.0.10.20", 200, 0)}, at, at + 60)
+    tm.store(con, {"aa:bb:cc:00:00:30": ("10.0.10.30", 30, 0)}, at, at + 60)  # unknown, in Low's range
+    s = tm.summary(con, inv.hosts(), inv.subnets(), "24h", NOW)
+    assert [(x["subnet"]["name"], x["rx"]) for x in s["subnets"]] == [("Servers", 1030), ("Low", 200)]
+    assert sum(x["rx"] for x in s["subnets"]) == sum(e["rx"] for e in s["top"])  # nothing counted twice
+
+
 def test_day_and_longer_totals_read_the_hourly_rows(con, lab):
     # per-minute rows would make every hosts page scan 1,440 rows per device
     start_hour = NOW - NOW % 3600 - 86400  # the hour that holds the start of the window counts

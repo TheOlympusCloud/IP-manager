@@ -76,3 +76,13 @@ def test_aliases_come_from_a_custom_field_column(con):
         "row 3 (web 10.1.0.10): alias left out: nas is already a host.",
         "row 3 (web 10.1.0.10): alias left out: web is already this host's name.",
     ]
+
+
+def test_aliases_of_an_address_in_a_nested_prefix(con):
+    netbox.run(con, prefixes="Prefix,Description\n10.1.0.0/16,Lab\n10.1.9.0/24,Rack\n")
+    rows = 'address,dns_name,cf_dns_aliases\n10.1.9.5/24,db.lan,"sql"\n10.1.9.6/16,app.lan,"sql, web"\n'
+    netbox.run(con, addresses=rows)
+    inv = Inventory(con)
+    subnets = {s["id"]: s["name"] for s in inv.subnets()}
+    hosts = {h["hostname"]: (subnets[h["subnet_id"]], h["aliases"]) for h in inv.hosts()}
+    assert hosts == {"db": ("Rack", "sql"), "app": ("Lab", "web")}  # aliases clash across nested subnets too

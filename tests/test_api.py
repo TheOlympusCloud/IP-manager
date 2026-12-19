@@ -223,6 +223,24 @@ def test_subnets(web, con, admin):
     assert web.get(f"/api/v1/subnets/{lab['id']}", headers=h).status_code == 404
 
 
+def test_subnet_endpoints_with_a_block_inside_a_network(web, con, admin, servers):
+    h = token(con, admin)
+    r = web.post("/api/v1/subnets", json={"name": "Low", "cidr": "10.0.10.0/26"}, headers=h)
+    assert r.status_code == 201
+    low = r.get_json()["subnet"]
+    # Low's own network address is taken, and so is the gateway of Servers around it
+    assert web.get(f"/api/v1/subnets/{low['id']}/next-free", headers=h).get_json() == {"ip": "10.0.10.2"}
+    assert web.post("/api/v1/hosts", json=host_json(low, ip="10.0.10.63"), headers=h).status_code == 422  # its edge
+    assert web.post("/api/v1/hosts", json=host_json(servers, ip="10.0.10.63"), headers=h).status_code == 201
+    r = web.post("/api/v1/hosts", json=host_json(low, hostname="pc", ip="10.0.10.20"), headers=h)
+    pc = r.get_json()["host"]
+    assert [x["hostname"] for x in web.get(f"/api/v1/hosts?subnet_id={low['id']}", headers=h).get_json()["hosts"]] == [
+        "pc"
+    ]
+    assert web.delete(f"/api/v1/subnets/{low['id']}", headers=h).status_code == 204  # pc moves to Servers
+    assert web.get(f"/api/v1/hosts/{pc['id']}", headers=h).get_json()["host"]["subnet"] == "Servers"
+
+
 def test_hosts_are_checked_like_the_form(web, con, admin, servers):
     h = token(con, admin, name="ansible")
     r = web.post("/api/v1/hosts", json=host_json(servers, tags=["nas", "Storage"], aliases=["media"]), headers=h)
