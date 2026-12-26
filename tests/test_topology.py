@@ -147,6 +147,18 @@ def test_layout_keeps_every_node_clear_of_the_others(sizes):
     assert len(m.edges) == len(m.nodes) - 1  # one arrow per node but the router
 
 
+def test_layout_leaves_a_margin_between_staggered_hosts_and_a_subnet_beside_them():
+    subnets = [
+        {"id": k, "name": f"n{k}", "cidr": c, "vlan": None}
+        for k, c in enumerate(("10.0.0.0/16", "10.0.1.0/24", "10.0.2.0/24"))
+    ]
+    hosts = [
+        host(k * 100 + i, f"h{k}-{i}", f"10.0.{k}.{i + 1}", k) for k, n in enumerate((22, 3, 31)) for i in range(n)
+    ]
+    m = build(subnets=subnets, hosts=hosts, runs_on={}, clients={})
+    assert min(math.dist((a.x, a.y), (b.x, b.y)) for a, b in itertools.combinations(m.nodes, 2)) > 1.8 * topology.ROOM
+
+
 def test_an_arrow_runs_along_its_line_the_way_most_traffic_goes():
     m = build(rates={6: (8e6, 1e6), 4: (1e3, 5e3)})  # nas downloads, wiki uploads
     to = {e.b.title: e for e in m.edges if e.kind == "tree"}

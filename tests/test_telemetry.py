@@ -315,12 +315,14 @@ def test_rates_are_those_of_the_last_reading_until_it_is_old(con, settings):
     router, nas = Router(), {"id": 7, "mac": NAS, "ip": "10.0.10.10"}
     settings.set("telemetry.enabled", True)
     assert tm.rates(settings, [nas], T0) == {}
-    router.now = reading((NAS, "10.0.10.10", 1000, 100))
+    router.now = reading((NAS, "10.0.10.10", 1000, 100), ("", "10.0.10.10", 0, 0))
     tm.poll(con, settings, router, T0)
     assert tm.rates(settings, [nas], T0) == {}  # only a baseline
-    router.now = reading((NAS, "10.0.10.10", 7000, 400), (CAM, "10.0.40.203", 50, 0), wan=(9, 9))
-    tm.poll(con, settings, router, T0 + 60)
-    assert tm.rates(settings, [nas], T0 + 60) == {7: (pytest.approx(800), pytest.approx(40))}
+    router.now = reading(
+        (NAS, "10.0.10.10", 7000, 400), ("", "10.0.10.10", 1500, 75), (CAM, "10.0.40.203", 50, 0), wan=(9, 9)
+    )
+    tm.poll(con, settings, router, T0 + 60)  # part of the NAS's traffic came without its MAC: added up
+    assert tm.rates(settings, [nas], T0 + 60) == {7: (pytest.approx(1000), pytest.approx(50))}
     assert tm.rates(settings, [nas], T0 + 60 + 180) and tm.rates(settings, [nas], T0 + 60 + 181) == {}
     tm.poll(con, settings, router, T0 + 120)  # nothing moved
     assert tm.rates(settings, [nas], T0 + 120) == {}
