@@ -244,8 +244,7 @@
       s = ns;
       draw();
     };
-    var start = Math.min(1, rect().width / full.w); // a tall map starts across the box, from the top
-    if (full.h * start <= rect().height) fit(); else { s = start; draw(); }
+    fit();
 
     box.addEventListener("wheel", function (e) {
       e.preventDefault();
@@ -310,6 +309,40 @@
     });
     box.addEventListener("scroll", function () { box.scrollTop = 0; box.scrollLeft = 0; });
     window.addEventListener("resize", draw);
+
+    // Every traffic reading: load the page again and take over its states, rates and arrows. Same nodes: only
+    // their attributes, so the arrows keep moving and the focus stays. Other nodes: the whole drawing.
+    var refresh = function () {
+      if (document.hidden) return;
+      fetch(location.href).then(function (r) {
+        if (r.redirected) location.reload(); // signed out
+        return r.ok ? r.text() : "";
+      }).then(function (html) {
+        var page = new DOMParser().parseFromString(html, "text/html"), next = $(".topo-svg", page);
+        if (!next) return;
+        var olds = $$("[data-live]", svg), news = $$("[data-live]", next);
+        var same = olds.length === news.length && olds.every(function (o, i) { return o.dataset.live === news[i].dataset.live; });
+        if (same) {
+          olds.forEach(function (o, i) {
+            ["class", "style", "transform", "aria-label"].forEach(function (a) {
+              var v = news[i].getAttribute(a);
+              if (v !== o.getAttribute(a)) o.setAttribute(a, v);
+            });
+            $("title", o).textContent = $("title", news[i]).textContent;
+          });
+        } else {
+          var b = next.viewBox.baseVal;
+          full = { x: b.x, y: b.y, w: b.width, h: b.height };
+          svg.innerHTML = next.innerHTML;
+        }
+        var list = $(".topo-list");
+        if (!list.contains(document.activeElement)) list.innerHTML = $(".topo-list", page).innerHTML;
+      }).catch(function () {}); // the server is away: try again next time
+    };
+    if (box.dataset.refresh) {
+      setInterval(refresh, box.dataset.refresh * 1000);
+      document.addEventListener("visibilitychange", refresh);
+    }
   });
 
   // Host form: next free IP and inline validation

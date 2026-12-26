@@ -49,8 +49,9 @@ subnets and hosts, and writes them to the router's DHCP and DNS.
   time of every device on the router's Wi-Fi, in the hosts table, on each host's page and on a Wi-Fi
   page that also shows unknown devices. Being on Wi-Fi counts for "last seen".
 - **Network map**: the router, its subnets and VLANs, the hosts in each, the Proxmox guests on their
-  nodes and the Wi-Fi access points with their clients, as a tree you can drag and zoom. Hosts are
-  coloured by state (up, down, offline) or by their traffic over 24 hours; click one to open it.
+  nodes and the Wi-Fi access points with their clients, as a graph you can drag and zoom. Moving
+  arrows show the traffic now: the more, the faster and brighter. Hosts are coloured by state (up,
+  down, offline) or by their traffic over 24 hours; click one to open it.
 - **Labels with QR codes** for the rack: name, DNS name, IP and MAC, for one host or many, on Brother,
   Dymo or 2 × 1 in thermal labels or A4 and Letter sheets. Print from the browser, or download a PDF or
   PNG; the QR code opens the host's page.

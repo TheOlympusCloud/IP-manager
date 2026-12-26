@@ -134,6 +134,7 @@ def create_app(
     app.add_template_filter(_when, "when")
     app.add_template_filter(_day, "day")
     app.add_template_filter(traffic.fmt_bytes, "bytes")
+    app.add_template_filter(traffic.fmt_rate, "rate")
     app.add_template_filter(lambda mac: devices.vendor(mac, devices.oui_path(config)), "vendor")
     app.jinja_env.globals["private_mac"] = devices.private
     app.add_template_filter(lambda kbit: traffic.fmt_rate(kbit * 1000) if kbit else "", "kbits")

@@ -598,7 +598,7 @@ a.ipcell.is-system { pointer-events: none; }
 .audit-changes ins { color: var(--diff-add); text-decoration: none; }
 
 /* ---------- network map ---------- */
-/* A tree drawn in SVG. Without app.js it scrolls; app.js adds .is-live and pans and zooms the viewBox. */
+/* A graph drawn in SVG. Without app.js it scrolls; app.js adds .is-live and pans and zooms the viewBox. */
 .topo { position: relative; max-height: 72vh; overflow: auto; padding: var(--space-4); background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-lg); }
 .topo.is-live { height: 72vh; min-height: 360px; padding: 0; overflow: hidden; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
 .topo.is-live.is-dragging { cursor: grabbing; }
@@ -607,38 +607,48 @@ a.ipcell.is-system { pointer-events: none; }
 .topo-tools { position: absolute; top: var(--space-3); right: var(--space-3); z-index: 1; display: flex; flex-direction: column; gap: var(--space-1); }
 .topo-tools .btn { box-shadow: 0 1px 2px rgb(0 0 0 / 0.06); }
 .topo-edge { fill: none; stroke: var(--color-border-strong); stroke-width: 1.5; }
-.topo-edge.is-wifi { stroke: var(--chart-down); stroke-dasharray: 6 4; opacity: 0.7; }
+.topo-edge.is-wifi { stroke: var(--chart-down); stroke-dasharray: 6 4; opacity: 0.6; }
 .topo-edge.is-vm { stroke: var(--color-text-subtle); stroke-width: 2; stroke-dasharray: 0.5 5; stroke-linecap: round; }
-.topo-node rect { fill: var(--color-surface); stroke: var(--color-border-strong); }
+/* Arrows: --flow, 0 to 1, is how much traffic a line carries (topology.flow). More is faster, brighter and
+   thicker. One loop moves the arrowheads to where the next ones were (topology.ARROW). */
+.topo-glow { stroke-width: 12; opacity: 0; }
+.topo-arrows { display: none; }
+.has-flow { stroke: color-mix(in srgb, var(--chart-down) calc(30% + 70% * var(--flow)), var(--color-border-strong)); }
+.has-flow .topo-glow { opacity: calc(0.35 * var(--flow)); }
+.has-flow .topo-line { opacity: calc(0.4 + 0.4 * var(--flow)); }
+.has-flow .topo-arrows { display: inline; stroke: color-mix(in srgb, var(--color-accent-hover) calc(100% * var(--flow)), var(--chart-down)); opacity: calc(0.4 + 0.6 * var(--flow)); stroke-width: calc(1.5px + 1.5px * var(--flow)); stroke-linecap: round; stroke-linejoin: round; animation: topo-flow calc(2.6s - 2.2s * var(--flow)) linear infinite; }
+@keyframes topo-flow { to { transform: translateX(28px); } }
+@media (prefers-reduced-motion: reduce) { .has-flow .topo-arrows { animation: none; } }
+.topo-title, .topo-sub { text-anchor: middle; paint-order: stroke; stroke: var(--color-surface); stroke-width: 4; stroke-linejoin: round; }
 .topo-title { font-size: 13px; font-weight: var(--weight-semibold); fill: var(--color-text); }
 .topo-sub { font-family: var(--font-mono); font-size: 11px; fill: var(--color-text-muted); }
 .topo-icon { fill: none; stroke: var(--color-text-muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.topo-router rect { fill: var(--color-primary); stroke: var(--color-primary); }
-.topo-router .topo-title, .topo-router .topo-sub { fill: var(--color-on-primary); }
+.topo-ring { fill: var(--color-surface); stroke: var(--color-border-strong); stroke-width: 2; }
+.topo-subnet .topo-ring, .topo-wifi .topo-ring, .topo-pve .topo-ring { fill: var(--color-sunken); }
+.topo-router .topo-ring { fill: var(--color-primary); stroke: var(--color-primary); }
 .topo-router .topo-icon { stroke: var(--color-on-primary); }
-.topo-subnet rect, .topo-wifi rect, .topo-pve rect { fill: var(--color-sunken); }
-/* The state dot has the shape of the app's .dot: filled up, ringed down, hollow offline, dashed never seen. */
-.topo-dot { fill: none; stroke: var(--color-text-subtle); stroke-width: 1.5; }
-.is-up .topo-dot { fill: var(--color-success); stroke: var(--color-success); }
-.is-down .topo-dot { fill: var(--color-danger); stroke: var(--color-danger-soft); stroke-width: 6; paint-order: stroke; }
-.is-unknown .topo-dot { stroke-dasharray: 2 2; }
-.by-state .is-up rect { fill: var(--color-success-soft); }
-.by-state .is-down rect { fill: var(--color-danger-soft); stroke: var(--color-danger); }
-.by-state .is-unknown rect { stroke-dasharray: 4 3; }
+/* A host's ring is its state, by more than colour: solid up, thick down, thin offline, dashed never seen. */
+.is-up .topo-ring { stroke: var(--color-success); }
+.is-down .topo-ring { stroke: var(--color-danger); stroke-width: 4; }
+.is-offline .topo-ring { stroke: var(--color-text-subtle); stroke-width: 1; }
+.is-unknown .topo-ring { stroke: var(--color-text-subtle); stroke-width: 1.5; stroke-dasharray: 4 3; }
+.by-state .is-up .topo-ring { fill: var(--color-success-soft); }
+.by-state .is-down .topo-ring { fill: var(--color-danger-soft); }
 /* Traffic: one hue, lighter to darker, a factor of ten per step up to the busiest host (topology.heat). */
-.by-traffic .heat-1 rect, .topo-key .heat-1 { fill: color-mix(in srgb, var(--chart-down) 12%, var(--color-surface)); }
-.by-traffic .heat-2 rect, .topo-key .heat-2 { fill: color-mix(in srgb, var(--chart-down) 26%, var(--color-surface)); }
-.by-traffic .heat-3 rect, .topo-key .heat-3 { fill: color-mix(in srgb, var(--chart-down) 40%, var(--color-surface)); }
-.by-traffic .heat-4 rect, .topo-key .heat-4 { fill: color-mix(in srgb, var(--chart-down) 55%, var(--color-surface)); }
+.by-traffic .heat-1 .topo-ring, .topo-key .heat-1 { fill: color-mix(in srgb, var(--chart-down) 12%, var(--color-surface)); }
+.by-traffic .heat-2 .topo-ring, .topo-key .heat-2 { fill: color-mix(in srgb, var(--chart-down) 26%, var(--color-surface)); }
+.by-traffic .heat-3 .topo-ring, .topo-key .heat-3 { fill: color-mix(in srgb, var(--chart-down) 40%, var(--color-surface)); }
+.by-traffic .heat-4 .topo-ring, .topo-key .heat-4 { fill: color-mix(in srgb, var(--chart-down) 55%, var(--color-surface)); }
 .topo-key .heat-0 { fill: var(--color-surface); }
 a.topo-node { cursor: pointer; }
-a.topo-node:hover rect { stroke: var(--color-text); }
+a.topo-node:hover .topo-ring { stroke: var(--color-text); }
 a.topo-node:focus { outline: none; }
-a.topo-node:focus-visible rect { stroke: var(--color-focus); stroke-width: 2.5; }
+a.topo-node:focus-visible .topo-ring { stroke: var(--color-focus); stroke-width: 5; }
 .topo-legend { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-5); font-size: var(--text-sm); color: var(--color-text-muted); }
 .topo-legend .badge { color: inherit; }
 .topo-key { width: 24px; height: 12px; overflow: visible; }
 .topo-key-dot { width: 12px; }
+.topo-key:has(.has-flow) { width: 56px; }
 .topo-key rect { stroke: var(--color-border-strong); stroke-width: 0.5; }
 .topo-list, .topo-list ul { padding-left: var(--space-5); list-style: disc; }
 .topo-list { margin-top: var(--space-3); font-size: var(--text-sm); }

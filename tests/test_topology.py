@@ -1,3 +1,5 @@
+import itertools
+import math
 import re
 import time
 
@@ -66,6 +68,7 @@ def build(**kw):
         "clients": CLIENTS,
         "runs_on": RUNS_ON,
         "traffic": {},
+        "rates": {},
     } | kw
     return topology.build(**args)
 
@@ -87,7 +90,8 @@ def test_hosts_sit_in_their_subnet_and_guests_under_their_node():
     # to the one client that is a host (the other is unknown).
     assert titles(pve1.linked) == ["cam"] and titles(pve2.linked) == ["wiki"] and titles(ap.linked) == ["phone"]
     assert ap.sub == "5 GHz · 2 devices"
-    assert [k for k, _ in m.edges].count("vm") == 2 and [k for k, _ in m.edges].count("wifi") == 1
+    kinds = [e.kind for e in m.edges]
+    assert kinds.count("vm") == 2 and kinds.count("wifi") == 1
 
 
 def test_a_nested_proxmox_node_is_linked_not_nested():
@@ -104,18 +108,57 @@ def test_a_nested_proxmox_node_is_linked_not_nested():
     assert titles(m.root.children[2].linked) == ["pve1"] and m.root.children[2].kind == "pve"
 
 
-def test_layout_gives_every_leaf_its_own_row_and_centres_parents():
-    m = build()
-    leaves = sorted(n.y for n in m.nodes if not n.children)
-    assert all(b - a >= topology.ROW for a, b in zip(leaves, leaves[1:], strict=False))
+@pytest.mark.parametrize("sizes", [(1,), (3, 1), (14, 5, 2), (30, 15, 1), (120, 41, 8, 3)])
+def test_layout_keeps_every_node_clear_of_the_others(sizes):
+    subnets = [{"id": k, "name": f"n{k}", "cidr": f"10.0.{k}.0/24", "vlan": None} for k in range(len(sizes))]
+    hosts = [
+        host(k * 1000 + i, f"h{k}-{i}", f"10.0.{k}.{i + 1}", k, ref=f"proxmox:qemu/{k}{i}" if 0 < i < size // 3 else "")
+        for k, size in enumerate(sizes)
+        for i in range(size)
+    ]
+    runs_on = {h["source_ref"]: f"h{h['subnet_id']}-0" for h in hosts if h["source_ref"]}  # a third are guests
+    m = build(subnets=subnets, hosts=hosts, runs_on=runs_on, clients={})
+    assert len(m.nodes) == 1 + len(sizes) + sum(sizes)
+    for a, b in itertools.combinations(m.nodes, 2):
+        assert math.dist((a.x, a.y), (b.x, b.y)) > 1.8 * topology.ROOM, (a.title, b.title)
     for n in m.nodes:
-        if n.children:
-            assert n.y == (n.children[0].y + n.children[-1].y) / 2
-            assert all(c.x == n.x + topology.COL for c in n.children)
-    assert m.root.x == 0 and max(n.x for n in m.nodes) == 3 * topology.COL  # router, subnet, node, guest
-    assert m.width >= max(n.x for n in m.nodes) + topology.W and m.height == max(n.y for n in m.nodes) + topology.H
-    assert len(m.edges) == len(m.nodes) - 1 + 3  # one tree line per node but the router, plus 3 others
-    assert all(re.fullmatch(r"M[-\d. ]+C[-\d. ]+", d) for _, d in m.edges)
+        for at, size in ((n.x, m.width), (n.y, m.height)):
+            assert topology.ROOM - 0.01 <= at <= size - topology.ROOM + 0.01
+    assert len(m.edges) == len(m.nodes) - 1  # one arrow per node but the router
+
+
+def test_an_arrow_runs_along_its_line_the_way_most_traffic_goes():
+    m = build(rates={6: (8e6, 1e6), 4: (1e3, 5e3)})  # nas downloads, wiki uploads
+    to = {e.b.title: e for e in m.edges if e.kind == "tree"}
+
+    def ends(e):
+        x, y, deg = map(float, re.fullmatch(r"translate\((\S+) (\S+)\) rotate\((\S+)\)", e.transform).groups())
+        turn = math.radians(deg)
+        return (x, y), (x + e.length * math.cos(turn), y + e.length * math.sin(turn))
+
+    for title, down in (("nas", True), ("wiki", False)):
+        e = to[title]
+        start, end = (e.a, e.b) if down else (e.b, e.a)
+        assert ends(e)[0] == pytest.approx((start.x, start.y), abs=0.5)
+        assert ends(e)[1] == pytest.approx((end.x, end.y), abs=0.5)
+    assert all(int(x) + topology.ARROW <= to["nas"].length for x in re.findall(r"M(\d+)", to["nas"].arrows))
+
+
+def test_a_line_carries_the_traffic_of_everything_behind_it():
+    m = build(rates={2: (4e6, 1e6), 1: (1e6, 0), 3: (500, 0)})  # media runs on pve1, which is in Servers
+    to = {e.b.title: e for e in m.edges if e.kind == "tree"}
+    assert [(to[t].b.down, to[t].b.up) for t in ("media", "pve1", "Servers", "IoT")] == [
+        (4e6, 1e6),
+        (5e6, 1e6),
+        (5e6, 1e6),
+        (500, 0),
+    ]
+    assert (m.root.down, m.root.up) == (5_000_500, 1e6)
+    assert to["nas"].flow == 0 < to["IoT"].flow < to["media"].flow < to["Servers"].flow
+
+
+def test_flow_is_a_fixed_log_scale():
+    assert [topology.flow(n) for n in (0, 1, 1e3, 1e6, 1e8, 1e9, 1e11)] == [0, 0.05, 0.05, 0.5, 0.83, 1, 1]
 
 
 def test_a_subnet_inside_another_sits_under_it():
@@ -132,7 +175,7 @@ def test_a_subnet_inside_another_sits_under_it():
 
 def test_an_empty_network_is_only_the_router():
     m = build(subnets=[], hosts=[], clients={}, runs_on={})
-    assert m.nodes == [m.root] and m.edges == [] and m.height == topology.H
+    assert m.nodes == [m.root] and m.edges == [] and m.height == 2 * topology.ROOM
 
 
 @pytest.mark.parametrize(
@@ -218,10 +261,28 @@ def test_map_colours_hosts_by_traffic_while_telemetry_is_on(client, con, lab, se
         tm.store(con, {PVE_MAC: ("10.0.10.2", 2_000_000_000, 1_000_000_000)}, t, t + 60)
     page = text(client.get("/map?color=traffic"))
     assert 'class="topo-svg by-traffic"' in page and "Traffic, 24 h" in page
-    assert re.search(
-        r'class="topo-node topo-host is-\w+ heat-4" transform="translate\(\d+ [\d.]+\)" href="/hosts/' + str(pve["id"]),
-        page,
-    )
+    node = re.search(rf'<a class="([^"]+)" data-live="host-{pve["id"]}"[^>]* href="/hosts/{pve["id"]}"', page)
+    assert node[1].endswith("heat-4")
+
+
+def test_map_arrows_follow_the_last_reading(client, lab, servers, settings):
+    pve, media = lab
+
+    def arrow(page, node):
+        return re.search(
+            rf'class="topo-edge is-tree( has-flow)?" data-live="to-{node}".*?--flow:([\d.]+)', page
+        ).groups()
+
+    page = text(client.get("/map"))
+    assert "data-refresh" not in page and arrow(page, f"host-{pve['id']}") == (None, "0")  # telemetry is off
+    settings.set("telemetry.enabled", True)
+    now = time.time()
+    moved = {PVE_MAC: ("10.0.10.2", 7_500_000, 750_000)}
+    settings.set_state("telemetry.latest", {"at": now, "from": now - 60, "moved": moved})
+    page = text(client.get("/map"))
+    assert 'data-refresh="60"' in page and "pve1, 10.0.10.2, Not seen yet, 1.0 Mbit/s down, 100.0 kbit/s up" in page
+    assert arrow(page, f"host-{pve['id']}") == arrow(page, f"subnet-{servers['id']}") == (" has-flow", "0.51")
+    assert arrow(page, f"host-{media['id']}") == (None, "0")
 
 
 def test_map_without_subnets_says_what_to_do(client):
