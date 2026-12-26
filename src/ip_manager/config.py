@@ -39,7 +39,7 @@ FIELDS: dict[str, Field] = {
     "secret_key_file": Field("", str, help="File with the session signing key; default <data_dir>/secret_key"),
     "trusted_proxies": Field([], list, help="IPs or CIDRs of reverse proxies whose X-Forwarded-* headers are trusted"),
     "cookie_secure": Field(True, bool, help="Send the session cookie over HTTPS only"),
-    "session_hours": Field(12, int, help="Sign users out after this many hours"),
+    "session_hours": Field(12, int, help="Sign users out after this many hours without use"),
     # App settings, editable on the Settings page unless set here
     "domain": Field("", str, ui=True, help="Home domain appended to hostnames, e.g. home.arpa"),
     "instance_name": Field("Home network", str, ui=True, help="Name shown on the sign-in page"),
