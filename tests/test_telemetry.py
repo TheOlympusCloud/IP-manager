@@ -159,6 +159,7 @@ def test_delete_drops_the_data_and_the_baseline(con, settings):
     tm.store(con, {NAS: ("10.0.10.10", 60, 6)}, T0, T0 + 60)
     tm.delete_all(con, settings)
     assert rows(con, 60) == [] and settings.state("telemetry.baseline") is None
+    assert settings.state("telemetry.latest") is None
 
 
 @pytest.mark.parametrize("value", ["wan", "wan_6", "pppoe-wan"])
@@ -304,3 +305,22 @@ def test_a_failed_write_keeps_no_rows_and_the_old_baseline(con, settings, monkey
     monkeypatch.setattr(tm, "store", real_store)
     tm.poll(con, settings, adapter, at=T0 + 120)  # the next reading counts the interval it missed
     assert sum(r[3] for r in rows(con, 60) if r[1] == NAS) == 600
+
+
+def test_rates_are_those_of_the_last_reading_until_it_is_old(con, settings):
+    class Router:
+        def traffic(self):
+            return self.now
+
+    router, nas = Router(), {"id": 7, "mac": NAS, "ip": "10.0.10.10"}
+    settings.set("telemetry.enabled", True)
+    assert tm.rates(settings, [nas], T0) == {}
+    router.now = reading((NAS, "10.0.10.10", 1000, 100))
+    tm.poll(con, settings, router, T0)
+    assert tm.rates(settings, [nas], T0) == {}  # only a baseline
+    router.now = reading((NAS, "10.0.10.10", 7000, 400), (CAM, "10.0.40.203", 50, 0), wan=(9, 9))
+    tm.poll(con, settings, router, T0 + 60)
+    assert tm.rates(settings, [nas], T0 + 60) == {7: (pytest.approx(800), pytest.approx(40))}
+    assert tm.rates(settings, [nas], T0 + 60 + 180) and tm.rates(settings, [nas], T0 + 60 + 181) == {}
+    tm.poll(con, settings, router, T0 + 120)  # nothing moved
+    assert tm.rates(settings, [nas], T0 + 120) == {}

@@ -146,6 +146,7 @@ def poll(con: sqlite3.Connection, settings: Settings, adapter: RouterAdapter | N
             if moved:
                 store(con, moved, before["at"], at)
             settings.set_state("telemetry.baseline", baseline)  # commits the rows too: one transaction
+            settings.set_state("telemetry.latest", {"at": at, "from": before["at"] if moved else at, "moved": moved})
             prune(con, settings, at)
             if moved:
                 spikes(con, settings, moved, before["at"], at)
@@ -204,6 +205,7 @@ def delete_all(con: sqlite3.Connection, settings: Settings) -> None:
     with con:
         con.execute("DELETE FROM traffic")
     settings.set_state("telemetry.baseline", None)
+    settings.set_state("telemetry.latest", None)
     audit.record(con, "settings", "delete", "traffic", "Deleted the collected traffic")
 
 
@@ -216,6 +218,22 @@ class Owners:
 
     def __call__(self, dev: str, ip: str) -> dict | None:
         return self.by_mac.get(dev) or self.by_ip.get(ip or dev)
+
+
+def rates(settings: Settings, hosts: list[dict], now: float) -> dict[int, tuple[float, float]]:
+    """Bits per second (down, up) by host id between the last two readings; empty once the last one is more
+    than three intervals old, so a router that stopped answering does not look busy."""
+    latest = settings.state("telemetry.latest")
+    if not latest or now - latest["at"] > 3 * max(settings.get("telemetry.interval"), MIN_INTERVAL):
+        return {}
+    owner, out = Owners(hosts), {}
+    for dev, (ip, rx, tx) in latest["moved"].items():
+        host = owner(dev, ip) if dev != WAN else None
+        if host:
+            down, up = out.get(host["id"], (0, 0))
+            bits = 8 / (latest["at"] - latest["from"])
+            out[host["id"]] = (down + rx * bits, up + tx * bits)
+    return out
 
 
 def summary(con: sqlite3.Connection, hosts: list[dict], subnets: list[dict], range_: str, now: float) -> dict:
