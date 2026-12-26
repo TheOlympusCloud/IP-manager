@@ -2,8 +2,8 @@
 subnet, and the guests on each Proxmox node, laid out as a graph with every node's children around it
 (see docs/topology.md).
 
-``build`` only arranges what the pages already read, so the template just draws it. A Proxmox guest hangs
-from its node when the node is a host in the same subnet; otherwise a dotted line joins them. A dashed
+``build`` only arranges what the pages already read, so the template just draws it. A Proxmox guest is
+next to its node when the node is a host in the same subnet; otherwise a dotted line joins them. A dashed
 line joins each access point to the hosts on it. The other lines are arrows that carry the traffic of
 everything behind them.
 """
@@ -20,7 +20,7 @@ from . import validation as val
 from .wifi import groups
 
 RADIUS = {"router": 34, "subnet": 27, "wifi": 24, "pve": 24, "host": 20}  # of each kind's circle, px
-ROOM = 62  # the radius a node needs with its two lines of text
+ROOM = 70  # the radius a node needs with its lines of text
 ARROW = 28  # from one arrowhead on a line to the next; app.css moves them by this much
 FLOW = (1e3, 1e9)  # the rates, in bits per second, with the slowest and the fastest arrows
 STATES = {"up": "Up", "down": "Down", "offline": "Offline", "unknown": "Not seen yet"}
@@ -30,7 +30,7 @@ STATES = {"up": "Up", "down": "Down", "offline": "Offline", "unknown": "Not seen
 class Node:
     kind: str  # router, subnet, host, wifi (an access point) or pve (a Proxmox node that is not a host)
     title: str
-    sub: str = ""
+    sub: str = ""  # each part between " · " is a line under the title
     ref: int | None = None  # the host's or subnet's id
     state: str = ""  # hosts: a key of STATES
     heat: int = 0  # hosts: traffic in the last 24 hours, 0 (none) to 4 (near the busiest), see heat()

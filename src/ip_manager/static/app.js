@@ -310,33 +310,34 @@
     box.addEventListener("scroll", function () { box.scrollTop = 0; box.scrollLeft = 0; });
     window.addEventListener("resize", draw);
 
-    // Every traffic reading: load the page again and take over its states, rates and arrows. Same nodes: only
-    // their attributes, so the arrows keep moving and the focus stays. Other nodes: the whole drawing.
+    // Every traffic reading: load the page again and take over what changed. The same elements: only their
+    // attributes and text, so the arrows keep moving and the focus stays. Others: the whole drawing.
     var refresh = function () {
       if (document.hidden) return;
       fetch(location.href).then(function (r) {
         if (r.redirected) location.reload(); // signed out
         return r.ok ? r.text() : "";
       }).then(function (html) {
+        if (!html) return;
         var page = new DOMParser().parseFromString(html, "text/html"), next = $(".topo-svg", page);
-        if (!next) return;
-        var olds = $$("[data-live]", svg), news = $$("[data-live]", next);
-        var same = olds.length === news.length && olds.every(function (o, i) { return o.dataset.live === news[i].dataset.live; });
+        if (!next) { location.reload(); return; } // the last subnet is gone
+        var b = next.viewBox.baseVal, olds = $$("*", svg), news = $$("*", next);
+        full = { x: b.x, y: b.y, w: b.width, h: b.height };
+        var same = olds.length === news.length && olds.every(function (o, i) {
+          return o.tagName === news[i].tagName && o.dataset.live === news[i].dataset.live;
+        });
         if (same) {
           olds.forEach(function (o, i) {
-            ["class", "style", "transform", "aria-label"].forEach(function (a) {
-              var v = news[i].getAttribute(a);
-              if (v !== o.getAttribute(a)) o.setAttribute(a, v);
+            Array.prototype.forEach.call(news[i].attributes, function (a) {
+              if (o.getAttribute(a.name) !== a.value) o.setAttribute(a.name, a.value);
             });
-            $("title", o).textContent = $("title", news[i]).textContent;
+            if (!o.children.length && o.textContent !== news[i].textContent) o.textContent = news[i].textContent;
           });
-        } else {
-          var b = next.viewBox.baseVal;
-          full = { x: b.x, y: b.y, w: b.width, h: b.height };
-          svg.innerHTML = next.innerHTML;
-        }
-        var list = $(".topo-list");
-        if (!list.contains(document.activeElement)) list.innerHTML = $(".topo-list", page).innerHTML;
+        } else svg.innerHTML = next.innerHTML;
+        var texts = $$("[data-topo-text]", page);
+        $$("[data-topo-text]").forEach(function (t, i) {
+          if (t.innerHTML !== texts[i].innerHTML && !t.contains(document.activeElement)) t.innerHTML = texts[i].innerHTML;
+        });
       }).catch(function () {}); // the server is away: try again next time
     };
     if (box.dataset.refresh) {

@@ -108,11 +108,30 @@ def test_a_nested_proxmox_node_is_linked_not_nested():
     assert titles(m.root.children[2].linked) == ["pve1"] and m.root.children[2].kind == "pve"
 
 
+def label(n):
+    """The box of a node's address lines: 11 px monospace, 6.6 px a character (see topology.html)."""
+    lines = n.sub.split(" · ")
+    half = 3.3 * max(map(len, lines))
+    return n.x - half, n.y + n.r + 18, n.x + half, n.y + n.r + 18 + 13 * len(lines)
+
+
+def overlap(a, b):
+    return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+
+
 @pytest.mark.parametrize("sizes", [(1,), (3, 1), (14, 5, 2), (30, 15, 1), (120, 41, 8, 3)])
 def test_layout_keeps_every_node_clear_of_the_others(sizes):
-    subnets = [{"id": k, "name": f"n{k}", "cidr": f"10.0.{k}.0/24", "vlan": None} for k in range(len(sizes))]
+    subnets = [
+        {"id": k, "name": f"n{k}", "cidr": f"192.168.{100 + k}.0/24", "vlan": 100 + k} for k in range(len(sizes))
+    ]
     hosts = [
-        host(k * 1000 + i, f"h{k}-{i}", f"10.0.{k}.{i + 1}", k, ref=f"proxmox:qemu/{k}{i}" if 0 < i < size // 3 else "")
+        host(
+            k * 1000 + i,
+            f"h{k}-{i}",
+            f"192.168.{100 + k}.{100 + i}",
+            k,
+            ref=f"proxmox:qemu/{k}{i}" if 0 < i < size // 3 else "",
+        )
         for k, size in enumerate(sizes)
         for i in range(size)
     ]
@@ -121,6 +140,7 @@ def test_layout_keeps_every_node_clear_of_the_others(sizes):
     assert len(m.nodes) == 1 + len(sizes) + sum(sizes)
     for a, b in itertools.combinations(m.nodes, 2):
         assert math.dist((a.x, a.y), (b.x, b.y)) > 1.8 * topology.ROOM, (a.title, b.title)
+        assert not overlap(label(a), label(b)), (a.title, b.title)
     for n in m.nodes:
         for at, size in ((n.x, m.width), (n.y, m.height)):
             assert topology.ROOM - 0.01 <= at <= size - topology.ROOM + 0.01

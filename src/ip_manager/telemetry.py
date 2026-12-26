@@ -224,7 +224,7 @@ def rates(settings: Settings, hosts: list[dict], now: float) -> dict[int, tuple[
     """Bits per second (down, up) by host id between the last two readings; empty once the last one is more
     than three intervals old, so a router that stopped answering does not look busy."""
     latest = settings.state("telemetry.latest")
-    if not latest or now - latest["at"] > 3 * max(settings.get("telemetry.interval"), MIN_INTERVAL):
+    if not latest or now - latest["at"] > 3 * interval(settings):
         return {}
     owner, out = Owners(hosts), {}
     for dev, (ip, rx, tx) in latest["moved"].items():
@@ -334,12 +334,16 @@ def enabled(settings: Settings) -> bool:
     return bool(settings.get("telemetry.enabled") and settings.get("router.host"))
 
 
+def interval(settings: Settings) -> int:
+    """Seconds between readings."""
+    return max(settings.get("telemetry.interval"), MIN_INTERVAL)
+
+
 def due(settings: Settings, now: float) -> bool:
     if not enabled(settings):
         return False
     last = settings.state("telemetry.status")
-    interval = max(settings.get("telemetry.interval"), MIN_INTERVAL)
-    return not last or now - datetime.fromisoformat(last["at"]).timestamp() >= interval
+    return not last or now - datetime.fromisoformat(last["at"]).timestamp() >= interval(settings)
 
 
 def run_poller(config: Config, stop: threading.Event, tick: float = 5) -> None:

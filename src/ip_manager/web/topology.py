@@ -39,5 +39,5 @@ def page():
         telemetry=traffic is not None,
         states=topology.STATES,
         snap=snap,
-        refresh=max(s.get("telemetry.interval"), tm.MIN_INTERVAL) if traffic is not None else 0,
+        refresh=tm.interval(s) if traffic is not None else 0,
     )
