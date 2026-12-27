@@ -19,7 +19,7 @@ IP Manager reads its settings from four places. The first one that has a value w
 | `secret_key_file` | `IPM_SECRET_KEY_FILE` | `<data_dir>/secret_key` | no | File with the session signing key; created with a random key on first start |
 | `trusted_proxies` | `IPM_TRUSTED_PROXIES` | none | no | IPs or CIDRs of reverse proxies whose `X-Forwarded-*` headers are trusted |
 | `cookie_secure` | `IPM_COOKIE_SECURE` | `true` | no | Send the session cookie over HTTPS only |
-| `session_hours` | `IPM_SESSION_HOURS` | `12` | no | Sign users out after this many hours |
+| `session_hours` | `IPM_SESSION_HOURS` | `12` | no | Sign users out after this many hours without use. An open [map](topology.md#traffic-arrows) counts as use while telemetry is on |
 | `domain` | `IPM_DOMAIN` | none | yes | Home domain appended to hostnames, e.g. `home.arpa`. Syncing needs it |
 | `instance_name` | `IPM_INSTANCE_NAME` | `Home network` | yes | Name shown on the sign-in page |
 | `router.adapter` | `IPM_ROUTER_ADAPTER` | `openwrt` | yes | Router adapter: `openwrt`, `opnsense` or `mikrotik`, see [adapters](adapters.md#which-routers) |

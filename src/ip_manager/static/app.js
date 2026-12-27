@@ -220,20 +220,25 @@
   $$("[data-topo]").forEach(function (box) {
     var svg = $(".topo-svg", box), vb = svg.viewBox.baseVal;
     var full = { x: vb.x, y: vb.y, w: vb.width, h: vb.height }, s = 1, ox = full.x, oy = full.y;
-    var pts = {}, moved = false;
+    var pts = {}, moved = false, whole = false; // whole: showing all of the map, until it is moved or zoomed
     box.classList.add("is-live");
     svg.setAttribute("width", "100%");
     svg.setAttribute("height", "100%");
     $("[data-topo-tools]", box).hidden = false;
     var rect = function () { return box.getBoundingClientRect(); };
     var fitScale = function () { var r = rect(); return Math.min(1, r.width / full.w, r.height / full.h); };
-    var draw = function () { var r = rect(); svg.setAttribute("viewBox", [ox, oy, r.width / s, r.height / s].join(" ")); };
+    var draw = function () {
+      var r = rect();
+      whole = false;
+      svg.setAttribute("viewBox", [ox, oy, r.width / s, r.height / s].join(" "));
+    };
     var fit = function () {
       var r = rect();
       s = fitScale();
       ox = full.x - (r.width / s - full.w) / 2;
       oy = full.y - (r.height / s - full.h) / 2;
       draw();
+      whole = true;
     };
     var zoom = function (f, px, py) { // px, py: the point that stays put, in pixels from the box's top left
       var r = rect();
@@ -244,8 +249,7 @@
       s = ns;
       draw();
     };
-    var start = Math.min(1, rect().width / full.w); // a tall map starts across the box, from the top
-    if (full.h * start <= rect().height) fit(); else { s = start; draw(); }
+    fit();
 
     box.addEventListener("wheel", function (e) {
       e.preventDefault();
@@ -309,7 +313,46 @@
       }
     });
     box.addEventListener("scroll", function () { box.scrollTop = 0; box.scrollLeft = 0; });
-    window.addEventListener("resize", draw);
+    window.addEventListener("resize", function () { if (whole) fit(); else draw(); });
+    var router = function () { return $(".topo-router", svg).transform.baseVal.getItem(0).matrix; };
+
+    // Every traffic reading: load the page again and take over what changed. The same elements: only their
+    // attributes and text, so the arrows keep moving and the focus stays. Others: the whole drawing.
+    var refresh = function () {
+      if (document.hidden) return;
+      fetch(location.href).then(function (r) {
+        if (r.redirected) location.reload(); // signed out
+        return r.ok ? r.text() : "";
+      }).then(function (html) {
+        if (!html) return;
+        var page = new DOMParser().parseFromString(html, "text/html"), next = $(".topo-svg", page);
+        if (!next) { location.reload(); return; } // the last subnet is gone
+        var b = next.viewBox.baseVal, x = router().e, y = router().f, olds = $$("*", svg), news = $$("*", next);
+        full = { x: b.x, y: b.y, w: b.width, h: b.height };
+        var same = olds.length === news.length && olds.every(function (o, i) {
+          return o.tagName === news[i].tagName && o.dataset.live === news[i].dataset.live;
+        });
+        if (same) {
+          olds.forEach(function (o, i) {
+            Array.prototype.forEach.call(news[i].attributes, function (a) {
+              if (o.getAttribute(a.name) !== a.value) o.setAttribute(a.name, a.value);
+            });
+            if (!o.children.length && o.textContent !== news[i].textContent) o.textContent = news[i].textContent;
+          });
+        } else svg.innerHTML = next.innerHTML;
+        // The new layout may put every node elsewhere: still show all of it, or keep the router where it was.
+        if (whole) fit();
+        else { ox += router().e - x; oy += router().f - y; draw(); }
+        var texts = $$("[data-topo-text]", page);
+        $$("[data-topo-text]").forEach(function (t, i) {
+          if (t.innerHTML !== texts[i].innerHTML && !t.contains(document.activeElement)) t.innerHTML = texts[i].innerHTML;
+        });
+      }).catch(function () {}); // the server is away: try again next time
+    };
+    if (box.dataset.refresh) {
+      setInterval(refresh, box.dataset.refresh * 1000);
+      document.addEventListener("visibilitychange", refresh);
+    }
   });
 
   // Host form: next free IP and inline validation

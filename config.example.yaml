@@ -25,7 +25,7 @@ trusted_proxies:
 # plain HTTP on a trusted LAN.
 cookie_secure: true
 
-# Sign users out after this many hours.
+# Sign users out after this many hours without use.
 session_hours: 12
 
 # Session signing key. Default: generated on first start in <data_dir>/secret_key.

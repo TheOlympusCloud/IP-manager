@@ -9,6 +9,8 @@ With telemetry on you get:
 - a **host page** (click a hostname) with download and upload over 1 h, 24 h, 7 d, 30 d or 1 y;
 - on the **overview**: internet totals and a chart, the busiest hosts and totals per subnet, for the
   last 24 hours;
+- on the [network map](topology.md#traffic-arrows): arrows that move faster and brighter the more
+  traffic a line carries now;
 - a read-only **JSON API** for your own scripts and tools.
 
 ## What is counted

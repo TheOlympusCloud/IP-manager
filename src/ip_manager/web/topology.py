@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import time
+
 from flask import Blueprint, render_template, request
 
 from .. import sources, topology, uptime, wifi
+from .. import telemetry as tm
 from .common import con, inv, mark_online, settings
 from .traffic import day_totals
 
@@ -26,6 +29,7 @@ def page():
         snap["clients"] if snap else {},
         runs_on,
         traffic or {},
+        tm.rates(s, hosts, time.time()) if traffic is not None else {},
     )
     color = "traffic" if traffic is not None and request.args.get("color") == "traffic" else "state"
     return render_template(
@@ -35,6 +39,5 @@ def page():
         telemetry=traffic is not None,
         states=topology.STATES,
         snap=snap,
-        W=topology.W,
-        H=topology.H,
+        refresh=tm.interval(s) if traffic is not None else 0,
     )
